@@ -10,8 +10,8 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.ImageButton;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
@@ -32,6 +32,7 @@ import org.robolectric.util.ReflectionHelpers;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
@@ -95,7 +96,8 @@ public class GalleryUpdateLogDialogTest {
         assertNotNull(findText(root, "更新预览"));
         assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_added)));
         assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_deleted)));
-        assertEquals(View.VISIBLE, checkingButton(activity, root).getVisibility());
+        assertTrue(checkingButton(root).isShown());
+        assertTrue(root.findViewById(R.id.gallery_update_preview_spinner).isShown());
         assertNull(findText(root, "+0"));
         assertTrue(iconAction(root, R.id.gallery_update_log_history_action, R.string.gallery_update_log_history).isEnabled());
         assertTrue(iconAction(root, R.id.gallery_update_log_versions_action, R.string.gallery_update_log_versions).isEnabled());
@@ -134,13 +136,15 @@ public class GalleryUpdateLogDialogTest {
         preview.failed("Comparison failed", preview::checking);
         View root = preview.dialog.getWindow().getDecorView();
         View confirm = root.findViewById(R.id.gallery_update_log_read_action);
-        Button cancel = checkingButton(activity, root);
-        assertEquals(View.INVISIBLE, cancel.getVisibility());
+        ImageButton cancel = checkingButton(root);
+        assertFalse(cancel.isShown());
+        assertFalse(root.findViewById(R.id.gallery_update_preview_spinner).isShown());
         assertFalse(confirm.isEnabled());
         confirm.performClick();
         assertEquals(0, confirms.get());
         findText(root, activity.getString(R.string.try_again)).performClick();
-        assertEquals(View.VISIBLE, cancel.getVisibility());
+        assertTrue(cancel.isShown());
+        assertTrue(root.findViewById(R.id.gallery_update_preview_spinner).isShown());
         assertTrue(confirm.isEnabled());
         confirm.performClick();
         ShadowLooper.idleMainLooper();
@@ -149,32 +153,51 @@ public class GalleryUpdateLogDialogTest {
         activity.finish();
     }
 
-    @Test public void checkingCancelAndDeletionOnlyPreviewHaveDistinctActions() {
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w360dp-h800dp-mdpi")
+    public void checkingCancelAndDeletionOnlyPreviewHaveDistinctActions() throws Exception {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.AppTheme);
         AtomicInteger confirms = new AtomicInteger();
         AtomicInteger dismisses = new AtomicInteger();
         var preview = new GalleryUpdateLogDialog.Preview(activity, 200, confirms::incrementAndGet,
                 () -> {}, () -> {}, dismisses::incrementAndGet);
-        checkingButton(activity, preview.dialog.getWindow().getDecorView()).performClick();
+        checkingButton(preview.dialog.getWindow().getDecorView()).performClick();
         ShadowLooper.idleMainLooper();
         assertEquals(0, confirms.get());
         assertEquals(1, dismisses.get());
         preview = new GalleryUpdateLogDialog.Preview(activity, 200, confirms::incrementAndGet,
                 () -> {}, () -> {}, dismisses::incrementAndGet);
+        ShadowLooper.idleMainLooper();
         View root = preview.dialog.getWindow().getDecorView();
-        Button cancel = checkingButton(activity, root);
+        ImageButton cancel = checkingButton(root);
+        View title = findText(root, activity.getString(R.string.gallery_update_preview_title));
+        ProgressBar spinner = root.findViewById(R.id.gallery_update_preview_spinner);
+        View scroll = root.findViewById(R.id.gallery_update_log_scroll);
         int widthSpec = View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY);
         int heightSpec = View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.AT_MOST);
         root.measure(widthSpec, heightSpec);
-        assertEquals(2, cancel.getLineCount());
+        root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+        ShadowLooper.idleMainLooper(350, TimeUnit.MILLISECONDS);
+        savePreview(root, "preview-checking");
+        assertEquals(48, cancel.getMeasuredWidth());
+        assertEquals(48, cancel.getMeasuredHeight());
+        assertTrue(spinner.isIndeterminate());
+        assertEquals(22, spinner.getMeasuredWidth());
+        Rect titleBounds = new Rect(), buttonBounds = new Rect(), scrollBounds = new Rect();
+        assertTrue("Title must be visible", title.getGlobalVisibleRect(titleBounds));
+        assertTrue("Cancel must be visible", cancel.getGlobalVisibleRect(buttonBounds));
+        assertTrue("Page list must be visible", scroll.getGlobalVisibleRect(scrollBounds));
+        assertTrue(titleBounds.right < buttonBounds.left);
+        assertTrue(buttonBounds.bottom <= scrollBounds.top);
+        assertEquals(titleBounds.centerY(), buttonBounds.centerY(), 1);
         int loadingHeight = root.getMeasuredHeight();
-        int loadingButtonHeight = cancel.getMeasuredHeight();
-        assertTrue(loadingButtonHeight > 0);
         preview.ready(record(true, true, new int[0]), "2026-11-26");
         root.measure(widthSpec, heightSpec);
-        assertEquals(View.INVISIBLE, cancel.getVisibility());
-        assertEquals(loadingButtonHeight, cancel.getMeasuredHeight());
+        root.layout(0, 0, root.getMeasuredWidth(), root.getMeasuredHeight());
+        savePreview(root, "preview-ready");
+        assertFalse(cancel.isShown());
+        assertFalse(spinner.isShown());
         assertEquals(loadingHeight, root.getMeasuredHeight());
         assertNotNull(findText(root, "+0"));
         assertNotNull(findText(root, "-2"));
@@ -361,10 +384,15 @@ public class GalleryUpdateLogDialogTest {
         return icon;
     }
 
-    private Button checkingButton(Activity activity, View root) {
-        Button button = (Button) findText(root, activity.getString(R.string.gallery_update_preview_checking)
-                + "\n" + activity.getString(R.string.gallery_update_preview_cancel));
+    private ImageButton checkingButton(View root) {
+        ImageButton button = root.findViewById(R.id.gallery_update_preview_cancel_check);
         assertNotNull(button);
+        String checking = root.getContext().getString(R.string.gallery_update_preview_checking);
+        String cancel = root.getContext().getString(R.string.gallery_update_preview_cancel);
+        assertEquals(cancel, button.getTooltipText());
+        assertEquals(checking + "\n" + cancel, button.getContentDescription());
+        assertNull(findText(root, checking));
+        assertNull(findText(root, checking + "\n" + cancel));
         return button;
     }
 
@@ -442,14 +470,7 @@ public class GalleryUpdateLogDialogTest {
         decor.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST));
         decor.layout(0, 0, decor.getMeasuredWidth(), decor.getMeasuredHeight());
-        Bitmap image = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
-        decor.draw(new Canvas(image));
-        File directory = new File("build/update-log-previews");
-        assertTrue(directory.isDirectory() || directory.mkdirs());
-        try (FileOutputStream output = new FileOutputStream(new File(directory, name + ".png"))) {
-            assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, output));
-        }
-        image.recycle();
+        savePreview(decor, name);
         assertTrue(decor.getHeight() <= maxHeight);
         View scroll = decor.findViewById(R.id.gallery_update_log_scroll);
         View content = decor.findViewById(R.id.gallery_update_log_content);
@@ -473,6 +494,17 @@ public class GalleryUpdateLogDialogTest {
         assertTrue(history.getRight() < versions.getLeft());
         assertTrue(versions.getRight() < close.getLeft());
         dialog.dismiss(); activity.finish();
+    }
+
+    private void savePreview(View decor, String name) throws Exception {
+        Bitmap image = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+        decor.draw(new Canvas(image));
+        File directory = new File("build/update-log-previews");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        try (FileOutputStream output = new FileOutputStream(new File(directory, name + ".png"))) {
+            assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, output));
+        }
+        image.recycle();
     }
 
     private String text(View view) {
