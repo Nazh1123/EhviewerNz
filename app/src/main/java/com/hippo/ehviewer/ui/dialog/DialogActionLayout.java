@@ -8,11 +8,26 @@ import android.util.TypedValue;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.Space;
+import androidx.annotation.IdRes;
+import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.TooltipCompat;
 
 /** Keep the short secondary action at the start of the cancel/confirm row. */
 public final class DialogActionLayout {
     private DialogActionLayout() {}
+
+    public static void bindIconAction(View root, @IdRes int id, @StringRes int label,
+                                      @Nullable Runnable action) {
+        View button = root.findViewById(id);
+        CharSequence text = button.getContext().getText(label);
+        button.setContentDescription(text);
+        TooltipCompat.setTooltipText(button, text);
+        button.setEnabled(action != null);
+        if (action != null) button.setOnClickListener(view -> action.run());
+        else button.setAlpha(0.38f);
+    }
 
     /** Call after show(), retaining native buttons, styling, and their existing listeners. */
     public static void placeNeutralAtStart(AlertDialog dialog) {

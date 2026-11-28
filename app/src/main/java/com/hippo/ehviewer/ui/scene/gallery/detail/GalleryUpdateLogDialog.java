@@ -1,5 +1,7 @@
 package com.hippo.ehviewer.ui.scene.gallery.detail;
 
+import static com.hippo.ehviewer.ui.dialog.DialogActionLayout.bindIconAction;
+
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -14,7 +16,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.ColorUtils;
 
 import com.hippo.android.resource.AttrResources;
@@ -124,16 +125,6 @@ final class GalleryUpdateLogDialog {
                     dialog.dismiss();
                 });
         bindIconAction(root, R.id.gallery_update_log_close_action, closeLabel, dialog::dismiss);
-    }
-
-    private static void bindIconAction(View root, int id, int label, Runnable action) {
-        View button = root.findViewById(id);
-        CharSequence text = button.getContext().getText(label);
-        button.setContentDescription(text);
-        TooltipCompat.setTooltipText(button, text);
-        button.setEnabled(action != null);
-        if (action != null) button.setOnClickListener(view -> action.run());
-        else button.setAlpha(0.38f);
     }
 
     static final class Preview {

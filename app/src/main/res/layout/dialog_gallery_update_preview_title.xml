@@ -39,7 +39,7 @@
 
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/gallery_update_preview_cancel_check"
-            style="@style/GalleryUpdateDialogIconButton"
+            style="@style/DialogIconButton"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
     </FrameLayout>

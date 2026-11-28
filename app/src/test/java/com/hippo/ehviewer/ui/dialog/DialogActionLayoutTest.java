@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.RadioGroup;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.ColorUtils;
@@ -49,7 +50,7 @@ public class DialogActionLayoutTest {
         activity.setTheme(R.style.AppTheme);
     }
 
-    @Test public void ratingAndSubscriptionActionsShareOneRowWithNeutralAtStartAcrossLanguagesAndFontSizes() throws Exception {
+    @Test public void ratingAndSubscriptionActionsFitOneRowAcrossLanguagesAndFontSizes() throws Exception {
         for (String language : new String[]{"en", "de", "es", "fr", "ja", "ko", "th", "zh-CN", "zh-TW", "zh-HK"}) {
             for (float scale : new float[]{1f, 1.3f}) {
                 Configuration config = new Configuration(activity.getResources().getConfiguration());
@@ -59,7 +60,7 @@ public class DialogActionLayoutTest {
                 for (boolean subscription : new boolean[]{false, true}) {
                     AlertDialog dialog;
                     if (subscription) {
-                        dialog = SubscriptionUpdatePreferences.showDialog(context, () -> {}, () -> {});
+                        dialog = SubscriptionUpdatePreferences.showDialog(context, () -> {}, () -> {}, () -> {});
                     } else {
                         View content = LayoutInflater.from(context).inflate(R.layout.gallery_rating_sort_dialog, null);
                         new RatingFilterControl(content, 275, ignored -> {});
@@ -72,39 +73,69 @@ public class DialogActionLayoutTest {
                         DialogActionLayout.placeNeutralAtStart(dialog);
                     }
                     ViewGroup decor = layout(dialog, context);
-                    Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-                    Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
-                    Button confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                    Rect n = bounds(decor, neutral), c = bounds(decor, cancel), p = bounds(decor, confirm);
                     String description = language + " scale=" + scale + " subscription=" + subscription;
-                    assertEquals(description, n.exactCenterY(), c.exactCenterY(), 1f);
-                    assertTrue(description, n.right <= c.left);
-                    assertEquals(description, c.exactCenterY(), p.exactCenterY(), 1f);
-                    assertTrue(description, c.right <= p.left);
-                    ViewGroup panel = (ViewGroup) neutral.getParent();
-                    assertEquals(description, panel.getPaddingLeft(), neutral.getLeft());
-                    assertEquals(context.getString(subscription ? R.string.dialog_action_manage
-                            : R.string.dialog_action_restore), neutral.getText().toString());
-                    Rect panelBounds = bounds(decor, panel);
-                    assertTrue(description + " buttons=" + n + "," + c + "," + p + " panel=" + panelBounds,
-                            n.left >= panelBounds.left && p.right <= panelBounds.right - panel.getPaddingRight());
-                    assertTrue(description, p.bottom <= decor.getHeight());
-                    for (Button button : new Button[]{neutral, cancel, confirm}) {
-                        assertEquals(description, 1, button.getLineCount());
-                        assertTrue(description + " clipped button: " + button.getText(),
-                                button.getLayout().getLineWidth(0) <= button.getWidth()
-                                        - button.getCompoundPaddingLeft() - button.getCompoundPaddingRight() + 1);
-                        assertTrue(description, button.getLayout().getHeight() <= button.getHeight()
-                                - button.getCompoundPaddingTop() - button.getCompoundPaddingBottom());
-                        for (int line = 0; line < button.getLineCount(); line++) {
-                            assertEquals(description, 0, button.getLayout().getEllipsisCount(line));
-                        }
-                    }
+                    if (subscription) assertSubscriptionActions(dialog, decor, description);
+                    else assertRatingActions(dialog, decor, description);
                     if ((language.equals("en") && scale == 1f) || (language.equals("de") && scale == 1.3f)) {
                         save(decor, (subscription ? "subscription-" : "rating-") + language + ".png");
                     }
                     dialog.dismiss();
                 }
+            }
+        }
+    }
+
+    private void assertSubscriptionActions(AlertDialog dialog, ViewGroup decor, String description) {
+        int[] ids = {R.id.subscription_update_settings_action, R.id.subscription_update_manage_action,
+                R.id.subscription_update_cancel_action, R.id.subscription_update_confirm_action};
+        int[] labels = {R.string.settings, R.string.manage_subscription_bookmarks,
+                android.R.string.cancel, android.R.string.ok};
+        int minSize = Math.round(48 * decor.getResources().getDisplayMetrics().density);
+        Rect previous = null;
+        for (int i = 0; i < ids.length; i++) {
+            ImageButton button = dialog.findViewById(ids[i]);
+            assertNotNull(description, button.getDrawable());
+            CharSequence label = button.getContext().getText(labels[i]);
+            assertEquals(description, label, button.getContentDescription());
+            assertEquals(description, label, button.getTooltipText());
+            Rect position = bounds(decor, button);
+            assertEquals(description, minSize, position.width());
+            assertEquals(description, minSize, position.height());
+            assertTrue(description, position.left >= 0 && position.right <= decor.getWidth());
+            assertTrue(description, position.bottom <= decor.getHeight());
+            if (previous != null) {
+                assertEquals(description, previous.top, position.top);
+                assertTrue(description, previous.right <= position.left);
+            }
+            previous = position;
+        }
+    }
+
+    private void assertRatingActions(AlertDialog dialog, ViewGroup decor, String description) {
+        Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        Button cancel = dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        Button confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        Rect n = bounds(decor, neutral), c = bounds(decor, cancel), p = bounds(decor, confirm);
+        assertEquals(description, n.exactCenterY(), c.exactCenterY(), 1f);
+        assertTrue(description, n.right <= c.left);
+        assertEquals(description, c.exactCenterY(), p.exactCenterY(), 1f);
+        assertTrue(description, c.right <= p.left);
+        ViewGroup panel = (ViewGroup) neutral.getParent();
+        assertEquals(description, panel.getPaddingLeft(), neutral.getLeft());
+        assertEquals(neutral.getContext().getString(R.string.dialog_action_restore), neutral.getText().toString());
+        Rect panelBounds = bounds(decor, panel);
+        assertTrue(description + " buttons=" + n + "," + c + "," + p + " panel=" + panelBounds,
+                n.left >= panelBounds.left && p.right <= panelBounds.right - panel.getPaddingRight());
+        assertTrue(description, p.bottom <= decor.getHeight());
+        for (Button button : new Button[]{neutral, cancel, confirm}) {
+            assertEquals(description, 1, button.getLineCount());
+            assertTrue(description + " clipped button: " + button.getText(),
+                    button.getLayout().getLineWidth(0) <= button.getWidth()
+                            - button.getCompoundPaddingLeft() - button.getCompoundPaddingRight() + 1);
+            assertTrue(description, button.getLayout().getHeight() <= button.getHeight()
+                    - button.getCompoundPaddingTop() - button.getCompoundPaddingBottom());
+            for (int line = 0; line < button.getLineCount(); line++) {
+                assertEquals(description, 0, button.getLayout().getEllipsisCount(line));
             }
         }
     }

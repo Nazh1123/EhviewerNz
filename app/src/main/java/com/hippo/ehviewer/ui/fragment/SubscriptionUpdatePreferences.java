@@ -54,7 +54,7 @@ public final class SubscriptionUpdatePreferences {
     }
 
     public static AlertDialog showDialog(Context context, Runnable onSaved,
-            Runnable onManageBookmarks) {
+            Runnable onManageBookmarks, Runnable onOpenSettings) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         View view = LayoutInflater.from(builder.getContext()).inflate(
                 R.layout.dialog_subscription_update_settings, null);
@@ -89,14 +89,19 @@ public final class SubscriptionUpdatePreferences {
         AlertDialog dialog = builder
                 .setTitle(R.string.update_subscriptions)
                 .setView(view)
-                .setNeutralButton(R.string.dialog_action_manage,
-                        (ignored, which) -> onManageBookmarks.run())
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, null)
                 .create();
-        dialog.show();
-        DialogActionLayout.placeNeutralAtStart(dialog);
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+        DialogActionLayout.bindIconAction(view, R.id.subscription_update_settings_action, R.string.settings, () -> {
+            dialog.dismiss();
+            onOpenSettings.run();
+        });
+        DialogActionLayout.bindIconAction(view, R.id.subscription_update_manage_action,
+                R.string.manage_subscription_bookmarks, () -> {
+                    dialog.dismiss();
+                    onManageBookmarks.run();
+                });
+        DialogActionLayout.bindIconAction(view, R.id.subscription_update_cancel_action,
+                android.R.string.cancel, dialog::dismiss);
+        DialogActionLayout.bindIconAction(view, R.id.subscription_update_confirm_action, android.R.string.ok, () -> {
             String normalized = Settings.normalizeAutoSubscriptionUpdateInterval(
                     interval.getText().toString());
             if (normalized == null && automatic.isChecked()) {
@@ -119,6 +124,7 @@ public final class SubscriptionUpdatePreferences {
             onSaved.run();
             dialog.dismiss();
         });
+        dialog.show();
         return dialog;
     }
 }

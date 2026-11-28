@@ -684,6 +684,13 @@ public final class MainActivity extends StageActivity
             if (mDrawerLayout != null) {
                 mDrawerLayout.closeDrawers();
             }
+        }, () -> {
+            Intent intent = new Intent(this, SettingsActivity.class)
+                    .putExtra(SettingsActivity.EXTRA_SUBSCRIPTIONS, true);
+            startActivityForResult(intent, REQUEST_CODE_SETTINGS);
+            if (mDrawerLayout != null) {
+                mDrawerLayout.closeDrawers();
+            }
         });
         mSubscriptionUpdateSettingsDialog = dialog;
         dialog.setOnDismissListener(ignored -> mSubscriptionUpdateSettingsDialog = null);
