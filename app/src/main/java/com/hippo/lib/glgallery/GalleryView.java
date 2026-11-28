@@ -161,6 +161,9 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
     private final List<Object[]> mArgsList = new ArrayList<>(5);
     private final List<Integer> mMethodListTemp = new ArrayList<>(5);
     private final List<Object[]> mArgsListTemp = new ArrayList<>(5);
+    private final List<PageKeyAction> mPendingPageKeyActions = new ArrayList<>();
+
+    private record PageKeyAction(int action, int index) { }
 
     private final AtomicInteger mCurrentIndex = new AtomicInteger(GalleryPageView.INVALID_INDEX);
     private final AtomicLong mCurrentImageSize = new AtomicLong();
@@ -669,9 +672,19 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
                         && mapping.action(region, gesture, direction, mAnimatedPageControlAreasEnabled) == ReaderKeyMap.LEGACY) {
                     if (region > ReaderKeyMap.RIGHT_BOTTOM) index = mLayoutManager.getIndexUnder(x, y);
                     if (index != GalleryPageView.INVALID_INDEX && mListener != null) mListener.onLongPressPage(index);
-                } else if (mListener != null) mListener.onReaderKeyAction(action, index);
+                } else dispatchPageKeyAction(action, index);
             }
-            default -> { if (mListener != null) mListener.onReaderKeyAction(action, index); }
+            default -> dispatchPageKeyAction(action, index);
+        }
+    }
+
+    private void dispatchPageKeyAction(int action, int index) {
+        if (mListener == null) return;
+        if (mWillFill && index != mCurrentIndex.get()) {
+            // A preceding tap in this frame changed pages. Report that page before its key action.
+            mPendingPageKeyActions.add(new PageKeyAction(action, index));
+        } else {
+            mListener.onReaderKeyAction(action, index);
         }
     }
 
@@ -1145,12 +1158,17 @@ public final class GalleryView extends GLView implements GestureRecognizer.Liste
         }
         mCurrentIndex.lazySet(newCurrentIndex);
 
-        if (oldCurrentIndex != newCurrentIndex) {
-            updateCurrentImageSize(newCurrentIndex);
-            if (mListener != null) {
-                mListener.onUpdateCurrentIndex(newCurrentIndex);
+        boolean pageChanged = oldCurrentIndex != newCurrentIndex;
+        if (pageChanged) updateCurrentImageSize(newCurrentIndex);
+        if (mListener != null) {
+            if (pageChanged) mListener.onUpdateCurrentIndex(newCurrentIndex);
+            for (PageKeyAction action : mPendingPageKeyActions) {
+                if (action.index() == newCurrentIndex) {
+                    mListener.onReaderKeyAction(action.action(), newCurrentIndex);
+                }
             }
         }
+        mPendingPageKeyActions.clear();
     }
 
     @RenderThread
