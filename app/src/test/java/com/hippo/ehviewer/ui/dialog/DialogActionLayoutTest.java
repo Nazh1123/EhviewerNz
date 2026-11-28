@@ -4,12 +4,14 @@ import static org.junit.Assert.*;
 
 import android.app.Activity;
 import android.app.Application;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -177,7 +179,57 @@ public class DialogActionLayoutTest {
         dialog.dismiss();
     }
 
-    private ViewGroup layout(AlertDialog dialog, Context context) {
+    @Test @Config(qualifiers = "w360dp-h800dp-mdpi")
+    public void blackDialogOutlineIsOneDpAndLimitedToBlackTheme() throws Exception {
+        Context black = new ContextThemeWrapper(activity, R.style.AppTheme_Black);
+        AlertDialog subscription = SubscriptionUpdatePreferences.showDialog(black, () -> {}, () -> {}, () -> {});
+        try {
+            ViewGroup decor = layout(subscription, black);
+            assertBlackDialogOutline(decor);
+            save(decor, "subscription-black.png");
+        } finally {
+            subscription.dismiss();
+        }
+
+        android.app.AlertDialog framework = new android.app.AlertDialog.Builder(black)
+                .setTitle(R.string.gallery_history_title)
+                .setSingleChoiceItems(new String[]{"Version 1", "Version 2"}, 0, null)
+                .show();
+        try {
+            assertBlackDialogOutline(layout(framework, black));
+        } finally {
+            framework.dismiss();
+        }
+
+        for (int theme : new int[]{R.style.AppTheme, R.style.AppTheme_Dark}) {
+            Context context = new ContextThemeWrapper(activity, theme);
+            Context compat = new AlertDialog.Builder(context).getContext();
+            Context nativeDialog = new android.app.AlertDialog.Builder(context).getContext();
+            for (Context dialog : new Context[]{compat, nativeDialog}) {
+                TypedValue background = new TypedValue();
+                assertTrue(dialog.getTheme().resolveAttribute(android.R.attr.windowBackground, background, true));
+                assertNotEquals(R.drawable.dialog_background_black, background.resourceId);
+            }
+        }
+    }
+
+    private void assertBlackDialogOutline(ViewGroup decor) {
+        Rect padding = new Rect();
+        assertTrue(decor.getBackground().getPadding(padding));
+        assertEquals(new Rect(16, 16, 16, 16), padding);
+        Bitmap bitmap = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);
+        try {
+            decor.draw(new Canvas(bitmap));
+            int middle = bitmap.getWidth() / 2;
+            assertEquals(0xff262626, bitmap.getPixel(middle, padding.top));
+            assertEquals(Color.BLACK, bitmap.getPixel(middle, padding.top + 1));
+            assertEquals(0xff262626, bitmap.getPixel(middle, bitmap.getHeight() - padding.bottom - 1));
+        } finally {
+            bitmap.recycle();
+        }
+    }
+
+    private ViewGroup layout(Dialog dialog, Context context) {
         int width = Math.round(320 * context.getResources().getDisplayMetrics().density);
         int height = Math.round(640 * context.getResources().getDisplayMetrics().density);
         dialog.getWindow().setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
