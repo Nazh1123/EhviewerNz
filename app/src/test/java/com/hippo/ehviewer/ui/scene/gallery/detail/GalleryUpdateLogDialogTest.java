@@ -11,6 +11,7 @@ import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
@@ -96,13 +97,30 @@ public class GalleryUpdateLogDialogTest {
         assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_deleted)));
         assertEquals(View.VISIBLE, checkingButton(activity, root).getVisibility());
         assertNull(findText(root, "+0"));
-        assertTrue(root.findViewById(R.id.gallery_update_log_history_action).isEnabled());
-        assertTrue(preview.dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled());
-        assertTrue(root.findViewById(R.id.gallery_update_log_read_action).isEnabled());
-        root.findViewById(R.id.gallery_update_log_read_action).performClick();
+        assertTrue(iconAction(root, R.id.gallery_update_log_history_action, R.string.gallery_update_log_history).isEnabled());
+        assertTrue(iconAction(root, R.id.gallery_update_log_versions_action, R.string.gallery_update_log_versions).isEnabled());
+        assertTrue(iconAction(root, R.id.gallery_update_log_close_action, R.string.gallery_update_preview_later).isEnabled());
+        View confirm = findText(root, activity.getString(R.string.gallery_update_preview_confirm));
+        assertNotNull(confirm);
+        assertTrue(confirm.isEnabled());
+        confirm.performClick();
         ShadowLooper.idleMainLooper();
         assertFalse(preview.dialog.isShowing());
         assertEquals(1, confirms.get());
+        assertEquals(1, dismisses.get());
+        activity.finish();
+    }
+
+    @Test public void previewCloseIconDismissesWithoutConfirmingOrOpeningHistory() {
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        activity.setTheme(R.style.AppTheme);
+        AtomicInteger dismisses = new AtomicInteger();
+        var preview = new GalleryUpdateLogDialog.Preview(activity, 200, () -> fail("Update confirmed"),
+                () -> fail("History opened"), () -> fail("Versions opened"), dismisses::incrementAndGet);
+        iconAction(preview.dialog.getWindow().getDecorView(), R.id.gallery_update_log_close_action,
+                R.string.gallery_update_preview_later).performClick();
+        ShadowLooper.idleMainLooper();
+        assertFalse(preview.dialog.isShowing());
         assertEquals(1, dismisses.get());
         activity.finish();
     }
@@ -230,7 +248,7 @@ public class GalleryUpdateLogDialogTest {
         assertTrue(text.contains("-2"));
         assertTrue(text.contains("p100–108,p120–121"));
         assertTrue(text.contains("p1–2"));
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+        dialog.findViewById(R.id.gallery_update_log_versions_action).performClick();
         ShadowLooper.idleMainLooper();
         assertEquals(1, historyLoads.get());
         activity.finish();
@@ -257,12 +275,19 @@ public class GalleryUpdateLogDialogTest {
         assertNull(findText(decor, activity.getString(R.string.gallery_update_history_local_notice)));
         findText(decor, activity.getString(R.string.gallery_update_log_read)).performClick();
         assertEquals(1, reads.get());
-        findText(decor, activity.getString(R.string.gallery_update_log_history)).performClick();
+        iconAction(decor, R.id.gallery_update_log_history_action, R.string.gallery_update_log_history).performClick();
         assertEquals(1, histories.get());
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+        iconAction(decor, R.id.gallery_update_log_versions_action, R.string.gallery_update_log_versions).performClick();
         ShadowLooper.idleMainLooper();
         assertEquals(1, versions.get());
-        dialog.dismiss(); activity.finish();
+        assertFalse(dialog.isShowing());
+        AlertDialog closable = GalleryUpdateLogDialog.show(activity, record(true), () -> fail("Read started"),
+                () -> fail("History opened"), () -> fail("Versions opened"));
+        iconAction(closable.getWindow().getDecorView(), R.id.gallery_update_log_close_action,
+                android.R.string.ok).performClick();
+        ShadowLooper.idleMainLooper();
+        assertFalse(closable.isShowing());
+        activity.finish();
     }
 
     @Test public void legacyRecordWithoutTokenSnapshotDisablesReadButKeepsHistoryAccessible() {
@@ -279,7 +304,7 @@ public class GalleryUpdateLogDialogTest {
         assertEquals(activity.getString(R.string.gallery_update_log_legacy_notice), notice.getText().toString());
         read.performClick();
         assertEquals(0, reads.get());
-        View history = findText(decor, activity.getString(R.string.gallery_update_log_history));
+        View history = decor.findViewById(R.id.gallery_update_log_history_action);
         assertTrue(history.isEnabled());
         history.performClick();
         assertEquals(1, histories.get());
@@ -316,13 +341,24 @@ public class GalleryUpdateLogDialogTest {
                 () -> {}, () -> {});
         assertFalse(findText(dialog.getWindow().getDecorView(),
                 activity.getString(R.string.gallery_update_log_read)).isEnabled());
-        assertTrue(findText(dialog.getWindow().getDecorView(),
-                activity.getString(R.string.gallery_update_log_history)).isEnabled());
+        assertTrue(dialog.findViewById(R.id.gallery_update_log_history_action).isEnabled());
         dialog.dismiss();
         dialog = GalleryUpdateLogDialog.show(activity, record(true), null, () -> {}, () -> {});
         assertFalse(findText(dialog.getWindow().getDecorView(),
                 activity.getString(R.string.gallery_update_log_read)).isEnabled());
         dialog.dismiss(); activity.finish();
+    }
+
+    private ImageButton iconAction(View root, int id, int label) {
+        View button = root.findViewById(id);
+        assertTrue(button instanceof ImageButton);
+        CharSequence text = root.getContext().getText(label);
+        assertEquals(text, button.getContentDescription());
+        assertEquals(text, button.getTooltipText());
+        assertNull(findText(root, text.toString()));
+        ImageButton icon = (ImageButton) button;
+        assertNotNull(icon.getDrawable());
+        return icon;
     }
 
     private Button checkingButton(Activity activity, View root) {
@@ -360,7 +396,7 @@ public class GalleryUpdateLogDialogTest {
                 "12341255, 100")));
         assertFalse(text.contains(activity.getString(R.string.gallery_update_log_incomplete)));
         assertEquals(0, historyLoads.get());
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+        dialog.findViewById(R.id.gallery_update_log_versions_action).performClick();
         ShadowLooper.idleMainLooper();
         assertEquals(1, historyLoads.get());
         dialog.dismiss(); activity.finish();
@@ -421,13 +457,21 @@ public class GalleryUpdateLogDialogTest {
         assertTrue("Log viewport must remain visible: " + name, scroll.getHeight() >= 48);
         assertTrue("Actions must sit outside the log viewport: " + name, scroll.getBottom() <= actions.getTop());
         if (expectScrolling) assertTrue("Long logs must scroll: " + name, content.getHeight() > scroll.getHeight());
-        for (int id : new int[]{R.id.gallery_update_log_read_action, R.id.gallery_update_log_history_action}) {
+        for (int id : new int[]{R.id.gallery_update_log_read_action, R.id.gallery_update_log_history_action,
+                R.id.gallery_update_log_versions_action, R.id.gallery_update_log_close_action}) {
             View button = decor.findViewById(id);
             Rect visible = new Rect();
             assertTrue(button.getGlobalVisibleRect(visible));
             assertEquals("Action must not be clipped: " + name, button.getHeight(), visible.height());
             assertTrue(button.getHeight() >= 48);
         }
+        View history = decor.findViewById(R.id.gallery_update_log_history_action);
+        View versions = decor.findViewById(R.id.gallery_update_log_versions_action);
+        View close = decor.findViewById(R.id.gallery_update_log_close_action);
+        assertEquals(history.getTop(), versions.getTop());
+        assertEquals(history.getTop(), close.getTop());
+        assertTrue(history.getRight() < versions.getLeft());
+        assertTrue(versions.getRight() < close.getLeft());
         dialog.dismiss(); activity.finish();
     }
 

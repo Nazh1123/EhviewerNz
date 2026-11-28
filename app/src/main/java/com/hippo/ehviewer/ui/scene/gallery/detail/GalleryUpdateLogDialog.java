@@ -17,6 +17,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.ColorUtils;
 
 import com.hippo.android.resource.AttrResources;
@@ -83,11 +84,11 @@ final class GalleryUpdateLogDialog {
             section(themed, content, themed.getString(R.string.gallery_update_history_incomplete),
                     themed.getString(R.string.gallery_update_log_incomplete), primary);
         }
-        View actions = root.findViewById(R.id.gallery_update_log_actions);
+        Button read = root.findViewById(R.id.gallery_update_log_read_action);
         if (readUpdate == null && showHistory == null) {
-            actions.setVisibility(View.GONE);
+            read.setVisibility(View.GONE);
+            root.findViewById(R.id.gallery_update_log_history_action).setVisibility(View.GONE);
         } else {
-            Button read = root.findViewById(R.id.gallery_update_log_read_action);
             if (record.showsLocalCoverage()) read.setText(R.string.gallery_update_read_uncovered);
             read.setEnabled(readUpdate != null && record.complete && !record.isFailure()
                     && record.hasTokenSnapshot() && record.addedPages.length > 0);
@@ -106,22 +107,36 @@ final class GalleryUpdateLogDialog {
                     notice.setVisibility(View.VISIBLE);
                 }
             }
-            Button history = root.findViewById(R.id.gallery_update_log_history_action);
-            history.setEnabled(showHistory != null);
-            history.setOnClickListener(view -> {
-                if (history.isEnabled() && showHistory != null) showHistory.run();
-            });
         }
         AlertDialog dialog = builder
                 .setTitle(record.isFailure() ? R.string.gallery_update_error_log : R.string.gallery_update_log)
                 .setView(root)
-                .setNeutralButton(R.string.gallery_update_log_versions,
-                        (ignored, which) -> { if (showVersions != null) showVersions.run(); })
-                .setPositiveButton(android.R.string.ok, null)
                 .create();
+        bindFooter(root, dialog, showHistory, showVersions, android.R.string.ok);
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(showVersions != null);
         return dialog;
+    }
+
+    private static void bindFooter(View root, AlertDialog dialog, Runnable showHistory,
+                                   Runnable showVersions, int closeLabel) {
+        bindIconAction(root, R.id.gallery_update_log_history_action, R.string.gallery_update_log_history,
+                showHistory);
+        bindIconAction(root, R.id.gallery_update_log_versions_action, R.string.gallery_update_log_versions,
+                showVersions == null ? null : () -> {
+                    showVersions.run();
+                    dialog.dismiss();
+                });
+        bindIconAction(root, R.id.gallery_update_log_close_action, closeLabel, dialog::dismiss);
+    }
+
+    private static void bindIconAction(View root, int id, int label, Runnable action) {
+        View button = root.findViewById(id);
+        CharSequence text = button.getContext().getText(label);
+        button.setContentDescription(text);
+        TooltipCompat.setTooltipText(button, text);
+        button.setEnabled(action != null);
+        if (action != null) button.setOnClickListener(view -> action.run());
+        else button.setAlpha(0.38f);
     }
 
     static final class Preview {
@@ -182,19 +197,17 @@ final class GalleryUpdateLogDialog {
 
             update = root.findViewById(R.id.gallery_update_log_read_action);
             update.setText(R.string.gallery_update_preview_confirm);
-            dialog = builder.setTitle(R.string.gallery_update_preview_title).setView(root)
-                    .setNeutralButton(R.string.gallery_update_log_versions, (d, which) -> versions.run())
-                    .setPositiveButton(R.string.gallery_update_preview_later, null).create();
+            dialog = builder.setTitle(R.string.gallery_update_preview_title).setView(root).create();
             cancelCheck.setOnClickListener(v -> dialog.dismiss());
             update.setOnClickListener(v -> {
                 if (!update.isEnabled()) return;
                 confirm.run();
                 dialog.dismiss();
             });
-            root.findViewById(R.id.gallery_update_log_history_action).setOnClickListener(v -> {
+            bindFooter(root, dialog, () -> {
                 dialog.dismiss();
                 history.run();
-            });
+            }, versions, R.string.gallery_update_preview_later);
             dialog.setOnDismissListener(d -> onDismiss.run());
             checking();
             dialog.show();

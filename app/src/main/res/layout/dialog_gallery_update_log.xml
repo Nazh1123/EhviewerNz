@@ -49,13 +49,31 @@
             android:text="@string/gallery_update_log_read"
             android:textAllCaps="false" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/gallery_update_log_history_action"
-            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
-            android:text="@string/gallery_update_log_history"
-            android:textAllCaps="false" />
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/gallery_update_log_history_action"
+                style="@style/GalleryUpdateDialogIconButton"
+                android:layout_marginEnd="4dp"
+                android:src="@drawable/v_update_records_x24" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/gallery_update_log_versions_action"
+                style="@style/GalleryUpdateDialogIconButton"
+                android:src="@drawable/v_version_chain_x24" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+            <androidx.appcompat.widget.AppCompatImageButton
+                android:id="@+id/gallery_update_log_close_action"
+                style="@style/GalleryUpdateDialogIconButton"
+                android:src="@drawable/v_close_dark_x24" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
