@@ -80,12 +80,6 @@ final class GalleryUpdateLogDialog {
             section(themed, content, themed.getString(R.string.gallery_update_history_incomplete),
                     themed.getString(R.string.gallery_update_log_incomplete), primary);
         }
-        if (!record.isFailure()) {
-            section(themed, content, themed.getString(record.showsLocalCoverage()
-                            ? R.string.gallery_update_read_uncovered : R.string.gallery_read_updates),
-                    themed.getString(record.showsLocalCoverage() ? R.string.gallery_update_uncovered_notice
-                            : R.string.gallery_update_history_local_notice), secondary);
-        }
         View actions = root.findViewById(R.id.gallery_update_log_actions);
         if (readUpdate == null && showHistory == null) {
             actions.setVisibility(View.GONE);
@@ -246,8 +240,9 @@ final class GalleryUpdateLogDialog {
         card.setBaselineAligned(false);
         LinearLayout details = new LinearLayout(context);
         details.setOrientation(LinearLayout.VERTICAL);
-        details.addView(heading(context, context.getString(title),
-                AttrResources.getAttrColor(context, android.R.attr.textColorSecondary)));
+        TextView titleView = heading(context, context.getString(title),
+                AttrResources.getAttrColor(context, android.R.attr.textColorSecondary));
+        details.addView(titleView);
         TextView numbers = body(context, "", true);
         details.addView(numbers);
         card.addView(details, new LinearLayout.LayoutParams(
@@ -263,10 +258,10 @@ final class GalleryUpdateLogDialog {
         countParams.gravity = Gravity.TOP;
         card.addView(count, countParams);
         addCard(context, content, card);
-        return new PageFields(numbers, count, sign);
+        return new PageFields(titleView, numbers, count, sign);
     }
 
-    private record PageFields(TextView numbers, TextView count, String sign) {
+    private record PageFields(TextView title, TextView numbers, TextView count, String sign) {
         void bind(int[] indexes) {
             count.setVisibility(View.VISIBLE);
             if (indexes.length == 0) numbers.setText(R.string.gallery_update_log_none);
@@ -285,30 +280,32 @@ final class GalleryUpdateLogDialog {
 
         void bindDeletions(GalleryUpdateRecord record) {
             Context context = numbers.getContext();
+            String heading = context.getString(R.string.gallery_update_log_deleted);
             if (record.sourceDeletions.isEmpty()) {
+                title.setText(record.sourceGid > 0
+                        ? heading + "\u2003" + deletionSource(record.sourceGid, record.oldPages) : heading);
                 bind(record.deletedPages);
-                if (record.sourceGid > 0) {
-                    numbers.setText(deletionPrefix(record.sourceGid, record.oldPages)
-                            + (record.deletedPages.length == 0 ? context.getString(R.string.gallery_update_log_none)
-                                : GalleryUpdateRecord.formatPages(record.deletedPages)));
-                }
                 return;
             }
+            boolean singleSource = record.sourceDeletions.size() == 1;
             StringBuilder lines = new StringBuilder();
             for (var source : record.sourceDeletions) {
                 if (lines.length() > 0) lines.append('\n');
-                lines.append(deletionPrefix(source.gid(), source.comparisonPages()));
+                String sourceLabel = deletionSource(source.gid(), source.comparisonPages());
+                if (singleSource) heading += "\u2003" + sourceLabel;
+                else lines.append(sourceLabel).append(':');
                 int[] pages = source.pages();
                 if (!source.complete()) lines.append(context.getString(R.string.gallery_update_history_incomplete));
                 else if (pages.length == 0) lines.append(context.getString(R.string.gallery_update_log_none));
                 else lines.append(GalleryUpdateRecord.formatPages(pages));
             }
+            title.setText(heading);
             numbers.setText(lines);
             count.setVisibility(View.GONE);
         }
 
-        private static String deletionPrefix(long gid, int comparisonPages) {
-            return gid + "[p" + (comparisonPages > 0 ? Integer.toString(comparisonPages) : "—") + "]:";
+        private static String deletionSource(long gid, int comparisonPages) {
+            return gid + "[p" + (comparisonPages > 0 ? Integer.toString(comparisonPages) : "—") + "]";
         }
     }
 

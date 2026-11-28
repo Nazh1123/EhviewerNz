@@ -148,7 +148,7 @@ public class GalleryUpdateRecordTest {
         var saved = GalleryUpdateRecord.fromJson(200, 150, 123, 0, record.toJson());
         assertTrue(saved.showsLocalCoverage());
         assertEquals(1065, saved.addedPages.length);
-        assertEquals("p1–6, p107–1165", GalleryUpdateRecord.formatPages(saved.addedPages));
+        assertEquals("p1–6,p107–1165", GalleryUpdateRecord.formatPages(saved.addedPages));
         assertEquals(0, saved.sourceDeletions.get(0).pages().length);
         assertEquals(1159, saved.sourceDeletions.get(0).totalPages());
         assertEquals(100, saved.sourceDeletions.get(0).comparisonPages());
@@ -198,7 +198,7 @@ public class GalleryUpdateRecordTest {
         int[] added = {99, 100, 101, 102, 103, 104, 105, 106, 107, 119, 120};
         GalleryUpdateRecord record = new GalleryUpdateRecord(200, 100, 123, 2, 121,
                 true, added, new int[]{0, 1}, 8);
-        assertEquals("p100–108, p120–121", GalleryUpdateRecord.formatPages(added));
+        assertEquals("p100–108,p120–121", GalleryUpdateRecord.formatPages(added));
         assertEquals("p1–2", GalleryUpdateRecord.formatPages(record.deletedPages));
         GalleryUpdateRecord decoded = GalleryUpdateRecord.fromJson(200, 100, 123, 8, record.toJson());
         assertArrayEquals(added, decoded.addedPages);

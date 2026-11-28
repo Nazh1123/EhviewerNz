@@ -142,7 +142,8 @@ public class GalleryUpdateLogDialogTest {
         View root = preview.dialog.getWindow().getDecorView();
         assertNotNull(findText(root, "+0"));
         assertNotNull(findText(root, "-2"));
-        assertNotNull(findText(root, "100[p100]:p1–2"));
+        assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_deleted) + "\u2003100[p100]"));
+        assertNotNull(findText(root, "p1–2"));
         assertNull(findText(root, activity.getString(R.string.gallery_update_preview_totals, 100, 121)));
         root.findViewById(R.id.gallery_update_log_read_action).performClick();
         ShadowLooper.idleMainLooper();
@@ -155,14 +156,16 @@ public class GalleryUpdateLogDialogTest {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.AppTheme);
         GalleryUpdateRecord record = record(true, true, new int[0], List.of(
-                new GalleryUpdateRecord.SourceDeletion(100, 4, 2, true, true, new int[]{0, 1}),
+                new GalleryUpdateRecord.SourceDeletion(100, 4, 3, true, true, new int[]{0, 2, 3}),
                 new GalleryUpdateRecord.SourceDeletion(90, 3, 3, false, true, new int[0]),
                 new GalleryUpdateRecord.SourceDeletion(80, 3, -1, true, false, new int[0])), false);
         var preview = new GalleryUpdateLogDialog.Preview(activity, 200, () -> {}, () -> {}, () -> {}, () -> {});
         preview.ready(record, "2026-11-26");
-        String rows = "100[p2]:p1–2\n90[p3]:" + activity.getString(R.string.gallery_update_log_none)
+        String rows = "100[p3]:p1,p3–4\n90[p3]:" + activity.getString(R.string.gallery_update_log_none)
                 + "\n80[p—]:" + activity.getString(R.string.gallery_update_history_incomplete);
         assertNotNull(findText(preview.dialog.getWindow().getDecorView(), rows));
+        assertNotNull(findText(preview.dialog.getWindow().getDecorView(),
+                activity.getString(R.string.gallery_update_log_deleted)));
         assertNotNull(findText(preview.dialog.getWindow().getDecorView(), "+—"));
         preview.dialog.dismiss();
         AlertDialog log = GalleryUpdateLogDialog.show(activity, record, () -> fail("Cannot read"), () -> {}, () -> {});
@@ -181,10 +184,11 @@ public class GalleryUpdateLogDialogTest {
         AlertDialog log = GalleryUpdateLogDialog.show(activity, record, reads::incrementAndGet, () -> {}, () -> {});
         View decor = log.getWindow().getDecorView();
         assertNotNull(findText(decor, activity.getString(R.string.gallery_update_log_added)));
-        assertNotNull(findText(decor, activity.getString(R.string.gallery_update_log_deleted)));
+        assertNotNull(findText(decor, activity.getString(R.string.gallery_update_log_deleted) + "\u2003100[p100]"));
         assertNotNull(findText(decor, "+1"));
         assertNotNull(findText(decor, "p9"));
-        assertNotNull(findText(decor, "100[p100]:" + activity.getString(R.string.gallery_update_log_none)));
+        assertNotNull(findText(decor, activity.getString(R.string.gallery_update_log_none)));
+        assertNull(findText(decor, activity.getString(R.string.gallery_update_uncovered_notice)));
         TextView read = log.findViewById(R.id.gallery_update_log_read_action);
         assertEquals(activity.getString(R.string.gallery_update_read_uncovered), read.getText().toString());
         assertTrue(read.isEnabled());
@@ -206,7 +210,7 @@ public class GalleryUpdateLogDialogTest {
         assertTrue(text.contains(activity.getString(R.string.gallery_update_log_deleted)));
         assertTrue(text.contains("+11"));
         assertTrue(text.contains("-2"));
-        assertTrue(text.contains("p100–108, p120–121"));
+        assertTrue(text.contains("p100–108,p120–121"));
         assertTrue(text.contains("p1–2"));
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
         ShadowLooper.idleMainLooper();
@@ -232,7 +236,7 @@ public class GalleryUpdateLogDialogTest {
                 histories::incrementAndGet, versions::incrementAndGet);
         assertEquals(0, reads.get() + histories.get() + versions.get());
         View decor = dialog.getWindow().getDecorView();
-        assertTrue(text(decor).contains(activity.getString(R.string.gallery_update_history_local_notice)));
+        assertNull(findText(decor, activity.getString(R.string.gallery_update_history_local_notice)));
         findText(decor, activity.getString(R.string.gallery_update_log_read)).performClick();
         assertEquals(1, reads.get());
         findText(decor, activity.getString(R.string.gallery_update_log_history)).performClick();
@@ -356,7 +360,7 @@ public class GalleryUpdateLogDialogTest {
                 IntStream.range(0, 61).map(i -> i * 2).toArray());
         render("light", R.style.AppTheme, record(true), 360, 720, 1f, false);
         render("dark", R.style.AppTheme_Dark, record(true), 360, 720, 1f, false);
-        render("legacy", R.style.AppTheme, record(true, false), 320, 600, 1f, true);
+        render("legacy", R.style.AppTheme, record(true, false), 320, 600, 1f, false);
         render("landscape-large-text", R.style.AppTheme_Dark, longRecord, 600, 360, 1.3f, true);
         render("failure", R.style.AppTheme_Black, GalleryUpdateRecord.failure(200, 100,
                 1791076310000L, "Old gallery", "Unable to read local images.\n".repeat(30),

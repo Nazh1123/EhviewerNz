@@ -400,7 +400,7 @@ public final class GalleryUpdateRecord {
         for (int i = 0; i < pages.length; i++) {
             int start = pages[i], end = start;
             while (i + 1 < pages.length && pages[i + 1] == end + 1) end = pages[++i];
-            if (text.length() > 0) text.append(", ");
+            if (text.length() > 0) text.append(',');
             text.append('p').append(start + 1);
             if (end != start) text.append('–').append(end + 1);
         }
