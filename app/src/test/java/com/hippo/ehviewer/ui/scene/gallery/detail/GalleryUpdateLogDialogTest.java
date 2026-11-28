@@ -10,6 +10,7 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
@@ -81,7 +82,8 @@ public class GalleryUpdateLogDialogTest {
                 ReflectionHelpers.ClassParameter.from(boolean.class, localCoverage));
     }
 
-    @Test public void checkingRendersEmptyFieldsAndAllowsEarlyConfirmation() {
+    @Test @Config(qualifiers = "zh-rCN")
+    public void checkingRendersEmptyFieldsAndAllowsEarlyConfirmation() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.AppTheme);
         AtomicInteger confirms = new AtomicInteger();
@@ -89,9 +91,10 @@ public class GalleryUpdateLogDialogTest {
         var preview = new GalleryUpdateLogDialog.Preview(activity, 200, confirms::incrementAndGet,
                 () -> fail("History opened"), () -> fail("Versions opened"), dismisses::incrementAndGet);
         View root = preview.dialog.getWindow().getDecorView();
+        assertNotNull(findText(root, "更新预览"));
         assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_added)));
         assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_deleted)));
-        assertNotNull(findText(root, activity.getString(R.string.gallery_update_preview_cancel)));
+        assertEquals(View.VISIBLE, checkingButton(activity, root).getVisibility());
         assertNull(findText(root, "+0"));
         assertTrue(root.findViewById(R.id.gallery_update_log_history_action).isEnabled());
         assertTrue(preview.dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled());
@@ -113,10 +116,13 @@ public class GalleryUpdateLogDialogTest {
         preview.failed("Comparison failed", preview::checking);
         View root = preview.dialog.getWindow().getDecorView();
         View confirm = root.findViewById(R.id.gallery_update_log_read_action);
+        Button cancel = checkingButton(activity, root);
+        assertEquals(View.INVISIBLE, cancel.getVisibility());
         assertFalse(confirm.isEnabled());
         confirm.performClick();
         assertEquals(0, confirms.get());
         findText(root, activity.getString(R.string.try_again)).performClick();
+        assertEquals(View.VISIBLE, cancel.getVisibility());
         assertTrue(confirm.isEnabled());
         confirm.performClick();
         ShadowLooper.idleMainLooper();
@@ -132,14 +138,26 @@ public class GalleryUpdateLogDialogTest {
         AtomicInteger dismisses = new AtomicInteger();
         var preview = new GalleryUpdateLogDialog.Preview(activity, 200, confirms::incrementAndGet,
                 () -> {}, () -> {}, dismisses::incrementAndGet);
-        findText(preview.dialog.getWindow().getDecorView(), activity.getString(R.string.gallery_update_preview_cancel)).performClick();
+        checkingButton(activity, preview.dialog.getWindow().getDecorView()).performClick();
         ShadowLooper.idleMainLooper();
         assertEquals(0, confirms.get());
         assertEquals(1, dismisses.get());
         preview = new GalleryUpdateLogDialog.Preview(activity, 200, confirms::incrementAndGet,
                 () -> {}, () -> {}, dismisses::incrementAndGet);
-        preview.ready(record(true, true, new int[0]), "2026-11-26");
         View root = preview.dialog.getWindow().getDecorView();
+        Button cancel = checkingButton(activity, root);
+        int widthSpec = View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY);
+        int heightSpec = View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.AT_MOST);
+        root.measure(widthSpec, heightSpec);
+        assertEquals(2, cancel.getLineCount());
+        int loadingHeight = root.getMeasuredHeight();
+        int loadingButtonHeight = cancel.getMeasuredHeight();
+        assertTrue(loadingButtonHeight > 0);
+        preview.ready(record(true, true, new int[0]), "2026-11-26");
+        root.measure(widthSpec, heightSpec);
+        assertEquals(View.INVISIBLE, cancel.getVisibility());
+        assertEquals(loadingButtonHeight, cancel.getMeasuredHeight());
+        assertEquals(loadingHeight, root.getMeasuredHeight());
         assertNotNull(findText(root, "+0"));
         assertNotNull(findText(root, "-2"));
         assertNotNull(findText(root, activity.getString(R.string.gallery_update_log_deleted) + "\u2003100[p100]"));
@@ -305,6 +323,13 @@ public class GalleryUpdateLogDialogTest {
         assertFalse(findText(dialog.getWindow().getDecorView(),
                 activity.getString(R.string.gallery_update_log_read)).isEnabled());
         dialog.dismiss(); activity.finish();
+    }
+
+    private Button checkingButton(Activity activity, View root) {
+        Button button = (Button) findText(root, activity.getString(R.string.gallery_update_preview_checking)
+                + "\n" + activity.getString(R.string.gallery_update_preview_cancel));
+        assertNotNull(button);
+        return button;
     }
 
     private View findText(View view, String value) {

@@ -82,7 +82,7 @@
     <string name="gallery_updated">Aktualisiert</string>
     <string name="gallery_read_full">Gesamte Galerie lesen</string>
     <string name="gallery_update_record_invalid">Ungültiger Update-Eintrag</string>
-    <string name="gallery_update_preview_title">Galerieaktualisierung prüfen</string>
+    <string name="gallery_update_preview_title">Update-Vorschau</string>
     <string name="gallery_update_preview_checking">Änderungen werden geprüft . . .</string>
     <string name="gallery_update_preview_cancel">Zum Abbrechen antippen</string>
     <string name="gallery_update_preview_confirm">Aktualisierung bestätigen</string>

@@ -82,7 +82,7 @@
     <string name="gallery_updated">更新済み</string>
     <string name="gallery_read_full">ギャラリー全体を読む</string>
     <string name="gallery_update_record_invalid">無効な更新記録</string>
-    <string name="gallery_update_preview_title">ギャラリー更新のプレビュー</string>
+    <string name="gallery_update_preview_title">更新プレビュー</string>
     <string name="gallery_update_preview_checking">更新を確認中 . . .</string>
     <string name="gallery_update_preview_cancel">タップしてキャンセル</string>
     <string name="gallery_update_preview_confirm">更新する</string>

@@ -82,7 +82,7 @@
     <string name="gallery_updated">อัปเดตแล้ว</string>
     <string name="gallery_read_full">อ่านทั้งแกลเลอรี</string>
     <string name="gallery_update_record_invalid">บันทึกการอัปเดตไม่ถูกต้อง</string>
-    <string name="gallery_update_preview_title">ตัวอย่างการอัปเดตแกลเลอรี</string>
+    <string name="gallery_update_preview_title">ตัวอย่างการอัปเดต</string>
     <string name="gallery_update_preview_checking">กำลังตรวจสอบการอัปเดต . . .</string>
     <string name="gallery_update_preview_cancel">แตะเพื่อยกเลิก</string>
     <string name="gallery_update_preview_confirm">ยืนยันการอัปเดต</string>

@@ -90,7 +90,7 @@
         <item>500</item>
         <item>1000</item>
     </string-array>
-    <string name="gallery_update_preview_title">画廊更新预览</string>
+    <string name="gallery_update_preview_title">更新预览</string>
     <string name="gallery_update_preview_checking">正在检查更新 . . .</string>
     <string name="gallery_update_preview_cancel">点击取消</string>
     <string name="gallery_update_preview_confirm">确认更新</string>

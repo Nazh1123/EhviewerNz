@@ -82,7 +82,7 @@
     <string name="gallery_updated">업데이트됨</string>
     <string name="gallery_read_full">전체 갤러리 읽기</string>
     <string name="gallery_update_record_invalid">잘못된 업데이트 기록</string>
-    <string name="gallery_update_preview_title">갤러리 업데이트 미리보기</string>
+    <string name="gallery_update_preview_title">업데이트 미리보기</string>
     <string name="gallery_update_preview_checking">업데이트 확인 중 . . .</string>
     <string name="gallery_update_preview_cancel">눌러서 취소</string>
     <string name="gallery_update_preview_confirm">업데이트 확인</string>

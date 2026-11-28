@@ -1,17 +1,20 @@
 package com.hippo.ehviewer.ui.scene.gallery.detail;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
-import android.view.LayoutInflater;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Button;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.ColorUtils;
@@ -123,19 +126,19 @@ final class GalleryUpdateLogDialog {
 
     static final class Preview {
         final AlertDialog dialog;
-        private final Context context;
         private final TextView time;
         private final PageFields added;
         private final PageFields deleted;
-        private final LinearLayout statusCard;
-        private final TextView status;
-        private final Button statusAction;
+        private final Button cancelCheck;
+        private final LinearLayout failureCard;
+        private final TextView failureMessage;
+        private final Button retryCheck;
         private final Button update;
 
         Preview(Context host, long gid, Runnable confirm, Runnable history, Runnable versions,
                 Runnable onDismiss) {
             AlertDialog.Builder builder = new AlertDialog.Builder(host);
-            context = builder.getContext();
+            Context context = builder.getContext();
             View root = LayoutInflater.from(context).inflate(R.layout.dialog_gallery_update_log, null);
             LinearLayout content = root.findViewById(R.id.gallery_update_log_content);
             int secondary = AttrResources.getAttrColor(context, android.R.attr.textColorSecondary);
@@ -150,20 +153,39 @@ final class GalleryUpdateLogDialog {
                     "+", context.getColor(R.color.deep_green_600));
             deleted = pageSection(context, content, R.string.gallery_update_log_deleted,
                     "-", context.getColor(R.color.red_500));
-            statusCard = card(context, 0);
-            statusCard.setGravity(Gravity.CENTER);
-            status = label(context, "", 14, primary);
-            status.setGravity(Gravity.CENTER);
-            statusCard.addView(status);
-            statusAction = new Button(context);
-            statusCard.addView(statusAction, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            addCard(context, content, statusCard);
+            FrameLayout statusArea = new FrameLayout(context);
+            cancelCheck = new Button(context);
+            cancelCheck.setAllCaps(false);
+            cancelCheck.setText(context.getString(R.string.gallery_update_preview_checking) + "\n"
+                    + context.getString(R.string.gallery_update_preview_cancel));
+            cancelCheck.setTextSize(14);
+            cancelCheck.setTextColor(primary);
+            cancelCheck.setGravity(Gravity.CENTER);
+            cancelCheck.setBackgroundTintList(null);
+            cancelCheck.setBackground(new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 32)),
+                    cardBackground(context, primary, 0), null));
+            cancelCheck.setStateListAnimator(null);
+            int padding = dp(context, 12);
+            cancelCheck.setPadding(padding, padding, padding, padding);
+            statusArea.addView(cancelCheck, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+
+            failureCard = card(context, 0);
+            failureCard.setGravity(Gravity.CENTER);
+            failureMessage = label(context, "", 14, primary);
+            failureMessage.setGravity(Gravity.CENTER);
+            failureCard.addView(failureMessage);
+            retryCheck = new Button(context);
+            retryCheck.setText(R.string.try_again);
+            failureCard.addView(retryCheck, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            statusArea.addView(failureCard, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+            addCard(context, content, statusArea);
 
             update = root.findViewById(R.id.gallery_update_log_read_action);
             update.setText(R.string.gallery_update_preview_confirm);
             dialog = builder.setTitle(R.string.gallery_update_preview_title).setView(root)
                     .setNeutralButton(R.string.gallery_update_log_versions, (d, which) -> versions.run())
                     .setPositiveButton(R.string.gallery_update_preview_later, null).create();
+            cancelCheck.setOnClickListener(v -> dialog.dismiss());
             update.setOnClickListener(v -> {
                 if (!update.isEnabled()) return;
                 confirm.run();
@@ -180,25 +202,26 @@ final class GalleryUpdateLogDialog {
 
         void checking() {
             update.setEnabled(true);
-            statusCard.setVisibility(View.VISIBLE);
-            status.setText(R.string.gallery_update_preview_checking);
-            statusAction.setText(R.string.gallery_update_preview_cancel);
-            statusAction.setOnClickListener(v -> dialog.dismiss());
+            cancelCheck.setVisibility(View.VISIBLE);
+            failureCard.setVisibility(View.GONE);
         }
 
         void ready(GalleryUpdateRecord record, String versionTime) {
             time.setText(versionTime);
             added.bindAdditions(record);
             deleted.bindDeletions(record);
-            statusCard.setVisibility(View.GONE);
+            // Keep the loading button's space when the preview is ready.
+            cancelCheck.setVisibility(View.INVISIBLE);
+            failureCard.setVisibility(View.GONE);
             update.setEnabled(true);
         }
 
         void failed(String error, Runnable retry) {
             update.setEnabled(false);
-            status.setText(error);
-            statusAction.setText(R.string.try_again);
-            statusAction.setOnClickListener(v -> retry.run());
+            cancelCheck.setVisibility(View.INVISIBLE);
+            failureCard.setVisibility(View.VISIBLE);
+            failureMessage.setText(error);
+            retryCheck.setOnClickListener(v -> retry.run());
         }
     }
 
@@ -309,7 +332,7 @@ final class GalleryUpdateLogDialog {
         }
     }
 
-    private static void addCard(Context context, LinearLayout content, LinearLayout card) {
+    private static void addCard(Context context, LinearLayout content, View card) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(context, 12);
