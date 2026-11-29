@@ -67,14 +67,17 @@ public class SearchPresetsPageTest {
 
     @After public void tearDown() { controller.pause().stop().destroy(); }
 
-    @Test public void dedicatedPageHasRowsAndFixedAddButtonAndReturnsWithUpdatedCount() {
+    @Test public void dedicatedPageHasRowsAndToolbarAddAndReturnsWithUpdatedCount() {
         assertEquals(activity.getString(R.string.settings_search_preset_tags), activity.getSupportActionBar().getTitle());
+        assertNull(page.requireView().findViewById(R.id.search_presets_add));
         assertEquals(2, list().getAdapter().getItemCount());
         assertEquals("l:\"chinese$\"", ((TextView) row(0).findViewById(R.id.search_preset_query)).getText().toString());
         add("a:bravo");
         assertEquals(3, list().getAdapter().getItemCount());
         assertEquals(Activity.RESULT_OK, Shadows.shadowOf(activity).getResultCode());
         assertTrue(activity.getSupportFragmentManager().popBackStackImmediate());
+        idle();
+        assertNull(activity.findViewById(R.id.search_presets_add));
         SearchFragment search = (SearchFragment) activity.getSupportFragmentManager().findFragmentById(R.id.settings);
         assertTrue(search.findPreference(Settings.KEY_SEARCH_PRESET_TAGS).getSummary().toString().contains("3"));
         assertNull(search.findPreference("search_preset_item_0"));
@@ -131,7 +134,7 @@ public class SearchPresetsPageTest {
         assertTrue(Settings.getSearchPresetTags().isEmpty());
         assertEquals(0, list().getAdapter().getItemCount());
         assertEquals(View.VISIBLE, page.requireView().findViewById(R.id.search_presets_empty).getVisibility());
-        assertTrue(page.requireView().findViewById(R.id.search_presets_add).isEnabled());
+        assertTrue(activity.findViewById(R.id.search_presets_add).isEnabled());
         add("f:tag");
         assertEquals(List.of("f:tag"), Settings.getSearchPresetTags());
         assertEquals(View.GONE, page.requireView().findViewById(R.id.search_presets_empty).getVisibility());
@@ -192,15 +195,20 @@ public class SearchPresetsPageTest {
         assertEquals(List.of("a:bravo", "a:edited", "a:charlie", "a:delta"), Settings.getSearchPresetTags());
     }
 
-    @Test public void longListScrollsWhileAddButtonStaysOutsideList() {
+    @Test public void longListScrollsWhileAddButtonStaysInToolbar() {
         java.util.ArrayList<String> tags = new java.util.ArrayList<>();
         for (int i = 0; i < 30; i++) tags.add("a:artist" + i);
         Settings.putSearchPresetTags(tags);
         page.onResume();
         layout();
-        View add = page.requireView().findViewById(R.id.search_presets_add);
-        assertTrue(list().getBottom() + ((View) list().getParent()).getTop() <= add.getTop());
-        assertNotSame(list(), add.getParent());
+        View add = activity.findViewById(R.id.search_presets_add);
+        assertNotNull(add);
+        int[] addLocation = new int[2];
+        int[] pageLocation = new int[2];
+        add.getLocationInWindow(addLocation);
+        page.requireView().getLocationInWindow(pageLocation);
+        assertTrue(addLocation[0] >= pageLocation[0] + page.requireView().getWidth() / 2);
+        assertTrue(addLocation[1] + add.getHeight() <= pageLocation[1]);
         list().scrollToPosition(29);
         layout();
         assertNotNull(list().findViewHolderForAdapterPosition(29));
@@ -226,15 +234,32 @@ public class SearchPresetsPageTest {
             assertTrue(first.findViewById(R.id.search_preset_edit).getRight()
                     <= first.findViewById(R.id.search_preset_delete).getLeft());
             assertTrue(first.findViewById(R.id.search_preset_delete).getRight() <= 360);
+            assertTrue(activity.findViewById(R.id.search_presets_add).isShown());
             canvas.save();
-            canvas.translate(column * 360, 0);
-            page.requireView().draw(canvas);
+            int columnOffset = column * 360;
+            canvas.translate(columnOffset, 0);
+            activity.getWindow().getDecorView().draw(canvas);
             canvas.restore();
+
+            View edit = first.findViewById(R.id.search_preset_edit);
+            View delete = first.findViewById(R.id.search_preset_delete);
+            int[] editLocation = new int[2];
+            int[] deleteLocation = new int[2];
+            edit.getLocationInWindow(editLocation);
+            delete.getLocationInWindow(deleteLocation);
+            // Sample solid pixels inside the pencil and trash can in the mdpi render.
+            int editColor = preview.getPixel(columnOffset + editLocation[0] + edit.getPaddingLeft() + 5,
+                    editLocation[1] + edit.getPaddingTop() + 19);
+            int deleteColor = preview.getPixel(columnOffset + deleteLocation[0] + delete.getPaddingLeft() + 12,
+                    deleteLocation[1] + delete.getPaddingTop() + 15);
+            assertEquals(editColor, deleteColor);
+            assertNotEquals(preview.getPixel(columnOffset + editLocation[0], editLocation[1]), editColor);
         }
         assertNotEquals(preview.getPixel(1, 639), preview.getPixel(361, 639));
         java.io.File root = new java.io.File(System.getProperty("user.dir"));
         if (root.getName().equals("app")) root = root.getParentFile();
         java.io.File output = new java.io.File(root, "artifacts/search-tag-chips/preset-management-preview.png");
+        java.nio.file.Files.createDirectories(output.getParentFile().toPath());
         try (java.io.FileOutputStream stream = new java.io.FileOutputStream(output)) {
             assertTrue(preview.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream));
         }
@@ -340,7 +365,7 @@ public class SearchPresetsPageTest {
     }
 
     private AlertDialog openAdd() {
-        page.requireView().findViewById(R.id.search_presets_add).performClick();
+        assertTrue(activity.findViewById(R.id.search_presets_add).performClick());
         page.getChildFragmentManager().executePendingTransactions();
         return editor();
     }
@@ -353,7 +378,8 @@ public class SearchPresetsPageTest {
     private RecyclerView list() { return page.requireView().findViewById(R.id.search_presets_list); }
     private View row(int position) { return list().findViewHolderForAdapterPosition(position).itemView; }
     private void layout() {
-        View root = page.requireView();
+        idle();
+        View root = activity.getWindow().getDecorView();
         root.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 360, 640);
