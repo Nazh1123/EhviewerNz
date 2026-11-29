@@ -16,7 +16,6 @@
         android:layout_width="48dp"
         android:layout_height="48dp"
         android:padding="12dp"
-        app:tint="?android:attr/textColorSecondary"
         app:srcCompat="@drawable/v_drag_dots_x24" />
 
     <LinearLayout

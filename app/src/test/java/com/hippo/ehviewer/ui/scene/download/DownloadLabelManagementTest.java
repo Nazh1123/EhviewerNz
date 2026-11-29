@@ -5,7 +5,9 @@ import android.app.Application;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
@@ -13,9 +15,11 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.RadioGroup;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.textfield.TextInputLayout;
@@ -37,6 +41,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.ConscryptMode;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowDialog;
@@ -114,6 +119,30 @@ public class DownloadLabelManagementTest {
             if (found != null) return found;
         }
         return null;
+    }
+
+    @Test
+    @Config(qualifiers = "mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void dragHandleContrastsWithLightRowBackground() {
+        ViewGroup row = (ViewGroup) recycler.findViewHolderForAdapterPosition(0).itemView;
+        ImageView handle = row.findViewById(R.id.drag_handler);
+        assertNotNull(handle.getDrawable());
+        Rect bounds = new Rect();
+        handle.getDrawingRect(bounds);
+        row.offsetDescendantRectToMyCoords(handle, bounds);
+
+        Bitmap bitmap = Bitmap.createBitmap(row.getWidth(), row.getHeight(), Bitmap.Config.ARGB_8888);
+        try {
+            row.draw(new Canvas(bitmap));
+            int background = bitmap.getPixel(bounds.left + 3, bounds.centerY());
+            // At mdpi the middle dot in the left column is 16 pixels from the handle's left edge.
+            int dot = bitmap.getPixel(bounds.left + 16, bounds.centerY());
+            double contrast = ColorUtils.calculateContrast(dot, background);
+            assertTrue("Drag handle contrast was " + contrast, contrast >= 3.0);
+        } finally {
+            bitmap.recycle();
+        }
     }
 
     @Test public void addTypeSelectorChangesInputHintAndCreatesFolder() {
