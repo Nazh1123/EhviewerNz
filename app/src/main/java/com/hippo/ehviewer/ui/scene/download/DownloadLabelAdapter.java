@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.hippo.ehviewer.R;
+import com.hippo.ehviewer.Settings;
 
 import java.util.List;
 
@@ -41,11 +42,12 @@ public class DownloadLabelAdapter extends ArrayAdapter<DownloadLabelItem> {
             viewHolder = (ViewHolder) view.getTag();
         }
 
-        DownloadLabelPresentation.bind(viewHolder.textView1, item.label, item.item);
-        view.setContentDescription(item.label + ", " + item.count() + (item.item != null && item.item.getFolder()
-                ? ", " + getContext().getString(com.hippo.ehviewer.Settings.isDownloadLabelExpanded(
-                        item.item.getId(), item.item.getLabel()) ? R.string.download_label_action_collapse
-                        : R.string.download_label_action_expand) : ""));
+        boolean folder = item.item != null && item.item.getFolder();
+        boolean collapsed = folder && !Settings.isDownloadLabelExpanded(item.item.getId(), item.item.getLabel());
+        DownloadLabelPresentation.bind(viewHolder.textView1, item.label, item.item, collapsed);
+        view.setContentDescription(item.label + ", " + item.count() + (folder
+                ? ", " + getContext().getString(collapsed ? R.string.download_label_action_expand
+                        : R.string.download_label_action_collapse) : ""));
         viewHolder.textView2.setText(item.count());
 
         return view;
