@@ -188,13 +188,13 @@ public class EhApplication extends RecordingApplication {
         GetText.initialize(this);
         StatusCodeException.initialize(this);
         Settings.initialize(this);
+        AppConfig.initialize(this);
         com.hippo.ehviewer.download.GalleryDownloadRangeStore.get(this);
         BrowsingPriority.initialize(this);
         AppUpdateDownload.initialize(this);
         ArchiverDownloader.resumePending(this);
         ReadableTime.initialize(this);
         Html.initialize(this);
-        AppConfig.initialize(this);
         SpiderDen.initialize(this);
         EhDB.initialize(this);
         EhEngine.initialize();

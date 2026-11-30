@@ -85,7 +85,7 @@ public abstract class GalleryInfoContentHelper extends ContentLayout.ContentHelp
 
     // TODO It's a bad design
     FavouriteStatusRouter router = EhApplication.getFavouriteStatusRouter();
-    int id = router.saveDataMap(map);
+    int id = router.saveDataMap(new HashMap<>(map));
     bundle.putInt(KEY_DATA_MAP, id);
 
     return bundle;

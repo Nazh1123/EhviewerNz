@@ -178,8 +178,6 @@ public final class SpiderQueen implements Runnable {
     private volatile int mDownloadPage = -1;
     private final AtomicReference<String> showKey = new AtomicReference<>();
 
-    private final int downloadTimeout;
-
     private long receiveBytesBefore;
 
     private SpiderQueen(EhApplication application, @NonNull GalleryInfo galleryInfo) {
@@ -202,7 +200,6 @@ public final class SpiderQueen implements Runnable {
                 0, TimeUnit.SECONDS, new LinkedBlockingDeque<>(),
                 new PriorityThreadFactory(SpiderWorker.class.getSimpleName(), Process.THREAD_PRIORITY_BACKGROUND));
         mDownloadDelay = Settings.getDownloadDelay();
-        downloadTimeout = Settings.getDownloadTimeout();
     }
 
     @UiThread
@@ -1540,9 +1537,8 @@ public final class SpiderQueen implements Runnable {
                         Log.d(TAG, "Start download image " + index);
                     }
 
-                    // disable Call Timeout for image-downloading requests
-                    Call call = BrowsingPriority.downloadCall(mHttpClient.newBuilder()
-                                    .callTimeout(downloadTimeout, TimeUnit.SECONDS).build(),
+                    Call call = BrowsingPriority.downloadCall(
+                            imageDownloadClient(mHttpClient, Settings.getDownloadTimeout()),
                             new EhRequestBuilder(targetImageUrl, referer).build(),
                             () -> isReadingPage(index));
                     Response response = call.execute();
@@ -2052,5 +2048,19 @@ public final class SpiderQueen implements Runnable {
                 Log.i(TAG, Thread.currentThread().getName() + ": end");
             }
         }
+    }
+
+    static OkHttpClient imageDownloadClient(OkHttpClient client, int readTimeoutSeconds) {
+        long readTimeoutMillis = readTimeoutSeconds == 0
+                ? client.readTimeoutMillis()
+                : Math.min(Integer.MAX_VALUE, TimeUnit.SECONDS.toMillis(readTimeoutSeconds));
+        if (readTimeoutMillis == client.readTimeoutMillis() && client.callTimeoutMillis() == 0) {
+            return client;
+        }
+        // OkHttp configures each exchange's read timeout, including on reused connections.
+        return client.newBuilder()
+                .readTimeout(readTimeoutMillis, TimeUnit.MILLISECONDS)
+                .callTimeout(0, TimeUnit.MILLISECONDS)
+                .build();
     }
 }
