@@ -1,12 +1,17 @@
 package com.hippo.ehviewer.spider;
 
 import com.hippo.ehviewer.client.BrowsingPriority;
-import com.sun.net.httpserver.HttpServer;
 
 import org.junit.Test;
 
-import java.net.InetSocketAddress;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.Call;
@@ -24,37 +29,49 @@ public class SpiderImageDownloadTimeoutTest {
     @Test
     public void activeTransferCanOutlastTheConfiguredReadTimeout() throws Exception {
         byte[] chunk = new byte[4096];
+        byte[] chunkHeader = (Integer.toHexString(chunk.length) + "\r\n").getBytes(StandardCharsets.US_ASCII);
+        byte[] lineEnd = "\r\n".getBytes(StandardCharsets.US_ASCII);
         int chunkCount = 12;
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/image", exchange -> {
-            exchange.sendResponseHeaders(200, 0);
-            try (var output = exchange.getResponseBody()) {
-                for (int i = 0; i < chunkCount; i++) {
-                    if (i > 0) {
-                        try {
-                            Thread.sleep(200);
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            return;
-                        }
+        int bodySize = chunkCount * chunk.length;
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            FutureTask<Void> transfer = new FutureTask<>(() -> {
+                try (Socket socket = server.accept()) {
+                    socket.setSoTimeout(5000);
+                    socket.setTcpNoDelay(true);
+                    var input = new BufferedReader(new InputStreamReader(
+                            socket.getInputStream(), StandardCharsets.US_ASCII));
+                    String line;
+                    while ((line = input.readLine()) != null && !line.isEmpty()) {
+                        // Consume the request headers before streaming the response.
                     }
-                    output.write(chunk);
-                    output.flush();
+                    var output = socket.getOutputStream();
+                    output.write(("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked"
+                            + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                    for (int i = 0; i < chunkCount; i++) {
+                        if (i > 0) Thread.sleep(200);
+                        output.write(chunkHeader);
+                        output.write(chunk);
+                        output.write(lineEnd);
+                        output.flush();
+                    }
+                    output.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
                 }
-            }
-        });
-        server.start();
-        try {
+                return null;
+            });
+            Thread serverThread = new Thread(transfer, "image-test-server");
+            serverThread.setDaemon(true);
+            serverThread.start();
             Request request = new Request.Builder()
-                    .url("http://127.0.0.1:" + server.getAddress().getPort() + "/image").build();
+                    .url("http://127.0.0.1:" + server.getLocalPort() + "/image").build();
             OkHttpClient base = new OkHttpClient.Builder().callTimeout(100, TimeUnit.MILLISECONDS).build();
             OkHttpClient client = SpiderQueen.imageDownloadClient(base, 2);
             Call call = BrowsingPriority.downloadCall(client, request, () -> false);
             try (Response response = call.execute()) {
-                assertEquals(chunkCount * chunk.length, response.body().bytes().length);
+                assertEquals(bodySize, response.body().bytes().length);
+                transfer.get(5, TimeUnit.SECONDS);
+            } finally {
+                transfer.cancel(true);
             }
-        } finally {
-            server.stop(0);
         }
     }
 
