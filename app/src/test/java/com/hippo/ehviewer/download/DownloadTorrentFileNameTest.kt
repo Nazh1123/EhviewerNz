@@ -2,6 +2,7 @@ package com.hippo.ehviewer.download
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.charset.StandardCharsets
@@ -14,7 +15,7 @@ class DownloadTorrentFileNameTest {
 
         val fileName = DownloadTorrentManager.createTorrentFileName(TORRENT_LIST_1_TITLE, FALLBACK_URL)
 
-        assertTrue(fileName.endsWith(".zip.torrent"))
+        assertTrue(fileName.endsWith(".torrent"))
         assertTrue(fileName.contains("番外小樱"))
         assertTrue(fileName.contains("Serpent Sakura"))
         assertFalse(fileName.contains(":"))
@@ -31,15 +32,31 @@ class DownloadTorrentFileNameTest {
         assertNoForbiddenChars(fileName)
         val bytes = fileName.toByteArray(StandardCharsets.UTF_8)
         assertTrue(bytes.size <= 255)
-        assertEquals(82 * 3 + ".torrent".length, bytes.size)
+        assertEquals(255, bytes.size)
     }
 
     @Test
     fun blankTitleFallsBackToUrlFileName() {
-        val expected = "bb3837ff9d57f15caa3cb35a226ac2c8dca2b01a.torrent"
-        assertEquals(expected, DownloadTorrentManager.createTorrentFileName(":::", FALLBACK_URL))
+        val expected = DownloadTorrentManager.createTorrentFileName(":::", FALLBACK_URL)
+        assertTrue(expected.startsWith("bb3837ff9d57f15caa3cb35a226ac2c8dca2b01a ["))
+        assertTrue(expected.endsWith(".torrent"))
+        assertNoForbiddenChars(expected)
         assertEquals(expected, DownloadTorrentManager.createTorrentFileName(" \\/:*?\"<>| ", FALLBACK_URL))
         assertEquals(expected, DownloadTorrentManager.createTorrentFileName(null, FALLBACK_URL))
+    }
+
+    @Test
+    fun differentUrlsCannotShareTheNameAfterCleaningOrTruncating() {
+        val secondUrl = "$FALLBACK_URL?other"
+        for ((firstTitle, secondTitle) in listOf("A:B" to "AB", "same" to "same",
+            ("😀".repeat(100) + "a") to ("😀".repeat(100) + "b"), null to null)) {
+            val first = DownloadTorrentManager.createTorrentFileName(firstTitle, FALLBACK_URL)
+            val second = DownloadTorrentManager.createTorrentFileName(secondTitle, secondUrl)
+            assertNotEquals(first, second)
+            assertEquals(first, DownloadTorrentManager.createTorrentFileName(firstTitle, FALLBACK_URL))
+            assertTrue(first.toByteArray(StandardCharsets.UTF_8).size <= 255)
+            assertTrue(second.toByteArray(StandardCharsets.UTF_8).size <= 255)
+        }
     }
 
     private fun assertNoForbiddenChars(fileName: String) {

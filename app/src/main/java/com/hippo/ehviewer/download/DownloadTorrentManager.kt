@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
-import android.os.Message
 import android.util.Log
 import com.hippo.ehviewer.EhApplication
 import com.hippo.ehviewer.client.data.TorrentDownloadMessage
@@ -14,124 +13,102 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okio.ByteString.Companion.encodeUtf8
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.nio.charset.StandardCharsets
 
 /**
  * 文件下载工具
  */
 class DownloadTorrentManager private constructor(private val okHttpClient: OkHttpClient) {
-    private var handler: Handler? = null
+    fun download(url: String, saveDir: String, title: String?, handler: Handler?, context: Context) {
+        val name = createTorrentFileName(title, url)
+        val dir = File(saveDir)
+        val file = File(dir, name)
+        val application = context.applicationContext
 
-    /**
-     * url 下载连接
-     * saveDir 储存下载文件的SDCard目录
-     * listener 下载监听
-     */
-    fun download(url: String, saveDir: String, name: String, handler: Handler?, context: Context) {
-        this.handler = handler
-        val request = Request.Builder().url(url).build()
-        // 储存下载文件的目录
-        var savePath: String? = null
+        fun report(progress: Int, failed: Boolean = false) {
+            sendMessage(handler, file.path, saveDir, name, progress, failed)
+        }
+
+        fun finish(failed: Boolean) {
+            EhApplication.removeDownloadTorrent(application, url)
+            report(if (failed) -1 else 100, failed)
+        }
+
         try {
-            savePath = isExistDir(saveDir)
-        } catch (ioException: IOException) {
-            ioException.printStackTrace()
-        }
-        val file = File(savePath, name)
-        val path = file.path
-        if (file.exists()) {
-            EhApplication.removeDownloadTorrent(context, url)
-            sendMessage(path, savePath, name, 100, false)
-            return
-        }
-
-        val dir = savePath
-        sendMessage(path, saveDir, name, 0, false)
-        okHttpClient.newCall(request).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                // 下载失败
-                EhApplication.removeDownloadTorrent(context, url)
-                sendMessage(url, dir, name, -1, true)
+            if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
+                throw IOException("Unable to create the torrent directory")
             }
+            if (file.isFile && file.length() > 0L) {
+                finish(false)
+                return
+            }
+            val request = Request.Builder().url(url).build()
+            report(0)
+            okHttpClient.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) = finish(true)
 
-            @Throws(IOException::class)
-            override fun onResponse(call: Call, response: Response) {
-                var `is`: InputStream? = null
-                val buf = ByteArray(2048)
-                var len: Int
-                var fos: FileOutputStream? = null
-                try {
-                    `is` = response.body()!!.byteStream()
-                    val total = response.body()!!.contentLength()
-                    fos = FileOutputStream(file)
-                    var sum: Long = 0
-                    while ((`is`.read(buf).also { len = it }) != -1) {
-                        fos.write(buf, 0, len)
-                        sum += len.toLong()
-                        val progress = (sum * 1.0f / total * 100).toInt()
-                        // 下载中
-                        sendMessage(path, dir, name, progress, false)
-                    }
-
-                    fos.flush()
-                    // 下载完成
-                    EhApplication.removeDownloadTorrent(context, url)
-                    sendMessage(path, dir, name, 100, false)
-                } catch (e: Exception) {
-                    EhApplication.removeDownloadTorrent(context, url)
-                    sendMessage(path, dir, name, -1, true)
-                } finally {
+                override fun onResponse(call: Call, response: Response) {
+                    var published = false
                     try {
-                        `is`?.close()
-                    } catch (ignored: IOException) {
-                    }
-                    try {
-                        fos?.close()
+                        response.use {
+                            if (!it.isSuccessful) throw IOException("Torrent download returned HTTP ${it.code()}")
+                            val body = it.body() ?: throw IOException("Missing torrent body")
+                            val temp = File.createTempFile(".torrent-", ".part", dir)
+                            try {
+                                val total = body.contentLength()
+                                val buffer = ByteArray(8192)
+                                var received = 0L
+                                temp.outputStream().use { output ->
+                                    val input = body.byteStream()
+                                    while (true) {
+                                        val count = input.read(buffer)
+                                        if (count == -1) break
+                                        output.write(buffer, 0, count)
+                                        received += count
+                                        if (total > 0) {
+                                            report((received.toDouble() / total * 100).toInt().coerceAtMost(99))
+                                        }
+                                    }
+                                }
+                                if (received == 0L || (total >= 0L && received != total)) {
+                                    throw IOException("Incomplete torrent")
+                                }
+                                if (!temp.renameTo(file)) throw IOException("Unable to publish the torrent")
+                                published = true
+                            } finally {
+                                if (!published) temp.delete()
+                            }
+                        }
                     } catch (e: IOException) {
+                        Log.w(TAG, "Unable to save torrent", e)
+                    } catch (e: SecurityException) {
+                        Log.w(TAG, "Unable to access torrent storage", e)
+                    } finally {
+                        finish(!published)
                     }
                 }
-            }
-        })
-    }
-
-    /**
-     * saveDir
-     * 判断下载目录是否存在
-     */
-    @Throws(IOException::class)
-    private fun isExistDir(saveDir: String): String {
-        // 下载位置
-        val downloadFile = File(saveDir)
-        if (!downloadFile.mkdirs()) {
-            downloadFile.createNewFile()
+            })
+        } catch (e: IOException) {
+            finish(true)
+        } catch (e: SecurityException) {
+            finish(true)
+        } catch (e: IllegalArgumentException) {
+            finish(true)
         }
-        return downloadFile.absolutePath
     }
 
     private fun sendMessage(
+        handler: Handler?,
         path: String,
-        dir: String?,
+        dir: String,
         name: String,
         progress: Int,
         failed: Boolean
     ) {
-        val message = torrentDownLoadMessage(path, dir, name, progress, failed)
-        handler!!.sendMessage(message)
-    }
-
-
-    private fun torrentDownLoadMessage(
-        path: String,
-        dir: String?,
-        name: String,
-        progress: Int,
-        failed: Boolean
-    ): Message {
-        val result = handler!!.obtainMessage()
+        val result = handler?.obtainMessage() ?: return
         val data = Bundle()
 
         val message = TorrentDownloadMessage()
@@ -146,7 +123,7 @@ class DownloadTorrentManager private constructor(private val okHttpClient: OkHtt
 
         result.data = data
 
-        return result
+        result.sendToTarget()
     }
 
     companion object {
@@ -185,24 +162,19 @@ class DownloadTorrentManager private constructor(private val okHttpClient: OkHtt
         }
 
         private const val TORRENT_SUFFIX = ".torrent"
-        private val MAX_TORRENT_BASENAME_UTF8_BYTES =
-            255 - TORRENT_SUFFIX.toByteArray(StandardCharsets.UTF_8).size
-
         /**
-         * 把站点种子标题转成可写入共享存储的文件名。
-         * 先去掉 `\` `/` `:` `*` `?` `"` `<` `>` `|` 并截掉首尾空白，再保证标题加 `.torrent` 不超过 255 字节。
-         * 清洗后标题为空时直接使用下载地址末段，该末段本身已带 `.torrent`，不再追加后缀。
+         * 为地址摘要留出空间，避免同名或截断后的标题复用另一份种子。
          */
         @JvmStatic
         fun createTorrentFileName(displayName: String?, url: String): String {
-            val base = truncateUtf8ToMaxBytes(
-                YorozuyaFileUtils.sanitizeFilename(displayName ?: ""),
-                MAX_TORRENT_BASENAME_UTF8_BYTES
-            ).trim()
-            if (base.isEmpty()) {
-                return getNameFromUrl(url)
+            val suffix = " [${url.encodeUtf8().sha256().hex()}]$TORRENT_SUFFIX"
+            val title = YorozuyaFileUtils.sanitizeFilename(displayName.orEmpty()).trim().ifEmpty {
+                val urlName = getNameFromUrl(url.substringBefore('#').substringBefore('?'))
+                    .removeSuffix(TORRENT_SUFFIX)
+                YorozuyaFileUtils.sanitizeFilename(urlName).trim().ifEmpty { "torrent" }
             }
-            return base + TORRENT_SUFFIX
+            val base = truncateUtf8ToMaxBytes(title, 255 - suffix.length).trimEnd()
+            return base + suffix
         }
 
         /**

@@ -22,6 +22,8 @@ import android.graphics.Matrix;
 import android.graphics.PixelFormat;
 import android.opengl.GLSurfaceView;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.os.Process;
 import android.os.SystemClock;
@@ -34,6 +36,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.hippo.lib.glview.anim.CanvasAnimation;
 import com.hippo.lib.glview.glrenderer.BasicTexture;
@@ -118,6 +121,8 @@ public class GLRootView extends GLSurfaceView
 
     private boolean mInDownState = false;
     private int mEGLContextClientVersion;
+    @Nullable
+    private volatile Runnable mEglStartupFailureListener;
 
     public GLRootView(Context context) {
         this(context, null);
@@ -489,8 +494,58 @@ public class GLRootView extends GLSurfaceView
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         unfreeze();
+        if (mEglStartupFailureListener != null) {
+            // GLSurfaceView drains queued events before it starts EGL for the new surface.
+            queueEvent(this::watchEglStartup);
+        }
         super.surfaceCreated(holder);
         applySurfaceFrameRate(holder);
+    }
+
+    public void setEglStartupFailureListener(@Nullable Runnable listener) {
+        mEglStartupFailureListener = listener;
+    }
+
+    private void watchEglStartup() {
+        Thread thread = Thread.currentThread();
+        Thread.UncaughtExceptionHandler previous = thread.getUncaughtExceptionHandler();
+        if (!(previous instanceof EglStartupFailureHandler)) {
+            thread.setUncaughtExceptionHandler(new EglStartupFailureHandler(previous));
+        }
+    }
+
+    private final class EglStartupFailureHandler implements Thread.UncaughtExceptionHandler {
+        private final Thread.UncaughtExceptionHandler mPrevious;
+
+        EglStartupFailureHandler(Thread.UncaughtExceptionHandler previous) {
+            mPrevious = previous;
+        }
+
+        @Override
+        public void uncaughtException(Thread thread, Throwable error) {
+            Runnable listener = mEglStartupFailureListener;
+            if (listener == null || !isEglStartupFailure(error)) {
+                if (mPrevious != null) mPrevious.uncaughtException(thread, error);
+                return;
+            }
+            Log.w(TAG, "Unable to start EGL for this view", error);
+            new Handler(Looper.getMainLooper()).post(() -> {
+                if (mEglStartupFailureListener == listener) listener.run();
+            });
+        }
+    }
+
+    private static boolean isEglStartupFailure(Throwable error) {
+        if (!(error instanceof RuntimeException)) return false;
+        String message = error.getMessage();
+        if (!"eglGetDisplay failed".equals(message) && !"eglInitialize failed".equals(message)) {
+            return false;
+        }
+        // These framework failures precede EGL config selection and context creation.
+        StackTraceElement[] frames = error.getStackTrace();
+        return frames.length > 0
+                && "android.opengl.GLSurfaceView$EglHelper".equals(frames[0].getClassName())
+                && "start".equals(frames[0].getMethodName());
     }
 
     private void applySurfaceFrameRate(SurfaceHolder holder) {

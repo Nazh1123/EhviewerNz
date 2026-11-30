@@ -236,6 +236,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     @Nullable
     private GLRootView mGLRootView;
+    private boolean mGlFallbackShown;
     @Nullable
     private GalleryView mGalleryView;
     @Nullable
@@ -625,7 +626,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     }
 
     private void persistImportedGalleryProgressNow() {
-        if (!isImportedGallery() || mGalleryInfo == null) {
+        if (mGlFallbackShown || !isImportedGallery() || mGalleryInfo == null) {
             return;
         }
         int page = mCurrentIndex;
@@ -675,7 +676,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
      */
     @Subscribe(threadMode = ThreadMode.MAIN, sticky = true)
     public void onGalleryActivityEvent(GalleryActivityEvent event) {
-        if (mGalleryProvider != null) {
+        if (mGlFallbackShown || mGalleryProvider != null) {
             return;
         }
         mGalleryInfo = event.galleryInfo;
@@ -833,12 +834,14 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         }
 
         if (!isEglAvailable()) {
-            mGalleryProvider.stop();
             showGlFallbackView();
             return;
         }
 
-        setContentView(R.layout.activity_gallery);
+        View reader = getLayoutInflater().inflate(R.layout.activity_gallery, null);
+        mGLRootView = reader.findViewById(R.id.gl_root_view);
+        mGLRootView.setEglStartupFailureListener(this::showGlFallbackView);
+        setContentView(reader);
         com.hippo.ehviewer.widget.ReaderProgressLayout progressLayout =
                 new com.hippo.ehviewer.widget.ReaderProgressLayout(this);
         mTranslationController = new ReaderTranslationController(
@@ -857,7 +860,6 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             com.hippo.ehviewer.gallery.ArchiveResultPermission.request(this,
                     archive.getArchiveUri(), this::onArchiveResultDirectoryChanged);
         }
-        mGLRootView = (GLRootView) ViewUtils.$$(this, R.id.gl_root_view);
         mGalleryAdapter = new GalleryAdapter(mGLRootView, mGalleryProvider);
         Resources resources = getResources();
         mGalleryView = new GalleryView.Builder(this, mGalleryAdapter).setListener(this).setLayoutMode(Settings.getReadingDirection()).setScaleMode(Settings.getPageScaling()).setStartPosition(Settings.getStartPosition()).setStartPage(startPage).setBackgroundColor(AttrResources.getAttrColor(this, android.R.attr.colorBackground)).setEdgeColor(AttrResources.getAttrColor(this, R.attr.colorEdgeEffect) & 0xffffff | 0x33000000).setPagerInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_pager_interval) : 0).setScrollInterval(Settings.getShowPageInterval() ? resources.getDimensionPixelOffset(R.dimen.gallery_scroll_interval) : 0).setPageMinHeight(resources.getDimensionPixelOffset(R.dimen.gallery_page_min_height)).setPageInfoInterval(resources.getDimensionPixelOffset(R.dimen.gallery_page_info_interval)).setProgressColor(ResourcesUtils.getAttrColor(this, androidx.appcompat.R.attr.colorPrimary)).setProgressSize(resources.getDimensionPixelOffset(R.dimen.gallery_progress_size)).setPageTextColor(AttrResources.getAttrColor(this, android.R.attr.textColorSecondary)).setPageTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_page_text_size)).setPageTextTypeface(Typeface.DEFAULT).setErrorTextColor(resources.getColor(R.color.red_500, null)).setErrorTextSize(resources.getDimensionPixelOffset(R.dimen.gallery_error_text_size)).setDefaultErrorString(resources.getString(R.string.error_unknown)).setEmptyString(resources.getString(R.string.error_empty)).build();
@@ -1095,11 +1097,62 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     }
 
     private void showGlFallbackView() {
+        if (mGlFallbackShown || isFinishing() || isDestroyed()) return;
+        mGlFallbackShown = true;
+        if (mOrientationEventListener != null) mOrientationEventListener.disable();
+        if (autoTransferring) autoRead(mAutoTransferButton);
+        mAnimatedWebpLifecycleResumed = false;
+        mAnimatedWebpLifecycleGeneration++;
+        restoreAnimatedWebpLongPressPlayback();
+        clearAnimatedWebpCallbacks();
+        SimpleHandler.getInstance().removeCallbacks(mHideSliderRunnable);
+        closeReaderControllers(true);
+        releaseGalleryRendering();
+        if (mSystemUiHelper != null) {
+            mSystemUiHelper.show();
+            mSystemUiHelper = null;
+        }
         setContentView(R.layout.activity_gallery_fallback);
         View close = ViewUtils.$$(this, R.id.gl_fallback_close);
         close.setOnClickListener(v -> finish());
         Log.w("GalleryActivity", "EGL init failed, switch to non-GL fallback page");
         Toast.makeText(this, R.string.gallery_gl_fallback_toast, Toast.LENGTH_LONG).show();
+    }
+
+    private void closeReaderControllers(boolean leavingGallery) {
+        if (mOriginalController != null) { mOriginalController.close(); mOriginalController = null; }
+        if (mExistingResults != null) { mExistingResults.close(); mExistingResults = null; }
+        if (mSuperResolutionController != null) {
+            mSuperResolutionController.close(leavingGallery);
+            mSuperResolutionController = null;
+        }
+        if (mPagePreview != null) { mPagePreview.close(); mPagePreview = null; }
+        if (mTranslationController != null) {
+            mTranslationController.close(leavingGallery);
+            mTranslationController = null;
+        }
+    }
+
+    private void releaseGalleryRendering() {
+        if (mAnimatedWebpTexture != null) {
+            mAnimatedWebpTexture.setPlaybackListener(null);
+            mAnimatedWebpTexture = null;
+        }
+        if (mGLRootView != null) {
+            mGLRootView.setEglStartupFailureListener(null);
+            mGLRootView = null;
+        }
+        mGalleryView = null;
+        if (mGalleryAdapter != null) {
+            mGalleryAdapter.clearUploader();
+            mGalleryAdapter = null;
+        }
+        if (mGalleryProvider != null) {
+            mGalleryProvider.setListener(null);
+            mGalleryProvider.setGLRoot(null);
+            mGalleryProvider.stop();
+            mGalleryProvider = null;
+        }
     }
 
     @Override
@@ -1109,17 +1162,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mCacheFileName = null;
         }
         mImageSaveToCallback = null;
-        if (mOriginalController != null) { mOriginalController.close(); mOriginalController = null; }
-        if (mExistingResults != null) { mExistingResults.close(); mExistingResults = null; }
-        if (mSuperResolutionController != null) {
-            mSuperResolutionController.close(isFinishing());
-            mSuperResolutionController = null;
-        }
-        if (mPagePreview != null) { mPagePreview.close(); mPagePreview = null; }
-        if (mTranslationController != null) {
-            mTranslationController.close(isFinishing());
-            mTranslationController = null;
-        }
+        closeReaderControllers(isFinishing());
         mImageFileExecutor.shutdownNow();
         mAnimatedWebpLifecycleResumed = false;
         mAnimatedWebpLifecycleGeneration++;
@@ -1135,25 +1178,11 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         synchronized (this) {
             mAnimatedPagePlayback.clear();
         }
-        if (mAnimatedWebpTexture != null) {
-            mAnimatedWebpTexture.setPlaybackListener(null);
-            mAnimatedWebpTexture = null;
-        }
         if (!transferService.isShutdown()) {
             transferService.shutdown();
             transferService = null;
         }
-        mGLRootView = null;
-        mGalleryView = null;
-        if (mGalleryAdapter != null) {
-            mGalleryAdapter.clearUploader();
-            mGalleryAdapter = null;
-        }
-        if (mGalleryProvider != null) {
-            mGalleryProvider.setListener(null);
-            mGalleryProvider.stop();
-            mGalleryProvider = null;
-        }
+        releaseGalleryRendering();
 
         mMaskView = null;
         mClock = null;
@@ -1216,6 +1245,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     @Override
     protected void onPause() {
+        if (mGlFallbackShown) {
+            super.onPause();
+            return;
+        }
         mDismissingPagePreviewTouch = false;
         cancelPagePreview();
         if (mTranslationController != null) mTranslationController.pause(isFinishing());
@@ -1243,6 +1276,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     @Override
     protected void onResume() {
         super.onResume();
+        if (mGlFallbackShown) return;
         applyPagePreviewSetting();
         applyReaderKeyProfile();
         if (mTranslationController != null) mTranslationController.resume();
@@ -1437,6 +1471,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
+        if (mGlFallbackShown) return super.dispatchTouchEvent(event);
         if (mDismissingPagePreviewTouch) {
             if (event.getActionMasked() == MotionEvent.ACTION_UP
                     || event.getActionMasked() == MotionEvent.ACTION_CANCEL) mDismissingPagePreviewTouch = false;
@@ -4198,6 +4233,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
 
         @Override
         public void run() {
+            if (mGlFallbackShown) {
+                mNotifyTaskPool.push(this);
+                return;
+            }
             switch (mKey) {
                 case KEY_LAYOUT_MODE:
                     GalleryActivity.this.mLayoutMode = mValue;

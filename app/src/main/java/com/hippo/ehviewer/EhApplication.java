@@ -90,6 +90,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -148,7 +150,7 @@ public class EhApplication extends RecordingApplication {
 
     private final List<Activity> mActivityList = new ArrayList<>();
 
-    private final List<String> torrentList = new ArrayList<>();
+    private final Set<String> torrentList = ConcurrentHashMap.newKeySet();
 
     private boolean initialized = false;
 
@@ -743,12 +745,7 @@ public class EhApplication extends RecordingApplication {
     public static boolean addDownloadTorrent(@NonNull Context context, String url) {
         EhApplication application = ((EhApplication) context.getApplicationContext());
 
-        if (application.torrentList.contains(url)) {
-            return false;
-        }
-
-        application.torrentList.add(url);
-        return true;
+        return application.torrentList.add(url);
     }
 
     public static void removeDownloadTorrent(@NonNull Context context, String url) {
