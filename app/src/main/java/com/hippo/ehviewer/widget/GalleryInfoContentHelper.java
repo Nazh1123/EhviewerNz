@@ -34,6 +34,7 @@ public abstract class GalleryInfoContentHelper extends ContentLayout.ContentHelp
 
   @SuppressLint("UseSparseArrays")
   private Map<Long, GalleryInfo> map = new HashMap<>();
+  private int savedDataMapId = IntIdGenerator.INVALID_ID;
   private FavouriteStatusRouter.Listener listener;
 
   public GalleryInfoContentHelper() {
@@ -85,8 +86,11 @@ public abstract class GalleryInfoContentHelper extends ContentLayout.ContentHelp
 
     // TODO It's a bad design
     FavouriteStatusRouter router = EhApplication.getFavouriteStatusRouter();
-    int id = router.saveDataMap(new HashMap<>(map));
-    bundle.putInt(KEY_DATA_MAP, id);
+    if (savedDataMapId != IntIdGenerator.INVALID_ID) {
+      router.restoreDataMap(savedDataMapId);
+    }
+    savedDataMapId = router.saveDataMap(new HashMap<>(map));
+    bundle.putInt(KEY_DATA_MAP, savedDataMapId);
 
     return bundle;
   }
@@ -97,6 +101,9 @@ public abstract class GalleryInfoContentHelper extends ContentLayout.ContentHelp
 
     int id = bundle.getInt(KEY_DATA_MAP, IntIdGenerator.INVALID_ID);
     if (id != IntIdGenerator.INVALID_ID) {
+      if (id == savedDataMapId) {
+        savedDataMapId = IntIdGenerator.INVALID_ID;
+      }
       FavouriteStatusRouter router = EhApplication.getFavouriteStatusRouter();
       Map<Long, GalleryInfo> map = router.restoreDataMap(id);
       if (map != null) {
