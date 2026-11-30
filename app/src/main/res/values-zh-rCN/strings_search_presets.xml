@@ -18,7 +18,6 @@
     <string name="search_preset_absent">搜索栏中未添加</string>
     <string name="search_preset_add">添加标签%1$s</string>
     <string name="settings_search_presets_count">已有 %1$d 个标签 · 点击添加、编辑或删除</string>
-    <string name="settings_search_presets_description">管理更多搜索条件中显示的预设关键词。点击关键词编辑，点击左侧按钮删除，拖动右侧手柄调整顺序。修改后立即保存。</string>
     <string name="settings_search_presets_empty">还没有预设标签，点击右上角的「＋」添加。</string>
     <string name="settings_search_preset_remove_confirm">删除预设 %1$s？当前搜索栏中的关键词将保留。</string>
     <string name="search_preset_input_hint">输入关键词或标签表达式</string>

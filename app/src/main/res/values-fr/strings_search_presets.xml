@@ -18,7 +18,6 @@
     <string name="search_preset_absent">Absent de la requête de recherche</string>
     <string name="search_preset_add">Ajouter l’étiquette %1$s</string>
     <string name="settings_search_presets_count">Étiquettes prédéfinies : %1$d · Ajouter, modifier ou supprimer</string>
-    <string name="settings_search_presets_description">Gérez les mots-clés prédéfinis des options de recherche. Touchez un mot-clé pour le modifier, utilisez le bouton de gauche pour le supprimer ou faites glisser la poignée droite pour le réordonner. Les changements sont enregistrés immédiatement.</string>
     <string name="settings_search_presets_empty">Aucune étiquette prédéfinie. Appuyez sur le bouton + en haut à droite pour en ajouter une.</string>
     <string name="settings_search_preset_remove_confirm">Supprimer le préréglage %1$s ? La requête actuelle reste inchangée.</string>
     <string name="search_preset_input_hint">Saisir un mot-clé ou une expression d’étiquettes</string>

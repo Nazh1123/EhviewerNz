@@ -18,7 +18,6 @@
     <string name="search_preset_absent">Not in the search query</string>
     <string name="search_preset_add">Add tag %1$s</string>
     <string name="settings_search_presets_count">Preset tags: %1$d · Add, edit or delete</string>
-    <string name="settings_search_presets_description">Manage preset keywords shown in more search conditions. Tap a keyword to edit it, use the delete button on the left, or drag the handle on the right to reorder. Changes are saved immediately.</string>
     <string name="settings_search_presets_empty">No preset tags yet. Tap the plus button in the top right to add one.</string>
     <string name="settings_search_preset_remove_confirm">Delete preset %1$s? This leaves the current search query unchanged.</string>
     <string name="search_preset_input_hint">Enter a keyword or tag expression</string>
