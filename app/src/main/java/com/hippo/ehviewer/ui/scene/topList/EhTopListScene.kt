@@ -112,6 +112,7 @@ class EhTopListScene : BaseScene() {
                 activity,
                 host,
                 ::findYesterdayTitle,
+                R.string.yesterday_top_list,
                 R.string.guide_top_list_title,
                 getText(R.string.guide_top_list_yesterday),
             ) {
@@ -139,7 +140,7 @@ class EhTopListScene : BaseScene() {
         if (!adapter.showsGalleryRanking) return null
         val holder = list.findViewHolderForAdapterPosition(0) ?: return null
         if (holder.bindingAdapter != adapter) return null
-        return holder.itemView.findViewById(R.id.list_of_time)
+        return holder.itemView.findViewById<View>(R.id.list_of_time)?.takeIf { it.isClickable }
     }
 
     private fun dismissYesterdayGuide() {

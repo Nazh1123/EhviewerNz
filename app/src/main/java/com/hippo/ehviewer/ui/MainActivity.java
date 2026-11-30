@@ -1746,9 +1746,11 @@ public final class MainActivity extends StageActivity
         }
         int message = Settings.getPopularUpdatesOnly() ? R.string.guide_drawer_popular_reversed
                 : R.string.guide_drawer_popular;
+        String text = getString(message, getText(R.string.settings_search),
+                getText(R.string.settings_popular_updates_only)) + "\n"
+                + getText(R.string.guide_drawer_other_long_press);
         mPopularGuide = new ShowcaseGuide(this, navigation, () -> findPopularGuideTarget(navigation),
-                R.string.whats_hot, getString(message, getText(R.string.settings_search),
-                        getText(R.string.settings_popular_updates_only)), () -> {
+                R.string.whats_hot, text, () -> {
                     Settings.finishGuideDrawerLongPress();
                     mPopularGuide = null;
                 });

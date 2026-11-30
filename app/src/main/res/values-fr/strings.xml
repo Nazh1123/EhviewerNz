@@ -1249,6 +1249,7 @@
     <string name="settings_yesterday_top_list_new_badge_summary">Affiche New! à côté des classements jusqu’à la consultation de celui d’hier. Réinitialisation quotidienne à 00:05 UTC.</string>
     <string name="guide_drawer_popular">Touchez pour ouvrir la page des galeries populaires.\nMaintenez enfoncé pour voir uniquement les nouvelles galeries depuis la dernière visite.\nInversez ces actions dans Réglages → %1$s → %2$s.</string>
     <string name="guide_drawer_popular_reversed">Touchez pour voir uniquement les nouvelles galeries populaires depuis la dernière visite.\nMaintenez enfoncé pour voir toutes les galeries populaires.\nInversez ces actions dans Réglages → %1$s → %2$s.</string>
+    <string name="guide_drawer_other_long_press">Vous pouvez aussi maintenir les autres boutons enfoncés pour effectuer différentes actions.</string>
     <string name="guide_top_list_title">Classement sous forme de liste de galeries</string>
     <string name="guide_top_list_yesterday">Touchez « Hier » pour consulter le classement sous forme de liste de galeries.</string>
     <string name="title_keyword_search_action">Rechercher les mots-clés</string>

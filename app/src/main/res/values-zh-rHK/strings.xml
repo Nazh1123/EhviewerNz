@@ -63,6 +63,7 @@
     <string name="settings_yesterday_top_list_new_badge_summary">未查看昨日排行榜時，在側邊欄「排行榜」右側顯示 New!，每天 UTC 00:05 重設</string>
     <string name="guide_drawer_popular">點擊進入熱門頁\n長按只查看較上次新增的熱門畫廊\n可在「設定 → %1$s → %2$s」中對調兩者</string>
     <string name="guide_drawer_popular_reversed">點擊只查看較上次新增的熱門畫廊\n長按查看所有熱門畫廊\n可在「設定 → %1$s → %2$s」中對調兩者</string>
+    <string name="guide_drawer_other_long_press">其他按鈕亦可長按以執行不同操作</string>
     <string name="guide_top_list_title">以畫廊列表查看排行</string>
     <string name="guide_top_list_yesterday">點擊「昨日」，以畫廊列表的方式瀏覽排行榜。</string>
     <string name="favourite">收藏</string>

@@ -7,12 +7,16 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.Spinner;
+import android.widget.TextView;
 
 import androidx.fragment.app.FragmentActivity;
 
@@ -35,6 +39,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.time.Duration;
@@ -78,7 +83,10 @@ public class NavigationGuideTest {
         assertFalse(guide.isShowing());
     }
 
-    @Test public void yesterdayGuideWaitsForClickableGalleryRankingsAndUsesTheStandardConfirmation() {
+    @Test
+    @Config(sdk = {28, 36})
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void yesterdayGuideWaitsForClickableGalleryRankingsAndUsesTheStandardConfirmation() {
         EhTopListScene scene = new EhTopListScene();
         // Provide a local ranking result after the view exists, without issuing a request.
         ReflectionHelpers.setField(scene, "hasFirstRefresh", true);
@@ -100,9 +108,38 @@ public class NavigationGuideTest {
         assertTrue(Settings.getGuideTopListYesterday());
         spinner.setSelection(0);
         render();
+        assertYesterdayCutout();
         confirmShowcase();
         assertFalse(Settings.getGuideTopListYesterday());
         assertNull(findShowcase());
+    }
+
+    private void assertYesterdayCutout() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350));
+        render();
+        ShowcaseView guide = findShowcase();
+        assertNotNull(guide);
+        TextView target = host.findViewById(R.id.list_of_time);
+        int[] guidePosition = new int[2];
+        int[] targetPosition = new int[2];
+        guide.getLocationInWindow(guidePosition);
+        target.getLocationInWindow(targetPosition);
+        int labelStart = targetPosition[0] - guidePosition[0] + target.getCompoundPaddingLeft();
+        int labelEnd = labelStart + Math.round(target.getLayout().getPrimaryHorizontal(
+                activity.getText(R.string.yesterday_top_list).length()));
+        int lineCenter = targetPosition[1] - guidePosition[1] + target.getTotalPaddingTop()
+                + target.getLayout().getLineBottom(0) / 2;
+        Bitmap overlay = Bitmap.createBitmap(guide.getWidth(), guide.getHeight(), Bitmap.Config.ARGB_8888);
+        guide.draw(new Canvas(overlay));
+        int labelCenter = (labelStart + labelEnd) / 2;
+        assertEquals("Yesterday label should show through the cutout at " + labelCenter + "," + lineCenter
+                        + " with focus at " + (guide.getShowcaseX() - guidePosition[0]) + ","
+                        + (guide.getShowcaseY() - guidePosition[1]), 0,
+                Color.alpha(overlay.getPixel(labelCenter, lineCenter)));
+        assertTrue("The hint beside Yesterday should be dimmed",
+                Color.alpha(overlay.getPixel(labelEnd + 20, lineCenter)) > 0);
+        assertTrue("The surrounding page should be dimmed",
+                Color.alpha(overlay.getPixel(overlay.getWidth() / 2, lineCenter)) > 0);
     }
 
     @Test public void resetMakesBothGuidesAvailableAgain() {

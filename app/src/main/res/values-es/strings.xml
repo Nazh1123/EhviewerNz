@@ -1248,6 +1248,7 @@
     <string name="settings_yesterday_top_list_new_badge_summary">Muestra New! junto a las clasificaciones hasta que veas la de ayer. Se restablece cada día a las 00:05 UTC.</string>
     <string name="guide_drawer_popular">Toca para abrir la página de populares.\nMantén pulsado para ver solo las galerías nuevas desde la última vez.\nIntercambia las acciones en Ajustes → %1$s → %2$s.</string>
     <string name="guide_drawer_popular_reversed">Toca para ver solo las galerías populares nuevas desde la última vez.\nMantén pulsado para ver todas las galerías populares.\nIntercambia las acciones en Ajustes → %1$s → %2$s.</string>
+    <string name="guide_drawer_other_long_press">También puedes mantener pulsados otros botones para realizar distintas acciones.</string>
     <string name="guide_top_list_title">Clasificación como lista de galerías</string>
     <string name="guide_top_list_yesterday">Toca «Ayer» para ver la clasificación como una lista de galerías.</string>
     <string name="title_keyword_search_action">Buscar palabras clave</string>
