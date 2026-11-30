@@ -26,6 +26,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -100,7 +101,7 @@ public class SearchPresetsPageTest {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         idle();
         layout();
-        row(2).findViewById(R.id.search_preset_edit).performClick();
+        row(2).findViewById(R.id.search_preset_details).performClick();
         page.getChildFragmentManager().executePendingTransactions();
         dialog = editor();
         input = dialog.findViewById(R.id.search_preset_input);
@@ -158,7 +159,8 @@ public class SearchPresetsPageTest {
         assertEquals(activity.getString(R.string.settings_search_preset_tags), activity.getSupportActionBar().getTitle());
     }
 
-    @Test public void dragHandleStartsReorderAndMovesPersistWithCorrectEditTargetAfterRotation() {
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void dragHandleStartsReorderAndMovesPersistWithCorrectEditTargetAfterRotation() {
         Settings.putSearchPresetTags(List.of("a:alpha", "a:bravo", "a:charlie", "a:delta"));
         page.onResume();
         layout();
@@ -166,9 +168,15 @@ public class SearchPresetsPageTest {
         ItemTouchHelper helper = org.robolectric.util.ReflectionHelpers.getField(page, "touchHelper");
         RecyclerView.ViewHolder source = list().findViewHolderForAdapterPosition(0);
         View handle = source.itemView.findViewById(R.id.search_preset_drag);
+        TextView preview = source.itemView.findViewById(R.id.search_preset_preview);
+        preview.setText("W".repeat(200));
+        layout();
+        assertEquals(View.INVISIBLE, source.itemView.findViewById(R.id.drag_handle_icon).getVisibility());
+        assertTrue(preview.getLayout().getEllipsisCount(0) > 0);
         android.view.MotionEvent down = android.view.MotionEvent.obtain(0, 0,
-                android.view.MotionEvent.ACTION_DOWN, 1, 1, 0);
-        handle.dispatchTouchEvent(down);
+                android.view.MotionEvent.ACTION_DOWN, handle.getLeft() + handle.getWidth() / 2f,
+                handle.getTop() + handle.getHeight() / 2f, 0);
+        assertTrue(source.itemView.dispatchTouchEvent(down));
         down.recycle();
         assertSame(source, org.robolectric.util.ReflectionHelpers.getField(helper, "mSelected"));
         ItemTouchHelper.Callback callback = org.robolectric.util.ReflectionHelpers.getField(helper, "mCallback");
@@ -186,13 +194,32 @@ public class SearchPresetsPageTest {
         for (int i = 0; i < expected.size(); i++) {
             assertEquals(expected.get(i), ((TextView) row(i).findViewById(R.id.search_preset_query)).getText().toString());
         }
-        row(1).findViewById(R.id.search_preset_edit).performClick();
+        row(1).findViewById(R.id.search_preset_details).performClick();
         page.getChildFragmentManager().executePendingTransactions();
         assertEquals("a:alpha", ((EditText) editor().findViewById(R.id.search_preset_input)).getText().toString());
         ((EditText) editor().findViewById(R.id.search_preset_input)).setText("a:edited");
         editor().getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         idle();
         assertEquals(List.of("a:bravo", "a:edited", "a:charlie", "a:delta"), Settings.getSearchPresetTags());
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void rawQueryOnItsOwnCanHideDotsAndEllipsizesAfterTwoLines() {
+        View first = row(0);
+        View icon = first.findViewById(R.id.drag_handle_icon);
+        TextView query = first.findViewById(R.id.search_preset_query);
+        assertEquals(View.VISIBLE, icon.getVisibility());
+        query.setText("W".repeat(200));
+        layout();
+        assertEquals(2, query.getMaxLines());
+        assertEquals(0, query.getLayout().getEllipsisCount(0));
+        assertTrue("Query did not show an ellipsis on line two with " + query.getEllipsize(),
+                query.getLayout().getEllipsisCount(1) > 0);
+        assertEquals(View.INVISIBLE, icon.getVisibility());
+
+        query.setText("a:short");
+        layout();
+        assertEquals(View.VISIBLE, icon.getVisibility());
     }
 
     @Test public void longListScrollsWhileAddButtonStaysInToolbar() {
@@ -215,8 +242,8 @@ public class SearchPresetsPageTest {
         assertTrue(add.isShown());
     }
 
-    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    public void rendersDedicatedListInBothThemesWithVisibleEditDeleteAndAddControls() throws Exception {
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void rendersDedicatedListInBothThemesWithDeleteOnLeftAndDragOnRight() throws Exception {
         android.graphics.Bitmap preview = android.graphics.Bitmap.createBitmap(720, 640,
                 android.graphics.Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(preview);
@@ -227,13 +254,14 @@ public class SearchPresetsPageTest {
             page = (SearchPresetsFragment) activity.getSupportFragmentManager().findFragmentById(R.id.settings);
             layout();
             View first = row(0);
-            assertTrue(first.findViewById(R.id.search_preset_drag).getRight()
-                    <= first.findViewById(R.id.search_preset_details).getLeft());
-            assertTrue(first.findViewById(R.id.search_preset_details).getRight()
-                    <= first.findViewById(R.id.search_preset_edit).getLeft());
-            assertTrue(first.findViewById(R.id.search_preset_edit).getRight()
-                    <= first.findViewById(R.id.search_preset_delete).getLeft());
-            assertTrue(first.findViewById(R.id.search_preset_delete).getRight() <= 360);
+            View delete = first.findViewById(R.id.search_preset_delete);
+            View details = first.findViewById(R.id.search_preset_details);
+            View icon = first.findViewById(R.id.drag_handle_icon);
+            View drag = first.findViewById(R.id.search_preset_drag);
+            assertTrue(delete.getRight() <= details.getLeft());
+            assertEquals(first.getWidth(), drag.getRight());
+            assertTrue(icon.getLeft() >= drag.getLeft());
+            assertTrue(details.getRight() >= icon.getRight());
             assertTrue(activity.findViewById(R.id.search_presets_add).isShown());
             canvas.save();
             int columnOffset = column * 360;
@@ -241,19 +269,15 @@ public class SearchPresetsPageTest {
             activity.getWindow().getDecorView().draw(canvas);
             canvas.restore();
 
-            View edit = first.findViewById(R.id.search_preset_edit);
-            View delete = first.findViewById(R.id.search_preset_delete);
-            int[] editLocation = new int[2];
+            int[] iconLocation = new int[2];
             int[] deleteLocation = new int[2];
-            edit.getLocationInWindow(editLocation);
+            icon.getLocationInWindow(iconLocation);
             delete.getLocationInWindow(deleteLocation);
-            // Sample solid pixels inside the pencil and trash can in the mdpi render.
-            int editColor = preview.getPixel(columnOffset + editLocation[0] + edit.getPaddingLeft() + 5,
-                    editLocation[1] + edit.getPaddingTop() + 19);
+            int dotColor = preview.getPixel(columnOffset + iconLocation[0] + 9, iconLocation[1] + 12);
             int deleteColor = preview.getPixel(columnOffset + deleteLocation[0] + delete.getPaddingLeft() + 12,
                     deleteLocation[1] + delete.getPaddingTop() + 15);
-            assertEquals(editColor, deleteColor);
-            assertNotEquals(preview.getPixel(columnOffset + editLocation[0], editLocation[1]), editColor);
+            assertNotEquals(preview.getPixel(columnOffset + iconLocation[0], iconLocation[1]), dotColor);
+            assertNotEquals(preview.getPixel(columnOffset + deleteLocation[0], deleteLocation[1]), deleteColor);
         }
         assertNotEquals(preview.getPixel(1, 639), preview.getPixel(361, 639));
         java.io.File root = new java.io.File(System.getProperty("user.dir"));
@@ -288,7 +312,7 @@ public class SearchPresetsPageTest {
 
     @Test public void editingSupportsNamespaceAliasesAndTranslationPreference() throws Exception {
         installTagDictionary();
-        row(0).findViewById(R.id.search_preset_edit).performClick();
+        row(0).findViewById(R.id.search_preset_details).performClick();
         page.getChildFragmentManager().executePendingTransactions();
         AlertDialog dialog = editor();
         android.widget.AutoCompleteTextView input = dialog.findViewById(R.id.search_preset_input);

@@ -127,6 +127,7 @@ public final class SearchPresetsFragment extends Fragment {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN && touchHelper != null
                         && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION) {
                     touchHelper.startDrag(holder);
+                    return true;
                 }
                 return false;
             });
@@ -136,9 +137,6 @@ public final class SearchPresetsFragment extends Fragment {
             View details = row.findViewById(R.id.search_preset_details);
             details.setContentDescription(getString(R.string.search_tag_edit, preset));
             details.setOnClickListener(view -> edit(preset));
-            View edit = row.findViewById(R.id.search_preset_edit);
-            edit.setContentDescription(getString(R.string.search_tag_edit, preset));
-            edit.setOnClickListener(view -> edit(preset));
             View delete = row.findViewById(R.id.search_preset_delete);
             delete.setContentDescription(getString(R.string.search_tag_delete, preset));
             delete.setOnClickListener(view -> {

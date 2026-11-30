@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.RadioGroup;
+import android.widget.TextView;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.graphics.ColorUtils;
@@ -126,23 +127,45 @@ public class DownloadLabelManagementTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void dragHandleContrastsWithLightRowBackground() {
         ViewGroup row = (ViewGroup) recycler.findViewHolderForAdapterPosition(0).itemView;
-        ImageView handle = row.findViewById(R.id.drag_handler);
+        ImageView handle = row.findViewById(R.id.drag_handle_icon);
         assertNotNull(handle.getDrawable());
         Rect bounds = new Rect();
         handle.getDrawingRect(bounds);
         row.offsetDescendantRectToMyCoords(handle, bounds);
+        View count = row.findViewById(R.id.count);
+        Rect countBounds = new Rect();
+        count.getDrawingRect(countBounds);
+        row.offsetDescendantRectToMyCoords(count, countBounds);
+        assertTrue(countBounds.right < bounds.left + 9);
 
         Bitmap bitmap = Bitmap.createBitmap(row.getWidth(), row.getHeight(), Bitmap.Config.ARGB_8888);
         try {
             row.draw(new Canvas(bitmap));
             int background = bitmap.getPixel(bounds.left + 3, bounds.centerY());
-            // At mdpi the middle dot in the left column is 16 pixels from the handle's left edge.
-            int dot = bitmap.getPixel(bounds.left + 16, bounds.centerY());
+            // At mdpi the middle dot in the left column is at x=9 in the 24dp drawable.
+            int dot = bitmap.getPixel(bounds.left + 9, bounds.centerY());
             double contrast = ColorUtils.calculateContrast(dot, background);
             assertTrue("Drag handle contrast was " + contrast, contrast >= 3.0);
         } finally {
             bitmap.recycle();
         }
+
+        ViewGroup labelRow = (ViewGroup) recycler.findViewHolderForAdapterPosition(1).itemView;
+        TextView label = labelRow.findViewById(R.id.label);
+        View labelIcon = labelRow.findViewById(R.id.drag_handle_icon);
+        Rect labelBounds = new Rect();
+        label.getDrawingRect(labelBounds);
+        labelRow.offsetDescendantRectToMyCoords(label, labelBounds);
+        assertEquals(View.GONE, labelRow.findViewById(R.id.count).getVisibility());
+        assertTrue(labelBounds.right > bounds.centerX());
+        assertEquals(View.VISIBLE, labelIcon.getVisibility());
+
+        label.setText("W".repeat(400));
+        label.requestLayout();
+        layout();
+        assertEquals(View.INVISIBLE, labelIcon.getVisibility());
+        assertEquals(View.VISIBLE, labelRow.findViewById(R.id.drag_handler).getVisibility());
+        assertTrue(label.getLayout().getEllipsisCount(0) > 0);
     }
 
     @Test public void addTypeSelectorChangesInputHintAndCreatesFolder() {

@@ -679,6 +679,7 @@ public class DownloadLabelsScene extends ToolbarScene {
                 holder.label.setText(label.getLabel());
                 holder.count.setText(label.getFolder()
                         ? EhApplication.getDownloadManager(getEHContext()).getFolderCount(label) : "");
+                holder.count.setVisibility(label.getFolder() ? View.VISIBLE : View.GONE);
                 holder.selection.setChecked(mSelectedLabelIds.contains(label.getId()));
                 holder.selection.setContentDescription(getString(
                         R.string.select_download_label, label.getLabel()));

@@ -7,9 +7,11 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.database.sqlite.SQLiteDatabase;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ListView;
@@ -27,6 +29,7 @@ import com.hippo.ehviewer.client.data.ListUrlBuilder;
 import com.hippo.ehviewer.dao.DaoMaster;
 import com.hippo.ehviewer.dao.DaoSession;
 import com.hippo.ehviewer.dao.QuickSearch;
+import com.hippo.lib.yorozuya.ViewUtils;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,6 +44,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -162,6 +166,66 @@ public class BookmarkNamesTest {
         assertEquals(name, list.get(0).name);
         assertStoredNames(name);
         assertEquals(name, label(openDrawer(), 0));
+    }
+
+    @Test @Config(qualifiers = "mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void managementRowHidesDotsBeforeEllipsizingAndKeepsTheDragTarget() {
+        ViewGroup row = (ViewGroup) LayoutInflater.from(activity)
+                .inflate(R.layout.item_quick_search, null);
+        activity.setContentView(row);
+        TextView label = row.findViewById(R.id.label);
+        label.setText("Short bookmark");
+        layoutManagementRow(row);
+
+        View icon = row.findViewById(R.id.drag_handle_icon);
+        View handle = row.findViewById(R.id.drag_handler);
+        Rect iconBounds = new Rect();
+        icon.getDrawingRect(iconBounds);
+        row.offsetDescendantRectToMyCoords(icon, iconBounds);
+        Rect labelBounds = new Rect();
+        label.getDrawingRect(labelBounds);
+        row.offsetDescendantRectToMyCoords(label, labelBounds);
+        assertEquals(5, row.getWidth() - iconBounds.right);
+        assertEquals(View.VISIBLE, icon.getVisibility());
+        assertTrue(labelBounds.contains(iconBounds.centerX(), iconBounds.centerY()));
+        assertTrue(ViewUtils.isViewUnder(handle, iconBounds.centerX(), iconBounds.centerY(), 0));
+        assertFalse(ViewUtils.isViewUnder(handle, labelBounds.left, labelBounds.centerY(), 0));
+
+        View delete = row.findViewById(R.id.delete);
+        View subscription = row.findViewById(R.id.bookmark_subscription);
+        // In the 24dp vectors, the delete path ends at x=19 and the subscription path starts at x=2.
+        int deleteIconRight = delete.getLeft() + delete.getPaddingLeft() + 19;
+        int subscriptionIconLeft = subscription.getLeft() + subscription.getPaddingLeft() + 2;
+        assertEquals(24, subscriptionIconLeft - deleteIconRight);
+        int subscriptionIconRight = subscriptionIconLeft + 20;
+        int labelTextStart = label.getLeft() + label.getPaddingLeft();
+        assertEquals(20, labelTextStart - subscriptionIconRight);
+
+        float characterWidth = label.getPaint().measureText("W");
+        int charactersToReachDots = (int) ((iconBounds.left + 8 - labelTextStart) / characterWidth) + 1;
+        label.setText("W".repeat(charactersToReachDots));
+        layoutManagementRow(row);
+        assertEquals(View.INVISIBLE, icon.getVisibility());
+        assertEquals(0, label.getLayout().getEllipsisCount(0));
+        assertEquals(View.VISIBLE, handle.getVisibility());
+        assertTrue(ViewUtils.isViewUnder(handle, iconBounds.centerX(), iconBounds.centerY(), 0));
+
+        label.setText("W".repeat(400));
+        layoutManagementRow(row);
+        assertEquals(View.INVISIBLE, icon.getVisibility());
+        assertTrue(label.getLayout().getEllipsisCount(0) > 0);
+
+        label.setText("Short again");
+        layoutManagementRow(row);
+        assertEquals(View.VISIBLE, icon.getVisibility());
+    }
+
+    private static void layoutManagementRow(View row) {
+        row.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        row.layout(0, 0, row.getMeasuredWidth(), row.getMeasuredHeight());
+        row.getViewTreeObserver().dispatchOnPreDraw();
     }
 
     private void insert(String name, String keyword) {

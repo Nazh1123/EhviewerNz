@@ -18,7 +18,7 @@
     <string name="search_preset_absent">검색어에 없음</string>
     <string name="search_preset_add">태그 %1$s 추가</string>
     <string name="settings_search_presets_count">프리셋 태그: %1$d · 추가, 편집 또는 삭제</string>
-    <string name="settings_search_presets_description">상세 검색 조건에 표시할 프리셋 키워드를 관리합니다. 왼쪽 핸들을 드래그하여 순서를 변경하고 오른쪽 버튼으로 편집하거나 삭제하세요. 변경 사항은 즉시 저장됩니다.</string>
+    <string name="settings_search_presets_description">상세 검색 조건에 표시할 프리셋 키워드를 관리합니다. 키워드를 눌러 편집하고, 왼쪽 버튼으로 삭제하거나 오른쪽 핸들을 드래그해 순서를 변경하세요. 변경 사항은 즉시 저장됩니다.</string>
     <string name="settings_search_presets_empty">프리셋 태그가 없습니다. 오른쪽 위의 ＋ 버튼을 탭하여 추가하세요.</string>
     <string name="settings_search_preset_remove_confirm">프리셋 %1$s을(를) 삭제할까요? 현재 검색어는 변경되지 않습니다.</string>
     <string name="search_preset_input_hint">키워드 또는 태그 표현식 입력</string>

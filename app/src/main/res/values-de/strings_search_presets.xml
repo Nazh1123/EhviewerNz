@@ -18,7 +18,7 @@
     <string name="search_preset_absent">Nicht in der Suchanfrage</string>
     <string name="search_preset_add">Tag %1$s hinzufügen</string>
     <string name="settings_search_presets_count">Voreingestellte Tags: %1$d · Hinzufügen, bearbeiten oder löschen</string>
-    <string name="settings_search_presets_description">Voreingestellte Suchbegriffe für die erweiterten Suchoptionen verwalten. Links am Griff ziehen, um die Reihenfolge zu ändern; rechts bearbeiten oder löschen. Änderungen werden sofort gespeichert.</string>
+    <string name="settings_search_presets_description">Voreingestellte Suchbegriffe für die erweiterten Suchoptionen verwalten. Zum Bearbeiten auf den Suchbegriff tippen, links löschen oder zum Umsortieren den Griff rechts ziehen. Änderungen werden sofort gespeichert.</string>
     <string name="settings_search_presets_empty">Noch keine voreingestellten Tags. Zum Hinzufügen auf das Plus oben rechts tippen.</string>
     <string name="settings_search_preset_remove_confirm">Voreinstellung %1$s löschen? Die aktuelle Suchanfrage bleibt unverändert.</string>
     <string name="search_preset_input_hint">Suchbegriff oder Tag-Ausdruck eingeben</string>
