@@ -123,7 +123,6 @@
     <string name="translation_gallery_completed">총 %1$d페이지 처리 완료 · %2$d페이지 실패</string>
     <string name="translation_gallery_unavailable">갤러리를 읽을 수 없어 번역이 중지되었습니다. 갤러리를 다시 열고 시도하세요.</string>
     <string name="translation_background_unavailable">백그라운드 번역 서비스를 시작할 수 없어 번역이 중지되었습니다. 리더로 돌아가 다시 시도하세요.</string>
-    <string name="translation_original">원본</string>
     <string name="translation_working">번역 중…</string>
     <string name="translation_waiting">번역 대기 중…</string>
     <string name="translation_done">번역 이미지 준비 완료</string>
@@ -136,7 +135,6 @@
     <string name="translation_failed">번역에 실패했습니다. 원본 이미지는 유지됩니다. 이 페이지를 다시 시도할 수 있습니다</string>
     <string name="translation_no_text">번역할 텍스트를 찾지 못했습니다. 원본 이미지는 유지됩니다</string>
     <string name="translation_animation">움직이는 이미지는 아직 번역하지 않습니다. 원본 이미지는 유지됩니다</string>
-    <string name="translation_page_status">%1$d페이지 · %2$s</string>
     <string name="translation_retry">이 페이지 다시 번역</string>
     <string name="translation_settings">번역 설정</string>
     <string name="translation_target">대상 언어</string>

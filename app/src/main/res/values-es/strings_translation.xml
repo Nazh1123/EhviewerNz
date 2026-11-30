@@ -123,7 +123,6 @@
     <string name="translation_gallery_completed">Procesamiento de %1$d páginas completado · Fallidas %2$d páginas</string>
     <string name="translation_gallery_unavailable">No se puede leer la galería. Se ha detenido la traducción. Vuelve a abrir la galería e inténtalo de nuevo.</string>
     <string name="translation_background_unavailable">No se puede iniciar el servicio de traducción en segundo plano. Se ha detenido la traducción. Vuelve al lector e inténtalo de nuevo.</string>
-    <string name="translation_original">Original</string>
     <string name="translation_working">Traduciendo…</string>
     <string name="translation_waiting">Esperando traducción…</string>
     <string name="translation_done">Imagen traducida lista</string>
@@ -136,7 +135,6 @@
     <string name="translation_failed">Error de traducción; se conserva la imagen original. Puedes reintentar esta página.</string>
     <string name="translation_no_text">No se encontró texto traducible; se conserva la imagen original</string>
     <string name="translation_animation">Las imágenes animadas aún no se traducen; se conserva la imagen original</string>
-    <string name="translation_page_status">Página %1$d · %2$s</string>
     <string name="translation_retry">Volver a traducir esta página</string>
     <string name="translation_settings">Ajustes de traducción</string>
     <string name="translation_target">Idioma de destino</string>

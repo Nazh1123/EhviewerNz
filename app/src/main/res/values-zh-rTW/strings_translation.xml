@@ -125,7 +125,6 @@
     <string name="translation_gallery_completed">處理完成，共 %1$d 頁 · 失敗 %2$d 頁</string>
     <string name="translation_gallery_unavailable">無法讀取畫廊，翻譯已停止，請重新開啟畫廊後重試。</string>
     <string name="translation_background_unavailable">無法啟動背景翻譯服務，翻譯已停止，請返回閱讀器後重試。</string>
-    <string name="translation_original">原圖</string>
     <string name="translation_working">正在翻譯…</string>
     <string name="translation_waiting">等待翻譯…</string>
     <string name="translation_done">譯圖已就緒</string>
@@ -138,7 +137,6 @@
     <string name="translation_failed">翻譯失敗，保留原圖；可重試此頁</string>
     <string name="translation_no_text">未找到可翻譯文字，保留原圖</string>
     <string name="translation_animation">暫不翻譯動畫圖片，保留原圖</string>
-    <string name="translation_page_status">第 %1$d 頁 · %2$s</string>
     <string name="translation_retry">重新翻譯此頁</string>
     <string name="translation_settings">翻譯設定</string>
     <string name="translation_target">目標語言</string>

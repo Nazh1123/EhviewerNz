@@ -123,7 +123,6 @@
     <string name="translation_gallery_completed">Verarbeitung von %1$d Seiten abgeschlossen · %2$d Seiten fehlgeschlagen</string>
     <string name="translation_gallery_unavailable">Galerie kann nicht gelesen werden. Übersetzung gestoppt. Galerie erneut öffnen und noch einmal versuchen.</string>
     <string name="translation_background_unavailable">Hintergrundübersetzungsdienst kann nicht gestartet werden. Übersetzung gestoppt. Zum Reader zurückkehren und erneut versuchen.</string>
-    <string name="translation_original">Original</string>
     <string name="translation_working">Wird übersetzt…</string>
     <string name="translation_waiting">Wartet auf Übersetzung…</string>
     <string name="translation_done">Übersetztes Bild bereit</string>
@@ -136,7 +135,6 @@
     <string name="translation_failed">Übersetzung fehlgeschlagen; Originalbild bleibt erhalten. Diese Seite kann erneut versucht werden.</string>
     <string name="translation_no_text">Kein übersetzbarer Text gefunden; Originalbild bleibt erhalten</string>
     <string name="translation_animation">Animierte Bilder werden derzeit nicht übersetzt; Originalbild bleibt erhalten</string>
-    <string name="translation_page_status">Seite %1$d · %2$s</string>
     <string name="translation_retry">Diese Seite erneut übersetzen</string>
     <string name="translation_settings">Übersetzungseinstellungen</string>
     <string name="translation_target">Zielsprache</string>

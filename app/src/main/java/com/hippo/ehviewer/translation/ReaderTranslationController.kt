@@ -207,8 +207,9 @@ class ReaderTranslationController @JvmOverloads constructor(
         val partial = states[page] == R.string.translation_partial
         val needsModels = states[page] == R.string.translation_models_required
         val importPosition = 4 + (if (BuildConfig.DEBUG) 1 else 0) + (if (needsModels) 1 else 0)
-        val state = states[page]?.let { activity.getString(it) } ?: activity.getString(R.string.translation_original)
-        AlertDialog.Builder(activity).setTitle(activity.getString(R.string.translation_page_status, page + 1, state))
+        val pageTitle = activity.getString(R.string.page_menu_title, page + 1)
+        val title = "$pageTitle · ${activity.getString(R.string.settings_translation)}"
+        AlertDialog.Builder(activity).setTitle(title)
             .setItems((listOf(
                 activity.getString(if (enabled) R.string.translation_hide else R.string.translation_show),
                 activity.getString(if (partial) R.string.translation_retry_missing else R.string.translation_retry),

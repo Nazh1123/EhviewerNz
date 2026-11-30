@@ -123,7 +123,6 @@
     <string name="translation_gallery_completed">Traitement de %1$d pages terminé · %2$d pages en échec</string>
     <string name="translation_gallery_unavailable">Impossible de lire la galerie. Traduction arrêtée. Rouvrez la galerie et réessayez.</string>
     <string name="translation_background_unavailable">Impossible de démarrer le service de traduction en arrière-plan. Traduction arrêtée. Revenez au lecteur et réessayez.</string>
-    <string name="translation_original">Original</string>
     <string name="translation_working">Traduction en cours…</string>
     <string name="translation_waiting">En attente de traduction…</string>
     <string name="translation_done">Image traduite prête</string>
@@ -136,7 +135,6 @@
     <string name="translation_failed">Échec de la traduction ; original conservé. Vous pouvez réessayer cette page.</string>
     <string name="translation_no_text">Aucun texte traduisible trouvé ; original conservé</string>
     <string name="translation_animation">Les images animées ne sont pas encore traduites ; original conservé</string>
-    <string name="translation_page_status">Page %1$d · %2$s</string>
     <string name="translation_retry">Retraduire cette page</string>
     <string name="translation_settings">Paramètres de traduction</string>
     <string name="translation_target">Langue cible</string>

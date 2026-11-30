@@ -138,7 +138,6 @@
     <string name="translation_gallery_completed">Finished processing %1$d pages · Failed %2$d pages</string>
     <string name="translation_gallery_unavailable">Cannot read the gallery. Translation stopped. Reopen the gallery and retry.</string>
     <string name="translation_background_unavailable">Cannot start the background translation service. Translation stopped. Return to the reader and retry.</string>
-    <string name="translation_original">Original</string>
     <string name="translation_working">Translating…</string>
     <string name="translation_waiting">Waiting for translation…</string>
     <string name="translation_done">Translated image ready</string>
@@ -151,7 +150,6 @@
     <string name="translation_failed">Translation failed; original image kept. You can retry this page.</string>
     <string name="translation_no_text">No translatable text found; original image kept</string>
     <string name="translation_animation">Animated images are not currently translated; original image kept</string>
-    <string name="translation_page_status">Page %1$d · %2$s</string>
     <string name="translation_retry">Retranslate this page</string>
     <string name="translation_settings">Translation settings</string>
     <string name="translation_target">Target language</string>

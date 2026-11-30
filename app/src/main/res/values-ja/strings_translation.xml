@@ -123,7 +123,6 @@
     <string name="translation_gallery_completed">全 %1$d ページの処理完了 · %2$d ページ失敗</string>
     <string name="translation_gallery_unavailable">ギャラリーを読み込めないため翻訳を停止しました。ギャラリーを開き直して再試行してください。</string>
     <string name="translation_background_unavailable">バックグラウンド翻訳サービスを開始できないため翻訳を停止しました。リーダーに戻って再試行してください。</string>
-    <string name="translation_original">原画像</string>
     <string name="translation_working">翻訳中…</string>
     <string name="translation_waiting">翻訳待ち…</string>
     <string name="translation_done">翻訳画像の準備完了</string>
@@ -136,7 +135,6 @@
     <string name="translation_failed">翻訳に失敗しました。原画像を保持します。このページを再試行できます</string>
     <string name="translation_no_text">翻訳できる文字が見つかりませんでした。原画像を保持します</string>
     <string name="translation_animation">アニメーション画像はまだ翻訳できません。原画像を保持します</string>
-    <string name="translation_page_status">%1$d ページ目 · %2$s</string>
     <string name="translation_retry">このページを再翻訳</string>
     <string name="translation_settings">翻訳設定</string>
     <string name="translation_target">翻訳先言語</string>

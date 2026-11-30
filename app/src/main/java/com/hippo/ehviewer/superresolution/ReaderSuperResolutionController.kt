@@ -99,7 +99,9 @@ class ReaderSuperResolutionController @JvmOverloads constructor(
     fun resume() { if (!closed) session.resume() }
     fun showMenu(page: Int) {
         if (closed || page < 0) return
-        AlertDialog.Builder(activity).setTitle(R.string.sr_title).setItems(arrayOf(
+        val pageTitle = activity.getString(R.string.page_menu_title, page + 1)
+        val title = "$pageTitle · ${activity.getString(R.string.sr_title)}"
+        AlertDialog.Builder(activity).setTitle(title).setItems(arrayOf(
             activity.getString(if (session.enabled) R.string.sr_auto_on else R.string.sr_auto_off),
             activity.getString(R.string.sr_current),
             activity.getString(if (session.fullGallery) R.string.sr_stop_full else R.string.sr_full_gallery),

@@ -123,7 +123,6 @@
     <string name="translation_gallery_completed">ประมวลผลเสร็จทั้งหมด %1$d หน้า · ไม่สำเร็จ %2$d หน้า</string>
     <string name="translation_gallery_unavailable">อ่านแกลเลอรีไม่ได้ จึงหยุดแปลแล้ว โปรดเปิดแกลเลอรีใหม่แล้วลองอีกครั้ง</string>
     <string name="translation_background_unavailable">เริ่มบริการแปลเบื้องหลังไม่ได้ จึงหยุดแปลแล้ว โปรดกลับไปที่ตัวอ่านแล้วลองอีกครั้ง</string>
-    <string name="translation_original">ต้นฉบับ</string>
     <string name="translation_working">กำลังแปล…</string>
     <string name="translation_waiting">รอการแปล…</string>
     <string name="translation_done">ภาพแปลพร้อมแล้ว</string>
@@ -136,7 +135,6 @@
     <string name="translation_failed">แปลไม่สำเร็จ เก็บภาพต้นฉบับไว้ สามารถลองแปลหน้านี้อีกครั้งได้</string>
     <string name="translation_no_text">ไม่พบข้อความที่แปลได้ เก็บภาพต้นฉบับไว้</string>
     <string name="translation_animation">ยังไม่แปลภาพเคลื่อนไหว เก็บภาพต้นฉบับไว้</string>
-    <string name="translation_page_status">หน้า %1$d · %2$s</string>
     <string name="translation_retry">แปลหน้านี้ใหม่</string>
     <string name="translation_settings">ตั้งค่าการแปล</string>
     <string name="translation_target">ภาษาปลายทาง</string>
