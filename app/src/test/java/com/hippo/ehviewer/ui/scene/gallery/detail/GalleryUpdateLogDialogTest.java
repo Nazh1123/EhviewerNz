@@ -234,7 +234,8 @@ public class GalleryUpdateLogDialogTest {
         activity.finish();
     }
 
-    @Test public void rangeLogLabelsUncoveredPagesAndEnablesReadingThem() {
+    @Test @Config(qualifiers = "zh-rCN")
+    public void rangeLogLabelsUncoveredPagesAndEnablesReadingThem() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.AppTheme);
         GalleryUpdateRecord record = record(true, true, new int[]{8}, List.of(
@@ -249,7 +250,7 @@ public class GalleryUpdateLogDialogTest {
         assertNotNull(findText(decor, activity.getString(R.string.gallery_update_log_none)));
         assertNull(findText(decor, activity.getString(R.string.gallery_update_uncovered_notice)));
         TextView read = log.findViewById(R.id.gallery_update_log_read_action);
-        assertEquals(activity.getString(R.string.gallery_update_read_uncovered), read.getText().toString());
+        assertEquals(activity.getString(R.string.gallery_read_updates), read.getText().toString());
         assertTrue(read.isEnabled());
         read.performClick();
         assertEquals(1, reads.get());

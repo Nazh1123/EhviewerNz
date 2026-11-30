@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="gallery_update_uncovered_count">未覆盖 %1$d 页</string>
-    <string name="gallery_update_read_uncovered">阅读未覆盖页</string>
+    <string name="gallery_update_read_uncovered">@string/gallery_read_updates</string>
     <string name="gallery_update_no_uncovered">当次更新的新版页面均已被本地旧版本覆盖。</string>
     <string name="gallery_update_uncovered_notice">阅读确认更新时记录的未覆盖页。仍可读取的页按当前画廊页码排序，每条记录的阅读进度单独保存。</string>
     <string name="gallery_update_uncovered_no_pages">当次记录的未覆盖页目前没有可读取的本地图片。</string>
