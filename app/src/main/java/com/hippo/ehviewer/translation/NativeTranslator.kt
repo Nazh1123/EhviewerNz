@@ -42,14 +42,26 @@ class NativeTranslator private constructor(
     private val lock = Mutex()
     private var userOnlyTemplate = false
     private val batchPolicy = NativeBatchPolicy()
+    private val contextRejectedBatches = ArrayDeque<List<String>>()
+    private val numberedInstruction by lazy { numberedInstruction(options) }
+    private val userOnlyInstruction by lazy { numberedInstruction + "\n\n" }
     /** Explicit fixture diagnostics only; production never installs this observer. */
-    internal var inferenceObserver: ((JSONArray, String, Usage, Int, Long, String?) -> Unit)? = null
+    internal var inferenceObserver: ((JSONArray, String, Usage, Int, InferenceTiming, String?) -> Unit)? = null
+    private var pendingModelLoadMs: Long? = null
+
+    internal data class InferenceTiming(val modelLoadMs: Long?, val promptSetupMs: Long,
+                                        val firstTextMs: Long?, val remainingGenerationMs: Long?,
+                                        val inferenceMs: Long)
 
     @Synchronized private fun model(): NativeLlm {
         check(!closed) { "Native translator is closed" }
         return native ?: run {
+            val loadStarted = if (inferenceObserver != null) System.nanoTime() else null
             val cache = prefixCache ?: (prefixCacheProvider?.invoke() ?: NativePrefixCache()).also { prefixCache = it }
-            checkNotNull(loadModel)(cache).also { native = it }
+            checkNotNull(loadModel)(cache).also {
+                native = it
+                pendingModelLoadMs = loadStarted?.let { start -> elapsedMs(start, System.nanoTime()) }
+            }
         }
     }
 
@@ -57,6 +69,8 @@ class NativeTranslator private constructor(
     @Synchronized internal fun unloadModel() {
         native?.close()
         native = null
+        pendingModelLoadMs = null
+        contextRejectedBatches.clear()
     }
 
     override suspend fun translateDetailed(queries: List<String>): LlmTranslator.TranslateResult =
@@ -74,17 +88,24 @@ class NativeTranslator private constructor(
             val indices = queries.indices.filter { queries[it].isNotBlank() && it !in preserved }
             if (indices.isEmpty()) return@withLock LlmTranslator.TranslateResult(queries)
             val sources = indices.map { queries[it] }
-            val tokenCounts = sources.map { source ->
-                currentCoroutineContext().ensureActive()
-                checkRelevant()
-                // JVM adapter fixtures have no native tokenizer. Production measures the selected GGUF.
-                if (inferenceOverride != null) 1 else model().countTokens(source)
-            }
+            val tokenCounts = IntArray(sources.size) { -1 }
+            val coroutine = currentCoroutineContext()
             var result: LlmTranslator.TranslateResult? = null
             var start = 0
             while (start < sources.size) {
-                val end = start + batchPolicy.batchSize(tokenCounts, start)
                 val chunkStart = start
+                val end = start + batchPolicy.batchSize(sources.size - start) { offset ->
+                    coroutine.ensureActive()
+                    checkRelevant()
+                    val index = chunkStart + offset
+                    val cached = tokenCounts[index]
+                    if (cached >= 0) cached else {
+                        // JVM adapter fixtures have no native tokenizer.
+                        val count = if (inferenceOverride != null) 1 else model().countTokens(sources[index])
+                        tokenCounts[index] = count
+                        count
+                    }
+                }
                 val chunk = LlmBatching.translateIndexed(sources.subList(start, end)) { batch, offset ->
                     currentCoroutineContext().ensureActive()
                     checkRelevant()
@@ -107,16 +128,20 @@ class NativeTranslator private constructor(
 
     private suspend fun translateNumbered(queries: List<String>, learn: Boolean = true,
                                          onCompleted: suspend (Map<Int, String>) -> Unit): LlmTranslator.TranslateResult? {
+        if (queries in contextRejectedBatches) return null
         var interrupted = false
         var budgetExceeded = false
         val response = try {
             inferTranslation(queries) ?: run {
-                if (learn) batchPolicy.failed(queries.size)
+                // The same prompt cannot fit on retry in this model session. Other pages
+                // still get their ordinary batch size.
+                if (queries.size > 1) {
+                    if (contextRejectedBatches.size == NativeBatchPolicy.MAX_REGIONS - 1)
+                        contextRejectedBatches.removeFirst()
+                    contextRejectedBatches.addLast(queries.toList())
+                }
                 return null
             }
-        } catch (error: TranslationOutputLimitException) {
-            if (learn) batchPolicy.failed(queries.size)
-            throw error
         } catch (error: NativeGenerationStopped) {
             interrupted = true
             budgetExceeded = error.budgetExceeded
@@ -136,11 +161,13 @@ class NativeTranslator private constructor(
         else NativeTranslationResponse.parse(queries, raw, usage, truncated = interrupted)
         if (learn) {
             if (parsed.missingIndices.isEmpty()) batchPolicy.succeeded(queries.size)
-            else batchPolicy.failed(queries.size)
+            else if (!budgetExceeded) batchPolicy.protocolFailed(queries.size)
         }
-        // If a token budget produced no complete segments, retain the existing
-        // bounded split policy. Otherwise salvage completed regions first.
-        if (budgetExceeded && parsed.missingIndices.size == queries.size)
+        // A second interrupted batch has already shown it cannot finish reliably.
+        // Retry every region in isolation before publishing any of that batch.
+        val interruptedRetry = interrupted && !learn && queries.size > 1
+        // The first attempt can still split when it exhausts its budget without usable text.
+        if (budgetExceeded && !interruptedRetry && parsed.missingIndices.size == queries.size)
             throw TranslationOutputLimitException(usage = usage)
         // An EOS with just IDs 1..k can also mean the model merged two sources
         // and shifted every later ID. The real fixture did exactly this. Do not
@@ -148,26 +175,29 @@ class NativeTranslator private constructor(
         val complete = queries.size - parsed.missingIndices.size
         val incompletePrefix = !interrupted && complete > 0 && parsed.missingIndices.isNotEmpty() &&
             parsed.missingIndices == (complete until queries.size).toSet()
-        val retryIndices = if (incompletePrefix) queries.indices.toSet() else parsed.missingIndices
+        val retryIndices = if (incompletePrefix || interruptedRetry) queries.indices.toSet() else parsed.missingIndices
         val completed = queries.indices.filter { it !in retryIndices }.associateWith { parsed.translations[it] }
         if (completed.isNotEmpty()) onCompleted(completed)
-        if (parsed.missingIndices.isEmpty()) return parsed
+        if (retryIndices.isEmpty()) return parsed
         if (queries.size == 1) return parsed
-        // Never guess how a free-form paragraph maps to multiple bubbles. Keep valid
-        // numbered outputs, and request only missing regions with one input per call.
+        // Numbering failures need isolated inputs. A budget limit can instead retry the
+        // unresolved regions in smaller numbered batches, preserving completed translations.
         val translations = parsed.translations.toMutableList()
         val missing = retryIndices.toMutableSet()
         val errors = mutableListOf<String>()
         var totalUsage = usage
-        for (index in retryIndices) {
-            val fallback = translateBatches(listOf(queries[index])) { batch ->
+        val retryBatchSize = if (budgetExceeded && !interruptedRetry && retryIndices.size > 2) queries.size / 2 else 1
+        for (indices in retryIndices.chunked(retryBatchSize)) {
+            val fallback = LlmBatching.translateIndexed(indices.map(queries::get)) { batch, offset ->
                 translateNumbered(batch, learn = false) { completedRegion ->
-                    onCompleted(completedRegion.mapKeys { index })
+                    onCompleted(completedRegion.mapKeys { (index, _) -> indices[offset + index] })
                 }
             }
-            translations[index] = fallback.translations.single()
             totalUsage = LlmBatching.addUsage(totalUsage, fallback.usage)
-            if (fallback.missingIndices.isEmpty()) missing.remove(index)
+            for ((offset, index) in indices.withIndex()) {
+                translations[index] = fallback.translations[offset]
+                if (offset !in fallback.missingIndices) missing.remove(index)
+            }
             fallback.error?.let { errors.add(it) }
         }
         return parsed.copy(translations = translations, usage = totalUsage,
@@ -175,16 +205,18 @@ class NativeTranslator private constructor(
     }
 
     private suspend fun inferTranslation(queries: List<String>): Pair<String, Usage?>? {
-        val messages = buildNumberedMessages(options, queries)
+        val source = numberedSource(queries)
         if (!userOnlyTemplate) {
-            try { return infer(messages, queries = queries) }
+            try {
+                return infer(numberedMessages(numberedInstruction, source), queries = queries,
+                    fixedUserSuffix = FIRST_REGION_MARKER)
+            }
             catch (_: UnsupportedOperationException) { userOnlyTemplate = true }
         }
         // Preserve the complete system instruction for templates accepting only a user role.
-        val fixed = messages.getJSONObject(0).getString("content") + "\n\n"
         val user = JSONArray().put(JSONObject().put("role", "user")
-            .put("content", fixed + messages.getJSONObject(1).getString("content")))
-        return infer(user, fixed, queries)
+            .put("content", userOnlyInstruction + source))
+        return infer(user, userOnlyInstruction, queries, fixedUserSuffix = FIRST_REGION_MARKER)
     }
 
     /** Only the settings screen's single-sentence test uses this unnumbered instruction. */
@@ -208,52 +240,71 @@ class NativeTranslator private constructor(
     }
 
     private suspend fun infer(messages: JSONArray, lastUserPrefix: String? = null,
-                              queries: List<String>, validateRegionMarkers: Boolean = true): Pair<String, Usage?>? {
+                              queries: List<String>, validateRegionMarkers: Boolean = true,
+                              fixedUserSuffix: String? = null): Pair<String, Usage?>? {
         currentCoroutineContext().ensureActive()
         checkRelevant()
         inferenceOverride?.let { return it(messages) }
         val native = model()
         currentCoroutineContext().ensureActive()
         checkRelevant()
+        val observer = inferenceObserver
+        val promptStarted = if (observer != null) System.nanoTime() else 0L
         val promptTokens = native.begin(messages, maxOutputTokens = NativeTranslationResponse.outputBudget(queries),
-            lastUserPrefix = lastUserPrefix)
+            lastUserPrefix = lastUserPrefix, fixedUserSuffix = fixedUserSuffix)
         if (promptTokens < 0) return null
+        val generationStarted = if (observer != null) System.nanoTime() else 0L
+        val modelLoadMs = pendingModelLoadMs
+        pendingModelLoadMs = null
+        var firstTextAt: Long? = null
         val output = ByteArrayOutputStream()
         var checkedTokens = 0
-        val began = System.nanoTime()
+        var checkedBytes = 0
+        var checkedText = ""
+        fun checkedOutput(): String {
+            if (checkedBytes == output.size()) return checkedText
+            checkedText = output.toString(Charsets.UTF_8.name())
+            checkedBytes = output.size()
+            if (NativeTranslationResponse.generationFailure(checkedText, queries, validateRegionMarkers))
+                throw NativeGenerationStopped(checkedText, Usage(promptTokens, native.completionTokens()), budgetExceeded = false)
+            return checkedText
+        }
         var failure: String? = null
-        try {
+        val text = try {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 checkRelevant()
                 val piece = native.nextChunk() ?: break
+                if (observer != null && firstTextAt == null && piece.isNotEmpty()) firstTextAt = System.nanoTime()
                 output.write(piece)
                 // Chunk size/time are bounded in native code. Keep the guard measured in tokens,
                 // not chunks, so batching does not delay protocol/repetition detection by 4x.
                 val generated = native.chunkCompletionTokens()
                 if (generated - checkedTokens >= 16) {
                     checkedTokens = generated
-                    val text = output.toString(Charsets.UTF_8.name())
-                    if (NativeTranslationResponse.generationFailure(text, queries, validateRegionMarkers)) throw NativeGenerationStopped(text,
-                        Usage(promptTokens, native.completionTokens()), budgetExceeded = false)
+                    checkedOutput()
                 }
             }
-            val text = output.toString(Charsets.UTF_8.name())
-            if (NativeTranslationResponse.generationFailure(text, queries, validateRegionMarkers)) throw NativeGenerationStopped(text,
-                Usage(promptTokens, native.completionTokens()), budgetExceeded = false)
+            checkedOutput()
         } catch (error: TranslationOutputLimitException) {
             failure = error.javaClass.simpleName
-            throw NativeGenerationStopped(output.toString(Charsets.UTF_8.name()),
+            throw NativeGenerationStopped(if (checkedBytes == output.size()) checkedText else output.toString(Charsets.UTF_8.name()),
                 Usage(promptTokens, native.completionTokens()), budgetExceeded = true)
         } catch (error: NativeGenerationStopped) {
             failure = error.javaClass.simpleName
             throw error
         } finally {
-            inferenceObserver?.invoke(messages, output.toString(Charsets.UTF_8.name()),
-                Usage(promptTokens, native.completionTokens()), native.cachedPromptTokens(),
-                (System.nanoTime() - began) / 1_000_000, failure)
+            if (observer != null) {
+                val ended = System.nanoTime()
+                val timing = InferenceTiming(modelLoadMs, elapsedMs(promptStarted, generationStarted),
+                    firstTextAt?.let { elapsedMs(promptStarted, it) },
+                    firstTextAt?.let { elapsedMs(it, ended) }, elapsedMs(generationStarted, ended))
+                val observedText = if (checkedBytes == output.size()) checkedText else output.toString(Charsets.UTF_8.name())
+                observer(messages, observedText, Usage(promptTokens, native.completionTokens()),
+                    native.cachedPromptTokens(), timing, failure)
+            }
         }
-        return output.toString(Charsets.UTF_8.name()) to Usage(promptTokens, native.completionTokens())
+        return text to Usage(promptTokens, native.completionTokens())
     }
 
     @Synchronized override fun close() {
@@ -264,6 +315,8 @@ class NativeTranslator private constructor(
     }
 
     companion object {
+        private fun elapsedMs(from: Long, to: Long): Long = (to - from) / 1_000_000
+
         internal fun sampling(modelId: String): NativeSampling = when (modelId) {
             // HY-MT2 1.8B recommends the same top-k/top-p/temperature/repetition profile.
             "4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7",
@@ -283,19 +336,30 @@ class NativeTranslator private constructor(
                 "Output only each original <|number|> followed by its translation; keep regions separate, no source, explanation or analysis.\n" +
                 "{target_script}Translate the following {from_lang} text into {to_lang}:"
 
-        /** Full manga translation rules, shared by every native model and region count. */
-        internal fun buildNumberedMessages(options: TranslationOptions, queries: List<String>): JSONArray {
+        internal val FIRST_REGION_MARKER = regionMarker(1)
+
+        private fun regionMarker(number: Int) = "<|$number|>"
+
+        private fun numberedInstruction(options: TranslationOptions): String {
             val fromClause = options.sourceLanguageName().trim().let { if (it.isEmpty()) "" else "$it " }
             // Consume the placeholder's space too when the source is automatic/unnamed.
-            val system = SYSTEM_PROMPT.replace("{from_lang} ", fromClause)
+            return SYSTEM_PROMPT.replace("{from_lang} ", fromClause)
                 .replace("{to_lang}", options.targetLanguageName())
                 .replace("{target_script}", options.engineConfig().translator.targetScriptInstruction()
                     .let { if (it.isEmpty()) "" else "$it\n" })
-            val source = queries.mapIndexed { i, text -> "<|${i + 1}|>$text" }.joinToString("\n")
-            return JSONArray()
-                .put(JSONObject().put("role", "system").put("content", system))
-                .put(JSONObject().put("role", "user").put("content", source))
         }
+
+        private fun numberedSource(queries: List<String>): String =
+            queries.mapIndexed { i, text -> regionMarker(i + 1) + text }.joinToString("\n")
+
+        private fun numberedMessages(instruction: String, source: String): JSONArray =
+            JSONArray()
+                .put(JSONObject().put("role", "system").put("content", instruction))
+                .put(JSONObject().put("role", "user").put("content", source))
+
+        /** Full manga translation rules, shared by every native model and region count. */
+        internal fun buildNumberedMessages(options: TranslationOptions, queries: List<String>): JSONArray =
+            numberedMessages(numberedInstruction(options), numberedSource(queries))
 
         /** Try the page first; input/output budget failures use the same bounded split policy. */
         internal suspend fun translateBatches(queries: List<String>,

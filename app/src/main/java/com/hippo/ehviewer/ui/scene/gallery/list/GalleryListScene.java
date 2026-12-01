@@ -34,6 +34,8 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
@@ -89,8 +91,7 @@ import com.hippo.ehviewer.FavouriteStatusRouter;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.widget.HoldThumbnailPreview;
 import com.hippo.ehviewer.Settings;
-import com.hippo.ehviewer.widget.PopularGalleryActions;
-import com.hippo.ehviewer.widget.GalleryListModeActions;
+import com.hippo.ehviewer.widget.GalleryListActions;
 import com.hippo.ehviewer.gallery.ReadingHistory;
 import com.hippo.ehviewer.callBack.SubscriptionCallback;
 import com.hippo.ehviewer.client.EhCacheKeyFactory;
@@ -98,6 +99,7 @@ import com.hippo.ehviewer.client.EhClient;
 import com.hippo.ehviewer.client.EhRequest;
 import com.hippo.ehviewer.client.GalleryListRequestPipeline;
 import com.hippo.ehviewer.client.SubscriptionUpdateManager;
+import com.hippo.ehviewer.client.SubscriptionSearchContext;
 import com.hippo.ehviewer.client.YesterdayTopListReadState;
 import com.hippo.ehviewer.client.SearchRating;
 import com.hippo.ehviewer.client.SubscriptionGallerySnapshot;
@@ -174,7 +176,11 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 public class GalleryListScene extends BaseScene
         implements EasyRecyclerView.OnItemClickListener, EasyRecyclerView.OnItemLongClickListener,
@@ -243,6 +249,7 @@ public class GalleryListScene extends BaseScene
     private static final int FAB_POPULAR_PREVIOUS = 10;
     private static final int FAB_RATING_SORT = 11;
 
+    private static final int RATING_SORT_SHORTCUT_VIEWPORT_PERCENT = 70;
     private static final int DOWNLOADED_SCAN_PAGE_LIMIT = 5;
     private static final int DOWNLOADED_SUBSCRIPTION_SCAN_PAGE_LIMIT = 2;
 
@@ -287,7 +294,7 @@ public class GalleryListScene extends BaseScene
     @Nullable
     private FloatingActionButton mDownloadedOnlyFab;
     private FloatingActionButton mRatingSortFab;
-    private GalleryListModeActions mModeActions;
+    private GalleryListActions mOutsideActions;
     private boolean mRatingSortMode;
     private int mRestoredRatingPages;
     private String mRestoredRatingCutoff;
@@ -307,7 +314,6 @@ public class GalleryListScene extends BaseScene
     private AlertDialog mRatingProgressDialog;
     private EhRequest mListRequest;
     private GalleryListRequestPipeline mRatingPagePipeline;
-    private PopularGalleryActions mPopularActions;
     private FloatingActionButton mPopularUpdates;
     private FloatingActionButton mPopularPrevious;
     private FloatingActionButton mPopularUpdatesMenu;
@@ -368,6 +374,11 @@ public class GalleryListScene extends BaseScene
 
     private int mHideActionFabSlop;
     private boolean mShowActionFab = true;
+    private boolean mRatingSortShortcutInRange;
+    private final View.OnLayoutChangeListener mRatingSortShortcutLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (updateRatingSortShortcutRange((RecyclerView) view)) updateOutsideActions(true);
+            };
 
     @Nullable
     private final RecyclerView.OnScrollListener mOnScrollListener = new RecyclerView.OnScrollListener() {
@@ -381,13 +392,19 @@ public class GalleryListScene extends BaseScene
 
         @Override
         public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+            boolean rangeChanged = updateRatingSortShortcutRange(recyclerView);
             if (mMultiSelectMode) {
                 return;
             }
+            boolean wasShowingActionFab = mShowActionFab;
             if (dy >= mHideActionFabSlop) {
                 hideActionFab();
             } else if (dy <= -mHideActionFabSlop / 2) {
                 showActionFab();
+            }
+            // A change to the main FAB already updates the stack.
+            if (rangeChanged && wasShowingActionFab && mShowActionFab && !mRatingSortMode) {
+                updateOutsideActions(true);
             }
         }
     };
@@ -440,6 +457,20 @@ public class GalleryListScene extends BaseScene
     private final Set<Long> mSubscriptionNewGids = new HashSet<>();
     private SeenGalleryHistory.Search mSeenSearch;
     private SearchUpdateSession mEhSearchSession;
+    private CompletableFuture<GalleryHistory> mPendingGalleryHistory;
+    private int mGalleryHistoryGeneration;
+    private final Handler mHistoryHandler = new Handler(Looper.getMainLooper());
+    private final Executor mHistoryMain = command -> {
+        if (Looper.myLooper() == Looper.getMainLooper()) command.run();
+        else mHistoryHandler.post(command);
+    };
+
+    private record GalleryHistory(String scope, SeenGalleryHistory.Search search,
+                                  SearchUpdateSession subscription, Set<Long> unread) {
+        boolean tracksPages() { return search != null || subscription != null; }
+    }
+
+    private record PreparedGalleryHistory(GalleryHistory history, Set<Long> confirmed) { }
     private final Set<Long> mSeenNewGids = new HashSet<>();
     private final GallerySeenProjection mSeenProjection = new GallerySeenProjection();
     private boolean mProjectionResetPending;
@@ -448,7 +479,7 @@ public class GalleryListScene extends BaseScene
     private boolean mSubscriptionRefreshPending;
     private final Set<Long> mSubscriptionPendingUnread = new HashSet<>();
     @Nullable
-    private SubscriptionUpdateManager.RecentCheckResult mRecentCheckResult;
+    private CompletableFuture<SubscriptionUpdateManager.RecentCheckResult> mSavedSubscriptionResult;
     private int mSubscriptionReusePolicy = SUBSCRIPTION_REUSE_AVAILABLE;
     @Nullable private String mSubscriptionReusedTitle;
     private boolean mSubscriptionStaleResult;
@@ -720,7 +751,7 @@ public class GalleryListScene extends BaseScene
         }
         mClient = null;
         mUrlBuilder = null;
-        mRecentCheckResult = null;
+        mSavedSubscriptionResult = null;
         mSubscriptionUpdateManager = null;
         mDownloadManager.removeDownloadInfoListener(mDownloadInfoListener);
         mFavouriteStatusRouter.removeListener(mFavouriteStatusRouterListener);
@@ -946,6 +977,7 @@ public class GalleryListScene extends BaseScene
 
         mHideActionFabSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         mShowActionFab = true;
+        mRatingSortShortcutInRange = false;
 
         View mainLayout = ViewUtils.$$(view, R.id.main_layout);
         boolean longPressQuickDownload = Settings.getGalleryLongPressQuickDownload();
@@ -967,7 +999,7 @@ public class GalleryListScene extends BaseScene
         mDownloadedOnlyFab = (FloatingActionButton) ViewUtils.$$(mFabLayout,
                 R.id.downloaded_only_fab);
         mRatingSortFab = mainLayout.findViewById(R.id.rating_sort_fab);
-        mModeActions = mainLayout.findViewById(R.id.gallery_mode_actions);
+        mOutsideActions = mainLayout.findViewById(R.id.gallery_list_actions);
         View ratingActive = mainLayout.findViewById(R.id.rating_sort_active);
         View downloadedActive = mainLayout.findViewById(R.id.downloaded_only_active);
         View subscriptionRefresh = mainLayout.findViewById(R.id.subscription_refresh_active);
@@ -979,7 +1011,6 @@ public class GalleryListScene extends BaseScene
         TooltipCompat.setTooltipText(subscriptionRefresh, getString(R.string.refresh));
         TooltipCompat.setTooltipText(ratingActive, getString(R.string.gallery_rating_sort_active));
         TooltipCompat.setTooltipText(downloadedActive, getString(R.string.gallery_downloaded_only_active));
-        mPopularActions = mainLayout.findViewById(R.id.popular_actions);
         mPopularUpdates = mainLayout.findViewById(R.id.popular_updates);
         mPopularPrevious = mainLayout.findViewById(R.id.popular_previous);
         mPopularUpdatesMenu = mainLayout.findViewById(R.id.popular_updates_menu);
@@ -1018,6 +1049,7 @@ public class GalleryListScene extends BaseScene
         mThumbnailPreview.attachToRecyclerView(mRecyclerView);
         assert mOnScrollListener != null;
         mRecyclerView.addOnScrollListener(mOnScrollListener);
+        mRecyclerView.addOnLayoutChangeListener(mRatingSortShortcutLayoutListener);
         mRecyclerView.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
             @Override
             public boolean onInterceptTouchEvent(@NonNull RecyclerView recyclerView,
@@ -1312,6 +1344,8 @@ public class GalleryListScene extends BaseScene
         stopRatingLoading();
         if (mListRequest != null) mListRequest.cancel();
         mListRequest = null;
+        mGalleryHistoryGeneration++;
+        mPendingGalleryHistory = null;
         super.onDestroyView();
         cancelPopularNoUpdatesNotice();
         if (isPopularMode() && mPopularRequestInFlight) {
@@ -1343,6 +1377,8 @@ public class GalleryListScene extends BaseScene
             mHasFirstRefresh = false;
         }
         if (null != mRecyclerView) {
+            mRecyclerView.removeOnScrollListener(mOnScrollListener);
+            mRecyclerView.removeOnLayoutChangeListener(mRatingSortShortcutLayoutListener);
             mRecyclerView.stopScroll();
             mRecyclerView = null;
         }
@@ -1364,10 +1400,8 @@ public class GalleryListScene extends BaseScene
         mMultiSelectFab = null;
         mDownloadedOnlyFab = null;
         mRatingSortFab = null;
-        if (mModeActions != null) mModeActions.destroy();
-        mModeActions = null;
-        if (mPopularActions != null) mPopularActions.destroy();
-        mPopularActions = null;
+        if (mOutsideActions != null) mOutsideActions.destroy();
+        mOutsideActions = null;
         mPopularUpdates = null;
         mPopularPrevious = null;
         mPopularUpdatesMenu = null;
@@ -1591,6 +1625,7 @@ public class GalleryListScene extends BaseScene
     public void onResume() {
         super.onResume();
         markYesterdayTopListReadIfVisible();
+        updateOutsideActions(true);
         if (mSearchLayout != null && mSearchBar != null) {
             mSearchLayout.syncPresetTags(mSearchBar.getText());
         }
@@ -2114,25 +2149,68 @@ public class GalleryListScene extends BaseScene
         if (mFabLayout == null) return;
         int activeSortLabel = isPopularMode() ? R.string.gallery_rating_sort_restore
                 : R.string.gallery_rating_sort_active;
+        int sortIcon = mRatingSortMode ? R.drawable.v_star_x16 : R.drawable.v_star_outline_x16;
+        int sortLabel = mRatingSortMode ? activeSortLabel : R.string.gallery_rating_sort;
         if (mRatingSortFab != null) {
-            mRatingSortFab.setImageResource(mRatingSortMode ? R.drawable.v_star_x16 : R.drawable.v_star_outline_x16);
-            CharSequence label = mRatingSortFab.getContext().getText(mRatingSortMode
-                    ? activeSortLabel : R.string.gallery_rating_sort);
+            mRatingSortFab.setImageResource(sortIcon);
+            CharSequence label = mRatingSortFab.getContext().getText(sortLabel);
             mRatingSortFab.setContentDescription(label);
             TooltipCompat.setTooltipText(mRatingSortFab, label);
         }
-        if (mModeActions != null) {
-            View ratingActive = mModeActions.findViewById(R.id.rating_sort_active);
-            CharSequence label = ratingActive.getContext().getText(activeSortLabel);
+        if (mOutsideActions != null) {
+            FloatingActionButton ratingActive = mOutsideActions.findViewById(R.id.rating_sort_active);
+            ratingActive.setImageResource(sortIcon);
+            CharSequence label = ratingActive.getContext().getText(sortLabel);
             ratingActive.setContentDescription(label);
             TooltipCompat.setTooltipText(ratingActive, label);
         }
-        int reserved = (mRatingSortMode ? 1 : 0) + (mDownloadedOnlyMode ? 1 : 0);
-        if (mPopularActions != null) mPopularActions.setReservedSlots(reserved);
-        if (mModeActions != null) mModeActions.update(mFabLayout.getPrimaryFab(),
-                mState == STATE_NORMAL && !mMultiSelectMode && !mFabLayout.isExpanded(),
-                mRatingSortMode, mDownloadedOnlyMode,
-                isBookmarkSubscriptionMode() && mSubscriptionStaleResult, mShowActionFab);
+        updateOutsideActions(true);
+    }
+
+    private void updateOutsideActions(boolean animate) {
+        if (mOutsideActions == null || mFabLayout == null) return;
+        boolean outside = canShowOutsideActions();
+        boolean popular = outside && canUsePopularActions();
+        boolean current = mPopularViewMode == PopularGalleryHistory.CURRENT;
+        boolean menuVisible = hasVisibleMenuActions();
+        boolean waitForOtherActions = outside && (menuVisible || isFabVisible(mSearchFab)
+                || isFabVisible(mSearchOptionsFab));
+        boolean showRatingShortcut = mShowActionFab && mRatingSortShortcutInRange && !mRatingLoading
+                && mUrlBuilder != null && (!isPopularMode() || popular);
+        boolean showSort = outside && (mRatingSortMode || showRatingShortcut);
+        boolean showRefresh = outside && mShowActionFab && isBookmarkSubscriptionMode() && mSubscriptionStaleResult;
+        mOutsideActions.update(mFabLayout.getPrimaryFab(), mPopularUpdatesMenu, mShowActionFab,
+                animate && mState == STATE_NORMAL && !(mFabLayout.isExpanded() && menuVisible),
+                waitForOtherActions, showSort, outside && mDownloadedOnlyMode, showRefresh,
+                popular && (mPopularViewMode == PopularGalleryHistory.PREVIOUS || (current && mShowActionFab)),
+                popular && (mPopularViewMode == PopularGalleryHistory.UPDATES || (current && mShowActionFab)));
+    }
+
+    private boolean hasVisibleMenuActions() {
+        for (int i = 0; i < mFabLayout.getSecondaryFabCount(); i++) {
+            View button = mFabLayout.getSecondaryFabAt(i);
+            if (isFabVisible(button)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isFabVisible(View button) {
+        return button != null && button.getVisibility() == View.VISIBLE
+                && button.getAlpha() > 0f && button.getScaleY() > 0f;
+    }
+
+    private boolean canShowOutsideActions() {
+        return mFabLayout != null && mState == STATE_NORMAL && !mMultiSelectMode && !mFabLayout.isExpanded();
+    }
+
+    private boolean updateRatingSortShortcutRange(RecyclerView recyclerView) {
+        int viewportHeight = recyclerView.getHeight() - recyclerView.getPaddingTop() - recyclerView.getPaddingBottom();
+        int shortcutRange = viewportHeight * RATING_SORT_SHORTCUT_VIEWPORT_PERCENT / 100;
+        boolean inRange = viewportHeight > 0 && recyclerView.getLayoutManager() != null
+                && recyclerView.computeVerticalScrollOffset() <= shortcutRange;
+        boolean changed = mRatingSortShortcutInRange != inRange;
+        mRatingSortShortcutInRange = inRange;
+        return changed;
     }
 
     private String ratingSortStatus() {
@@ -2327,8 +2405,12 @@ public class GalleryListScene extends BaseScene
         View content = LayoutInflater.from(context).inflate(R.layout.gallery_rating_sort_dialog, null);
         ((TextView) content.findViewById(R.id.rating_sort_status)).setText(ratingSortStatus());
         RadioGroup range = content.findViewById(R.id.rating_sort_range);
-        EditText pages = content.findViewById(R.id.rating_sort_page_count);
-        EditText months = content.findViewById(R.id.rating_sort_month_count);
+        RatingSortCountInput pages = new RatingSortCountInput(content.findViewById(R.id.rating_sort_page_count),
+                content.findViewById(R.id.rating_sort_page_decrease), content.findViewById(R.id.rating_sort_page_increase),
+                GalleryRatingSort.MAX_PAGES);
+        RatingSortCountInput months = new RatingSortCountInput(content.findViewById(R.id.rating_sort_month_count),
+                content.findViewById(R.id.rating_sort_month_decrease), content.findViewById(R.id.rating_sort_month_increase),
+                GalleryRatingSort.MAX_MONTHS);
         boolean canLoad = mHelper.getLoadedSourcePages() > 0 && !isPopularMode()
                 && mUrlBuilder.getMode() != ListUrlBuilder.MODE_IMAGE_SEARCH;
         boolean canUseMonths = supportsRatingMonthRange();
@@ -2337,11 +2419,11 @@ public class GalleryListScene extends BaseScene
         if (isBookmarkSubscriptionMode()) ((TextView) content.findViewById(R.id.rating_sort_page_unit))
                 .setText(R.string.gallery_rating_sort_batches);
         GalleryRatingSortController controller = getRatingSortController();
-        pages.setText(String.valueOf(controller.targetPages() > 0 ? controller.targetPages()
+        pages.input.setText(String.valueOf(controller.targetPages() > 0 ? controller.targetPages()
                 : Math.min(GalleryRatingSort.MAX_PAGES, mHelper.getLoadedSourcePages() + 5)));
-        months.setText(String.valueOf(mRatingSortMonths));
-        pages.setEnabled(false);
-        months.setEnabled(false);
+        months.input.setText(String.valueOf(mRatingSortMonths));
+        pages.input.setEnabled(false);
+        months.input.setEnabled(false);
         // Include the native site filter when precise rating filtering is disabled.
         int searchMinimum = Math.max(mUrlBuilder.getEffectiveMinRatingHundredths(),
                 mUrlBuilder.getSubscriptionMinRatingHundredths());
@@ -2354,8 +2436,8 @@ public class GalleryListScene extends BaseScene
         content.findViewById(R.id.search_rating_row).setVisibility(
                 Settings.getEnablePreciseRatingFilter() ? View.VISIBLE : View.GONE);
         range.setOnCheckedChangeListener((group, id) -> {
-            pages.setEnabled(id == R.id.rating_sort_pages);
-            months.setEnabled(id == R.id.rating_sort_months);
+            pages.input.setEnabled(canLoad && id == R.id.rating_sort_pages);
+            months.input.setEnabled(canLoad && canUseMonths && id == R.id.rating_sort_months);
         });
         if (mRatingSortMode) {
             if (controller.cutoff() != null && canLoad && canUseMonths) range.check(R.id.rating_sort_months);
@@ -2378,12 +2460,9 @@ public class GalleryListScene extends BaseScene
             int target = 0;
             String date = null;
             if (selection != R.id.rating_sort_loaded) {
-                EditText input = selection == R.id.rating_sort_pages ? pages : months;
-                int value;
-                try { value = Integer.parseInt(input.getText().toString().trim()); }
-                catch (NumberFormatException error) { input.setError(getString(R.string.error_invalid_number)); return; }
-                int maximum = selection == R.id.rating_sort_pages ? GalleryRatingSort.MAX_PAGES : 240;
-                if (value < 1 || value > maximum) { input.setError(getString(R.string.error_out_of_range)); return; }
+                RatingSortCountInput count = selection == R.id.rating_sort_pages ? pages : months;
+                int value = count.readValue();
+                if (value == 0) return;
                 if (selection == R.id.rating_sort_pages) target = value;
                 else {
                     mRatingSortMonths = value;
@@ -2400,6 +2479,44 @@ public class GalleryListScene extends BaseScene
                 next.setMinRatingHundredths(ratingFilter.getMinimumRating());
             applyRatingSearch(next, true, target, date);
         });
+    }
+
+    private static final class RatingSortCountInput {
+        final EditText input;
+        private final int maximum;
+
+        RatingSortCountInput(EditText input, View decrease, View increase, int maximum) {
+            this.input = input;
+            this.maximum = maximum;
+            decrease.setOnClickListener(v -> step(-1));
+            increase.setOnClickListener(v -> step(1));
+        }
+
+        private int parseValue() {
+            return Integer.parseInt(input.getText().toString().trim());
+        }
+
+        int readValue() {
+            try {
+                int value = parseValue();
+                if (value >= 1 && value <= maximum) return value;
+                input.setError(input.getContext().getText(R.string.error_out_of_range));
+            } catch (NumberFormatException error) {
+                input.setError(input.getContext().getText(R.string.error_invalid_number));
+            }
+            return 0;
+        }
+
+        private void step(int delta) {
+            int value;
+            try {
+                value = parseValue() + delta;
+            } catch (NumberFormatException error) {
+                value = 1;
+            }
+            input.setText(String.valueOf(Math.max(1, Math.min(maximum, value))));
+            input.setSelection(input.length());
+        }
     }
 
     private int currentRatingMinimum() {
@@ -2437,13 +2554,11 @@ public class GalleryListScene extends BaseScene
         mHelper.nextHref = next.applyRatingToContinuation(mHelper.nextHref);
         mHelper.lastHref = next.applyRatingToContinuation(mHelper.lastHref);
         if (changed && SeenGalleryHistory.supports(mUrlBuilder)) {
-            mSeenSearch = SeenGalleryHistory.open(mUrlBuilder);
-            mRatingHistoryRebindPending = mSeenSearch != null;
+            mSeenSearch = null;
+            mRatingHistoryRebindPending = true;
             mSeenProjection.reset();
             mSeenNewGids.clear();
-            if (mSeenSearch != null) for (GalleryInfo gallery : mHelper.getData()) {
-                if (mSeenSearch.baseline().isNew(gallery)) mSeenNewGids.add(gallery.gid);
-            }
+            startGalleryHistory(false);
         }
         if (mAdapter != null) mAdapter.onSourceDataSetChanged();
         if (sort) {
@@ -2463,7 +2578,7 @@ public class GalleryListScene extends BaseScene
 
     /** Seed the new logical search with its cached prefix before committing later pages to it. */
     private void commitRetainedRatingHistory() {
-        if (!mRatingHistoryRebindPending || mSeenSearch == null || mHelper == null) return;
+        if (!mRatingHistoryRebindPending || mHelper == null) return;
         mRatingHistoryRebindPending = false;
         GalleryListParser.Result cached = new GalleryListParser.Result();
         cached.rawGalleries = new ArrayList<>(mHelper.getData());
@@ -2474,9 +2589,15 @@ public class GalleryListScene extends BaseScene
         }
         cached.rawSeenState = GallerySeenState.empty().observe(cached.rawGalleries);
         cached.rawTailPosted = mHelper.getOldestLoadedPosted();
-        SeenGalleryHistory.record(mSeenSearch, cached, mHelper.hasNextPage());
-        mSeenNewGids.clear();
-        mSeenNewGids.addAll(mSeenSearch.newGids());
+        boolean hasMore = mHelper.hasNextPage();
+        GalleryListHelper helper = mHelper;
+        withGalleryHistory(cached, () -> mHelper == helper && mAdapter != null, confirmed -> {
+            if (!recordSeenGalleryPage(cached, hasMore, confirmed)) return;
+            mSeenProjection.reset();
+            mSeenNewGids.clear();
+            mSeenNewGids.addAll(mSeenSearch.newGids());
+            mAdapter.onSourceDataSetChanged();
+        });
     }
 
     private void executeListRequest(EhRequest request) {
@@ -2510,23 +2631,25 @@ public class GalleryListScene extends BaseScene
         return mUrlBuilder != null && mUrlBuilder.getMode() == ListUrlBuilder.MODE_WHATS_HOT;
     }
 
+    private boolean canUsePopularActions() {
+        return isPopularMode() && mPopularResponseReady && !mPopularRequestInFlight
+                && !mMultiSelectMode && !mRatingLoading;
+    }
+
     private void updatePopularActions() {
-        updateModeActions();
+        if (mFabLayout == null) return;
         if (!isPopularMode() || mPopularRequestInFlight) cancelPopularNoUpdatesNotice();
-        if (mPopularActions == null || mFabLayout == null) return;
+        if (mOutsideActions == null) return;
         boolean popular = isPopularMode();
         mFabLayout.setSecondaryFabVisibilityAt(FAB_POPULAR_UPDATES, popular);
         mFabLayout.setSecondaryFabVisibilityAt(FAB_POPULAR_PREVIOUS, popular);
-        boolean enabled = popular && mPopularResponseReady && !mPopularRequestInFlight
-                && !mMultiSelectMode && !mRatingLoading;
+        boolean enabled = canUsePopularActions();
         int updatesText = mPopularViewMode == PopularGalleryHistory.UPDATES
                 ? R.string.popular_show_all : R.string.popular_updates_only;
         int previousText = mPopularViewMode == PopularGalleryHistory.PREVIOUS
                 ? R.string.popular_return_current : R.string.popular_previous;
-        for (FloatingActionButton button : new FloatingActionButton[]{
-                mPopularUpdates, mPopularUpdatesMenu, mPopularPrevious, mPopularPreviousMenu}) {
-            button.setEnabled(enabled);
-        }
+        mPopularUpdatesMenu.setEnabled(enabled);
+        mPopularPreviousMenu.setEnabled(enabled);
         int previousIcon = mPopularViewMode == PopularGalleryHistory.PREVIOUS
                 ? R.drawable.v_history_off_x24 : R.drawable.v_history_dark_x24;
         if (mPopularViewMode == PopularGalleryHistory.UPDATES) {
@@ -2543,12 +2666,7 @@ public class GalleryListScene extends BaseScene
         }
         updatePopularAction(mPopularPrevious, previousIcon, previousText);
         updatePopularAction(mPopularPreviousMenu, previousIcon, previousText);
-        boolean active = mPopularViewMode != PopularGalleryHistory.CURRENT;
-        // The active mode always offers a way back, even when scrolling hides the main FAB.
-        int activeIndex = !active ? -1 : mPopularViewMode == PopularGalleryHistory.UPDATES ? 0 : 1;
-        mPopularActions.update(mFabLayout.getPrimaryFab(), mPopularUpdatesMenu,
-                enabled && (active || mShowActionFab) && mState == STATE_NORMAL && !mFabLayout.isExpanded(),
-                activeIndex, mShowActionFab);
+        updateModeActions();
     }
 
     private void updatePopularAction(FloatingActionButton button, int icon, int description) {
@@ -2572,11 +2690,11 @@ public class GalleryListScene extends BaseScene
     }
 
     private void cancelPopularNoUpdatesNotice() {
-        if (mPopularActions != null) mPopularActions.cancelNoUpdatesNotice();
+        if (mOutsideActions != null) mOutsideActions.cancelNoUpdatesNotice();
     }
 
     private void showPopularNoUpdatesNotice() {
-        if (mPopularActions != null) mPopularActions.showNoUpdatesNotice();
+        if (mOutsideActions != null) mOutsideActions.showNoUpdatesNotice();
     }
 
     private void loadPopularHistory(int site, Runnable continuation) {
@@ -2949,7 +3067,6 @@ public class GalleryListScene extends BaseScene
             return;
         }
         if (STATE_NORMAL == mState) {
-            updatePopularActions();
             view.toggle();
         }
 
@@ -3176,9 +3293,9 @@ public class GalleryListScene extends BaseScene
 
     private void showActionFab() {
         if (null != mFabLayout && STATE_NORMAL == mState && !mShowActionFab) {
-            long delay = mPopularActions != null ? mPopularActions.primaryShowDelay() : 0L;
-            if (mModeActions != null) delay = Math.max(delay, mModeActions.primaryShowDelay());
             mShowActionFab = true;
+            updateOutsideActions(true);
+            long delay = mOutsideActions != null ? mOutsideActions.primaryShowDelay() : 0L;
             View fab = mFabLayout.getPrimaryFab();
             fab.animate().setListener(null);
             fab.animate().cancel();
@@ -3187,7 +3304,6 @@ public class GalleryListScene extends BaseScene
             fab.animate().scaleX(1.0f).scaleY(1.0f).rotation(0.0f).setListener(null)
                     .setDuration(ANIMATE_TIME).setStartDelay(delay)
                     .setInterpolator(AnimationUtils.FAST_SLOW_INTERPOLATOR).start();
-            updatePopularActions();
         }
     }
 
@@ -3200,7 +3316,7 @@ public class GalleryListScene extends BaseScene
             fab.animate().scaleX(0.0f).scaleY(0.0f).setListener(mActionFabAnimatorListener)
                     .setDuration(ANIMATE_TIME).setStartDelay(0L)
                     .setInterpolator(AnimationUtils.SLOW_FAST_INTERPOLATOR).start();
-            updatePopularActions();
+            updateOutsideActions(true);
         }
     }
 
@@ -3249,8 +3365,8 @@ public class GalleryListScene extends BaseScene
             }
             setSearchFabsVisible(false, true, 0L);
             View fab = mFabLayout.getPrimaryFab();
-            delay = Math.max(delay, mPopularActions != null ? mPopularActions.primaryShowDelay() : 0L);
-            if (mModeActions != null) delay = Math.max(delay, mModeActions.primaryShowDelay());
+            updateOutsideActions(true);
+            if (mOutsideActions != null) delay = Math.max(delay, mOutsideActions.primaryShowDelay());
             fab.animate().setListener(null);
             fab.animate().cancel();
             fab.setVisibility(View.VISIBLE);
@@ -3265,8 +3381,7 @@ public class GalleryListScene extends BaseScene
             fab.setVisibility(View.VISIBLE);
             fab.animate().setListener(null);
             fab.animate().cancel();
-            if (mPopularActions != null) mPopularActions.snapAbovePrimary();
-            if (mModeActions != null) mModeActions.snapAbovePrimary();
+            updateOutsideActions(false);
             fab.setScaleX(1.0f);
             fab.setScaleY(1.0f);
             setSearchFabsVisible(false, false, 0L);
@@ -3707,7 +3822,109 @@ public class GalleryListScene extends BaseScene
         }
     }
 
+    private void startGalleryHistory(boolean captureUnread) {
+        mGalleryHistoryGeneration++;
+        mPendingGalleryHistory = null;
+        ListUrlBuilder builder = mUrlBuilder.clone();
+        int mode = builder.getMode();
+        boolean ordinarySearch = SeenGalleryHistory.supports(builder);
+        boolean websiteSubscription = mode == ListUrlBuilder.MODE_SUBSCRIPTION;
+        SubscriptionUpdateManager manager = captureUnread ? mSubscriptionUpdateManager : null;
+        if (!ordinarySearch && !websiteSubscription && manager == null) return;
+        String scope = SubscriptionSearchContext.key();
+        mPendingGalleryHistory = CompletableFuture.supplyAsync(() -> {
+            SeenGalleryHistory.Search search = ordinarySearch ? SeenGalleryHistory.open(builder, scope) : null;
+            SearchUpdateSession session = websiteSubscription
+                    ? new SearchUpdateSession(builder, null, true, scope) : null;
+            Set<Long> unread = manager == null ? Set.of() : manager.loadUnreadGalleryGids(scope, mode);
+            return new GalleryHistory(scope, search, session, unread);
+        }, EhApplication.getSearchHistoryExecutor());
+    }
+
+    private void withGalleryHistory(@Nullable GalleryListParser.Result page, BooleanSupplier isCurrent,
+                                    Consumer<Set<Long>> display) {
+        if (!isCurrent.getAsBoolean()) return;
+        if (page != null && page.customErrorString != null) {
+            display.accept(Set.of());
+            return;
+        }
+
+        boolean ordinarySearch = SeenGalleryHistory.supports(mUrlBuilder);
+        boolean websiteSubscription = mUrlBuilder.getMode() == ListUrlBuilder.MODE_SUBSCRIPTION;
+        if (mPendingGalleryHistory == null && ((ordinarySearch && mSeenSearch != null && mSeenSearch.session() == null)
+                || (websiteSubscription && mEhSearchSession == null))) {
+            // A restored list has its display boundary, but no live browsing session yet.
+            startGalleryHistory(false);
+        }
+        CompletableFuture<GalleryHistory> loading = mPendingGalleryHistory;
+        CompletableFuture<GalleryHistory> history = loading;
+        if (history == null) {
+            SeenGalleryHistory.Search search = ordinarySearch ? mSeenSearch : null;
+            SearchUpdateSession subscription = websiteSubscription ? mEhSearchSession : null;
+            SearchUpdateSession session = search == null ? subscription : search.session();
+            if (session == null || page == null) {
+                display.accept(Set.of());
+                return;
+            }
+            history = CompletableFuture.completedFuture(new GalleryHistory(session.scope(), search, subscription, Set.of()));
+        }
+
+        int generation = mGalleryHistoryGeneration;
+        history.thenCompose(state -> {
+            if (page == null || !state.tracksPages()) {
+                return CompletableFuture.completedFuture(new PreparedGalleryHistory(state, Set.of()));
+            }
+            return CompletableFuture.supplyAsync(() -> new PreparedGalleryHistory(state,
+                    SearchUpdateSession.loadPageConfirmations(state.scope(), page)),
+                    EhApplication.getSearchHistoryExecutor());
+        }).whenCompleteAsync((prepared, error) -> {
+            if (generation != mGalleryHistoryGeneration || !isCurrent.getAsBoolean()) return;
+            if (error != null) {
+                Log.w(TAG, "Unable to prepare gallery browsing state", error);
+                mPendingGalleryHistory = null;
+                mSeenSearch = null;
+                mEhSearchSession = null;
+                display.accept(Set.of());
+                return;
+            }
+            GalleryHistory state = prepared.history();
+            if (!state.scope().equals(SubscriptionSearchContext.key())) {
+                mHelper.refresh();
+                return;
+            }
+            if (loading != null && loading == mPendingGalleryHistory) {
+                mPendingGalleryHistory = null;
+                mSeenSearch = state.search();
+                mEhSearchSession = state.subscription();
+                mSubscriptionPendingUnread.addAll(state.unread());
+            }
+            display.accept(prepared.confirmed());
+        }, mHistoryMain);
+    }
+
+    private void saveGalleryBrowsing(Runnable save) {
+        SearchUpdateStore.saveBrowsingInBackground(save);
+        if (mSubscriptionUpdateManager != null) mSubscriptionUpdateManager.onSearchStatesChanged();
+    }
+
+    private boolean recordSeenGalleryPage(GalleryListParser.Result result, boolean hasMore, Set<Long> confirmed) {
+        if (mSeenSearch == null || mSeenSearch.session() == null
+                || !Settings.getShowViewedGalleries() && !mSeenSearch.subscribed()) return false;
+        mSeenSearch.session().observe(result, hasMore, confirmed);
+        saveGalleryBrowsing(SeenGalleryHistory.captureSave(mSeenSearch));
+        return true;
+    }
+
+    private boolean isCurrentGalleryTask(int taskId) {
+        return mHelper != null && mSearchBarMover != null && mHelper.isCurrentTask(taskId);
+    }
+
     private void onGetGalleryListSuccess(GalleryListParser.Result result, int taskId) {
+        withGalleryHistory(result, () -> isCurrentGalleryTask(taskId),
+                confirmed -> showGalleryList(result, taskId, confirmed));
+    }
+
+    private void showGalleryList(GalleryListParser.Result result, int taskId, Set<Long> confirmed) {
         if (mHelper != null && mSearchBarMover != null &&
                 mHelper.isCurrentTask(taskId)) {
             mListRequest = null;
@@ -3747,13 +3964,23 @@ public class GalleryListScene extends BaseScene
             }
             boolean hasMoreResults = !TextUtils.isEmpty(result.nextHref)
                     || mUrlBuilder != null && result.pages > 0 && mUrlBuilder.getPageIndex() + 1 < result.pages;
+            if (result.customErrorString == null && isSubscriptionMode()) beginSubscriptionResponse(taskId);
             if (result.customErrorString == null && mUrlBuilder != null
                     && mUrlBuilder.getMode() == ListUrlBuilder.MODE_SUBSCRIPTION) {
-                beginSubscriptionResponse(taskId);
-                if (mEhSearchSession == null) mEhSearchSession = new SearchUpdateSession(mUrlBuilder, null);
-                mEhSearchSession.observe(result, hasMoreResults);
-                mSubscriptionNewGids.addAll(mEhSearchSession.displayNewGids());
-                mEhSearchSession.commit(true);
+                if (mEhSearchSession != null) {
+                    mEhSearchSession.observe(result, hasMoreResults, confirmed);
+                    mSubscriptionNewGids.addAll(mEhSearchSession.displayNewGids());
+                    Runnable save = mEhSearchSession.captureBrowsingCommit();
+                    String scope = mEhSearchSession.scope();
+                    saveGalleryBrowsing(() -> {
+                        save.run();
+                        if (scope.equals(SubscriptionSearchContext.key())) {
+                            try (SearchUpdateStore store = SearchUpdateStore.open()) {
+                                store.acknowledgeLegacy(scope, "eh");
+                            }
+                        }
+                    });
+                }
                 if (mSubscriptionUpdateManager != null && mHelper.isCurrentTaskRefresh(taskId)
                         && taskId != mBorrowedEhTaskId) {
                     mSubscriptionUpdateManager.rememberDisplayedSource(
@@ -3762,17 +3989,10 @@ public class GalleryListScene extends BaseScene
                             SubscriptionUpdateManager.RecentCheckSource.fromDisplay(
                                     mUrlBuilder, null, result, mUrlBuilder.getEffectiveMinRatingHundredths()));
                 }
-                try (SearchUpdateStore store = SearchUpdateStore.open()) {
-                    store.acknowledgeLegacy(com.hippo.ehviewer.client.SubscriptionSearchContext.key(), "eh");
-                }
-                if (mSubscriptionUpdateManager != null) mSubscriptionUpdateManager.onSearchStatesChanged();
             }
             if (result.customErrorString == null && SeenGalleryHistory.supports(mUrlBuilder)
-                    && mSeenSearch != null) {
-                if (mSeenSearch.session() == null) mSeenSearch = SeenGalleryHistory.open(mUrlBuilder);
-                SeenGalleryHistory.record(mSeenSearch, result, hasMoreResults);
-                if (mSeenSearch != null) mSeenNewGids.addAll(mSeenSearch.newGids());
-                if (mSubscriptionUpdateManager != null) mSubscriptionUpdateManager.onSearchStatesChanged();
+                    && recordSeenGalleryPage(result, hasMoreResults, confirmed)) {
+                mSeenNewGids.addAll(mSeenSearch.newGids());
             }
             String emptyString;
             if (result.customErrorString == null) {
@@ -3824,6 +4044,7 @@ public class GalleryListScene extends BaseScene
         if (mHelper != null && mSearchBarMover != null &&
                 mHelper.isCurrentTask(taskId)) {
             mListRequest = null;
+            mPendingGalleryHistory = null;
             mRestartRatingSortAfterRefresh = false;
             stopDownloadedPageScan(false);
             mHelper.onGetException(taskId, e);
@@ -3855,21 +4076,18 @@ public class GalleryListScene extends BaseScene
             return;
         }
         int mode = mUrlBuilder.getMode();
-        mRecentCheckResult = null;
+        mSavedSubscriptionResult = null;
         if (mSubscriptionReusePolicy != SUBSCRIPTION_FORCE_REFRESH && isBookmarkSubscriptionMode()) {
-            mRecentCheckResult = mSubscriptionReusePolicy == SUBSCRIPTION_REUSE_RECENT
-                    ? mSubscriptionUpdateManager.getRecentCheckResult(mode)
-                    : mSubscriptionUpdateManager.getReusableCheckResult(mode);
+            mSavedSubscriptionResult = mSubscriptionUpdateManager.loadSavedCheckResult(
+                    mode, mSubscriptionReusePolicy != SUBSCRIPTION_REUSE_RECENT);
         }
         if (mode == ListUrlBuilder.MODE_SUBSCRIPTION
                 || mode == ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION
                 || mode == ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION) {
             if (captureUnread) {
-                SubscriptionDisplaySnapshot snapshot = mRecentCheckResult == null ? null : mRecentCheckResult.displaySnapshot(mode);
-                mSubscriptionNewGids.addAll(snapshot == null
-                        ? mSubscriptionUpdateManager.getUnreadGalleryGids(mode) : snapshot.unreadGids());
+                mSubscriptionNewGids.addAll(mSubscriptionUpdateManager.getCachedUnreadGalleryGids(mode));
             }
-            if (mRecentCheckResult == null) mSubscriptionUpdateManager.onSubscriptionOpened(mode);
+            if (mSavedSubscriptionResult == null) mSubscriptionUpdateManager.onSubscriptionOpened(mode);
         }
     }
 
@@ -3914,10 +4132,20 @@ public class GalleryListScene extends BaseScene
                                             boolean hasMore, boolean refresh,
                                             boolean noSubscriptions,
                                             boolean partialFailure) {
-        if (!isBookmarkSubscriptionMode() || mHelper == null
-                || !mHelper.isCurrentTask(taskId)) {
-            return;
-        }
+        onBookmarkSubscriptionBatch(taskId, data, hasMore, refresh, noSubscriptions, partialFailure, List.of());
+    }
+
+    @Override
+    public void onBookmarkSubscriptionBatch(int taskId, List<GalleryInfo> data, boolean hasMore,
+            boolean refresh, boolean noSubscriptions, boolean partialFailure, List<Runnable> browsingSaves) {
+        withGalleryHistory(null, () -> isBookmarkSubscriptionMode() && isCurrentGalleryTask(taskId),
+                ignored -> showBookmarkSubscriptionBatch(taskId, data, hasMore, refresh,
+                        noSubscriptions, partialFailure, browsingSaves));
+    }
+
+    private void showBookmarkSubscriptionBatch(int taskId, List<GalleryInfo> data, boolean hasMore,
+            boolean refresh, boolean noSubscriptions, boolean partialFailure, List<Runnable> browsingSaves) {
+        browsingSaves.forEach(SearchUpdateStore::saveBrowsingInBackground);
         GalleryListParser.Result result = new GalleryListParser.Result();
         result.pages = hasMore ? -1 : (refresh ? 1 : 0);
         result.nextPage = -1;
@@ -3958,14 +4186,21 @@ public class GalleryListScene extends BaseScene
                     mSubscriptionNewGids.add(gallery.gid);
                 }
             }
-            if (snapshot == null && !partialFailure) try (SearchUpdateStore store = SearchUpdateStore.open()) {
-                String scope = com.hippo.ehviewer.client.SubscriptionSearchContext.key();
-                store.acknowledgeLegacy(scope, "bookmark");
-                if (isGlobalSubscriptionMode()) store.acknowledgeLegacy(scope, "eh");
+            if (mBookmarkSubscriptionCoordinator.getRestoredSnapshot() == null && !partialFailure) {
+                String scope = SubscriptionSearchContext.key();
+                boolean global = isGlobalSubscriptionMode();
+                saveGalleryBrowsing(() -> {
+                    if (!scope.equals(SubscriptionSearchContext.key())) return;
+                    try (SearchUpdateStore store = SearchUpdateStore.open()) {
+                        store.acknowledgeLegacy(scope, "bookmark");
+                        if (global) store.acknowledgeLegacy(scope, "eh");
+                    }
+                });
+            } else if (snapshot == null && mSubscriptionUpdateManager != null) {
+                mSubscriptionUpdateManager.onSearchStatesChanged();
             }
-            if (snapshot == null && mSubscriptionUpdateManager != null) mSubscriptionUpdateManager.onSearchStatesChanged();
         }
-        onGetGalleryListSuccess(result, taskId);
+        showGalleryList(result, taskId, Set.of());
         if (refresh && mBookmarkSubscriptionCoordinator != null && mSubscriptionUpdateManager != null
                 && mBookmarkSubscriptionCoordinator.getRestoredSnapshot() != null) {
             mSubscriptionUpdateManager.acknowledgeSnapshot(mBookmarkSubscriptionCoordinator.getRestoredSnapshot());
@@ -4114,7 +4349,8 @@ public class GalleryListScene extends BaseScene
 
         private boolean hasSearchRatingProjection() {
             return mRetainsRatingCandidates && mUrlBuilder != null
-                    && SearchRating.retainsSearchCandidates(mUrlBuilder.getMode());
+                    && SearchRating.retainsSearchCandidates(mUrlBuilder.getMode())
+                    && currentRatingMinimum() > 0;
         }
 
         private void rebuildSearchRatingData() {
@@ -4122,7 +4358,7 @@ public class GalleryListScene extends BaseScene
             if (!hasSearchRatingProjection()) return;
             int minimum = currentRatingMinimum();
             for (GalleryInfo gallery : getRatingSourceData()) {
-                if (minimum <= 0 || gallery.hasApiRating() && gallery.firstGid != null && gallery.firstGid >= 0
+                if (gallery.hasApiRating() && gallery.firstGid != null && gallery.firstGid >= 0
                         && SearchRating.matches(gallery.apiRating, minimum)) mSearchRatingData.add(gallery);
             }
         }
@@ -4434,7 +4670,7 @@ public class GalleryListScene extends BaseScene
         private boolean mRefreshChangedSubscription;
 
         private void refreshChangedSubscription() {
-            mRecentCheckResult = null;
+            mSavedSubscriptionResult = null;
             mRefreshChangedSubscription = true;
             refresh();
         }
@@ -4464,35 +4700,34 @@ public class GalleryListScene extends BaseScene
             return !mRatingLoading && !mRatingSortMode;
         }
 
-        private void prepareSeenState(int taskId) {
-            if (isCurrentTaskRefresh(taskId)) {
-                mProjectionResetPending = true;
-                mSeenSearch = SeenGalleryHistory.open(mUrlBuilder);
-                if (mUrlBuilder.getMode() == ListUrlBuilder.MODE_SUBSCRIPTION)
-                    mEhSearchSession = new SearchUpdateSession(mUrlBuilder, null);
-                if (isSubscriptionMode()) {
-                    mSubscriptionPendingUnread.clear();
-                    if (mSubscriptionHasResponse && !mSubscriptionPreserveSnapshot) {
-                        if (mSubscriptionUpdateManager != null) mSubscriptionPendingUnread.addAll(
-                                mSubscriptionUpdateManager.getUnreadGalleryGids(mUrlBuilder.getMode()));
-                    } else {
-                        mSubscriptionPendingUnread.addAll(mSubscriptionNewGids);
-                    }
-                    mSubscriptionRefreshPending = true;
+        private void prepareSeenState(int taskId, boolean restoringSavedResult) {
+            if (!isCurrentTaskRefresh(taskId) || mUrlBuilder == null) return;
+            mProjectionResetPending = true;
+            boolean captureUnread = isSubscriptionMode() && mSubscriptionUpdateManager != null
+                    && !mSubscriptionPreserveSnapshot && !restoringSavedResult;
+            if (isSubscriptionMode()) {
+                mSubscriptionPendingUnread.clear();
+                if (!captureUnread) {
+                    mSubscriptionPendingUnread.addAll(mSubscriptionNewGids);
                 }
-                mSubscriptionPreserveSnapshot = false;
+                mSubscriptionRefreshPending = true;
             }
+            mSubscriptionPreserveSnapshot = false;
+            startGalleryHistory(captureUnread);
         }
 
         @Override
         protected void getPageData(int taskId, int type, int page) {
             boolean refreshChangedSubscription = mRefreshChangedSubscription;
             mRefreshChangedSubscription = false;
-            prepareSeenState(taskId);
+            CompletableFuture<SubscriptionUpdateManager.RecentCheckResult> saved = mSavedSubscriptionResult;
+            mSavedSubscriptionResult = null;
             MainActivity activity = getActivity2();
             if (null == activity || null == mClient || null == mUrlBuilder) {
+                prepareSeenState(taskId, false);
                 return;
             }
+            if (saved == null) prepareSeenState(taskId, false);
             prepareYesterdayTopListRequest(page);
             mLastRequestedRatingMinimum = mUrlBuilder.getEffectiveMinRatingHundredths();
             mLastRequestedPreciseRating = Settings.getEnablePreciseRatingFilter();
@@ -4506,8 +4741,7 @@ public class GalleryListScene extends BaseScene
                         onGetGalleryListFailure(new IllegalStateException(
                                 getString(R.string.subscription_updates_failed)), taskId);
                     } else if (isBookmarkSubscriptionMode()) {
-                        mRecentCheckResult = result;
-                        loadBookmarkSubscriptions(taskId, activity, isGlobalSubscriptionMode(), true);
+                        loadBookmarkSubscriptions(taskId, activity, isGlobalSubscriptionMode(), result, true);
                     } else {
                         for (var source : result.sources) {
                             if (source.isEhSubscription() && !source.requiresDisplayPreparation
@@ -4522,7 +4756,7 @@ public class GalleryListScene extends BaseScene
                     }
                 })) {
                     // A retry should fetch again after a failed wait. Reopening can still select the saved result.
-                    mRecentCheckResult = null;
+                    if (saved != null) prepareSeenState(taskId, false);
                     return;
                 }
             }
@@ -4548,7 +4782,21 @@ public class GalleryListScene extends BaseScene
             }
 
             if (isBookmarkSubscriptionMode()) {
-                loadBookmarkSubscriptions(taskId, activity, isGlobalSubscriptionMode(), false);
+                boolean includeEh = isGlobalSubscriptionMode();
+                if (saved == null) {
+                    loadBookmarkSubscriptions(taskId, activity, includeEh, null, false);
+                } else {
+                    int mode = mUrlBuilder.getMode();
+                    saved.exceptionally(error -> null).thenAccept(result -> activity.runOnUiThread(() -> {
+                        if (!isCurrentSubscriptionTask(taskId, includeEh, activity)) return;
+                        boolean hasSnapshot = result != null && result.displaySnapshot(mode) != null;
+                        prepareSeenState(taskId, hasSnapshot);
+                        if (!hasSnapshot && mSubscriptionUpdateManager != null) {
+                            mSubscriptionUpdateManager.onSubscriptionOpened(mode);
+                        }
+                        loadBookmarkSubscriptions(taskId, activity, includeEh, result, false);
+                    }));
+                }
                 return;
             } else if (mBookmarkSubscriptionCoordinator != null
                     && mBookmarkSubscriptionCoordinator.isLoading()) {
@@ -4577,11 +4825,14 @@ public class GalleryListScene extends BaseScene
             }
         }
 
+        private boolean isCurrentSubscriptionTask(int taskId, boolean includeEh, MainActivity activity) {
+            return mHelper == this && isCurrentTask(taskId) && getActivity2() == activity
+                    && isBookmarkSubscriptionMode() && isGlobalSubscriptionMode() == includeEh;
+        }
+
         private void loadBookmarkSubscriptions(int taskId, @NonNull MainActivity activity,
-                                               boolean includeEhSubscription, boolean completedCheckOnly) {
-            SubscriptionUpdateManager.RecentCheckResult recentCheckResult =
-                    mRecentCheckResult;
-            mRecentCheckResult = null;
+                boolean includeEhSubscription, @Nullable SubscriptionUpdateManager.RecentCheckResult recentCheckResult,
+                boolean completedCheckOnly) {
             if (recentCheckResult != null && recentCheckResult.displaySnapshot(includeEhSubscription
                     ? ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION : ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION) != null) {
                 BookmarkSubscriptionCoordinator coordinator = getBookmarkSubscriptionCoordinator();
@@ -4595,7 +4846,7 @@ public class GalleryListScene extends BaseScene
                     subscriptions = EhDB.getSubscribedQuickSearch();
                 } catch (Exception e) {
                     activity.runOnUiThread(() -> {
-                        if (mHelper != null && mHelper.isCurrentTask(taskId)) {
+                        if (isCurrentSubscriptionTask(taskId, includeEhSubscription, activity)) {
                             onGetGalleryListFailure(e, taskId);
                         }
                     });
@@ -4603,10 +4854,7 @@ public class GalleryListScene extends BaseScene
                 }
 
                 activity.runOnUiThread(() -> {
-                    if (!isBookmarkSubscriptionMode() || mHelper == null
-                            || !mHelper.isCurrentTask(taskId)) {
-                        return;
-                    }
+                    if (!isCurrentSubscriptionTask(taskId, includeEhSubscription, activity)) return;
                     BookmarkSubscriptionCoordinator coordinator =
                             getBookmarkSubscriptionCoordinator();
                     if (coordinator != null) {
@@ -4633,7 +4881,7 @@ public class GalleryListScene extends BaseScene
                 getPageData(taskId, pageAction, page);
                 return;
             }
-            prepareSeenState(taskId);
+            prepareSeenState(taskId, false);
             if (isBookmarkSubscriptionMode()) {
                 BookmarkSubscriptionCoordinator coordinator =
                         getBookmarkSubscriptionCoordinator();

@@ -12,6 +12,7 @@ import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.client.BookmarkSubscriptionTest;
 import com.hippo.ehviewer.ui.MainActivity;
+import com.hippo.ehviewer.ui.SettingsActivity;
 import com.hippo.ehviewer.ui.scene.gallery.list.QuickSearchScene;
 import com.hippo.scene.StageActivity;
 
@@ -46,6 +47,9 @@ public final class SubscriptionFragment extends BasePreferenceFragmentCompat {
     @Override
     public void onResume() {
         super.onResume();
+        if (getActivity() instanceof SettingsActivity settings) {
+            settings.setSettingsTitle(R.string.settings_fork_category_subscriptions);
+        }
         mTest.setListener(() -> {
             renderTestState();
             if (!mTest.isRunning()) {

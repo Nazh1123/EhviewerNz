@@ -62,7 +62,9 @@ class GestureRecognizer {
     private final MyGestureListener mGestureListener;
     private final DoubleTapGestureListener mDoubleTapGestureListener;
     private boolean mCurrentGestureUsesDoubleTap;
-    private boolean mDoubleTapChainBroken;
+    private boolean mPrimaryTapUp;
+    private float mDownX;
+    private float mDownY;
     private boolean mPendingSingleTap;
     private float mPendingSingleTapX;
     private float mPendingSingleTapY;
@@ -87,26 +89,25 @@ class GestureRecognizer {
     public void onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            boolean useDoubleTap = mListener.isDoubleTapRegion(event.getX(), event.getY());
-            boolean differentRegion = mPendingSingleTap && !mListener.isSameTapRegion(
-                    mPendingSingleTapX, mPendingSingleTapY, event.getX(), event.getY());
-            if (useDoubleTap && (mDoubleTapChainBroken || differentRegion)) {
+            mDownX = event.getX();
+            mDownY = event.getY();
+            mCurrentGestureUsesDoubleTap = mListener.isDoubleTapRegion(mDownX, mDownY);
+            if (mPendingSingleTap && (!mCurrentGestureUsesDoubleTap || !mListener.isSameTapRegion(
+                    mPendingSingleTapX, mPendingSingleTapY, mDownX, mDownY))) {
                 finishPendingSingleTap();
                 cancelDoubleTapGesture();
-                mDoubleTapChainBroken = false;
-            } else if (!useDoubleTap) {
-                // Do not cancel a pending central-area tap immediately: it still needs its
-                // confirmed-single callback. Break the chain before the next eligible tap.
-                mDoubleTapChainBroken = true;
             }
-            mCurrentGestureUsesDoubleTap = useDoubleTap;
         }
 
         mScaleDetector.onTouchEvent(event);
+        // The primary detector reports tap-up only when the touch did not turn into another gesture.
+        mPrimaryTapUp = false;
+        mGestureDetector.onTouchEvent(event);
         if (mCurrentGestureUsesDoubleTap) {
             mDoubleTapGestureDetector.onTouchEvent(event);
+            // On a new down, the platform either paired the previous tap or replaced its timer.
+            if (action == MotionEvent.ACTION_DOWN) finishPendingSingleTap();
         }
-        mGestureDetector.onTouchEvent(event);
         mDownUpDetector.onTouchEvent(event);
 
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -126,11 +127,10 @@ class GestureRecognizer {
         cancelEvent.recycle();
     }
 
-    private void finishPendingSingleTap() {
-        if (mPendingSingleTap) {
-            mPendingSingleTap = false;
-            mListener.onSingleTapConfirmed(mPendingSingleTapX, mPendingSingleTapY);
-        }
+    private boolean finishPendingSingleTap() {
+        if (!mPendingSingleTap) return false;
+        mPendingSingleTap = false;
+        return mListener.onSingleTapConfirmed(mPendingSingleTapX, mPendingSingleTapY);
     }
 
     private void cancelDoubleTapGesture() {
@@ -145,8 +145,9 @@ class GestureRecognizer {
                 extends GestureDetector.SimpleOnGestureListener {
         @Override
         public boolean onSingleTapUp(MotionEvent e) {
+            mPrimaryTapUp = true;
             return mCurrentGestureUsesDoubleTap
-                    || mListener.onSingleTapUp(e.getX(), e.getY());
+                    || mListener.onSingleTapUp(mDownX, mDownY);
         }
 
         @Override
@@ -177,16 +178,15 @@ class GestureRecognizer {
 
         @Override
         public boolean onSingleTapUp(MotionEvent e) {
-            mPendingSingleTap = true;
-            mPendingSingleTapX = e.getX();
-            mPendingSingleTapY = e.getY();
+            mPendingSingleTap = mPrimaryTapUp;
+            mPendingSingleTapX = mDownX;
+            mPendingSingleTapY = mDownY;
             return true;
         }
 
         @Override
         public boolean onSingleTapConfirmed(MotionEvent e) {
-            mPendingSingleTap = false;
-            return mListener.onSingleTapConfirmed(e.getX(), e.getY());
+            return finishPendingSingleTap();
         }
 
         @Override
@@ -198,7 +198,7 @@ class GestureRecognizer {
         @Override
         public boolean onDoubleTapEvent(MotionEvent e) {
             if (e.getAction() == MotionEvent.ACTION_UP) {
-                return mListener.onDoubleTapConfirmed(e.getX(), e.getY());
+                return mPrimaryTapUp && mListener.onDoubleTapConfirmed(mDownX, mDownY);
             }
             return true;
         }

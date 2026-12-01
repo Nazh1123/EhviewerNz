@@ -679,10 +679,11 @@ public class DownloadLabelsScene extends ToolbarScene {
                 holder.label.setText(label.getLabel());
                 holder.count.setText(label.getFolder()
                         ? EhApplication.getDownloadManager(getEHContext()).getFolderCount(label) : "");
+                holder.count.setVisibility(label.getFolder() ? View.VISIBLE : View.GONE);
                 holder.selection.setChecked(mSelectedLabelIds.contains(label.getId()));
                 holder.selection.setContentDescription(getString(
                         R.string.select_download_label, label.getLabel()));
-                int indent = (int) ((label.getParentId() == null ? 0 : 24)
+                int indent = (int) ((label.getParentId() == null ? 0 : 16)
                         * getResources().getDisplayMetrics().density);
                 ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) holder.selection.getLayoutParams();
                 params.setMarginStart(indent);

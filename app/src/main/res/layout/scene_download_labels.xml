@@ -30,12 +30,13 @@
             android:padding="@dimen/keyline_margin"
             android:clipChildren="false"
             android:clipToPadding="false"/>
+        <!-- Keep the scroller's touch area outside the row's drag dots. -->
         <com.hippo.ehviewer.widget.DownloadFastScroller
             android:id="@+id/label_fast_scroller"
-            android:layout_width="30dp"
+            android:layout_width="28dp"
             android:layout_height="match_parent"
             android:layout_gravity="end"
-            android:paddingStart="20dp"
+            android:paddingStart="18dp"
             android:paddingEnd="4dp"
             android:paddingTop="8dp"
             android:paddingBottom="8dp" />

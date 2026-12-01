@@ -59,6 +59,7 @@ import com.hippo.ehviewer.gallery.GalleryProcessingProgress;
 import com.hippo.ehviewer.gallery.Pipe;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.ui.scene.TransitionNameFactory;
+import com.hippo.ehviewer.ui.scene.download.DownloadLabelPresentation;
 import com.hippo.ehviewer.ui.scene.download.DownloadsScene;
 import com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.EnterGalleryDetailTransaction;
@@ -284,13 +285,13 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
     public void onBindViewHolder(RecyclerView.ViewHolder rawHolder, int position) {
         if (rawHolder instanceof LabelHeaderHolder) {
             LabelHeaderHolder holder = (LabelHeaderHolder) rawHolder;
-            com.hippo.ehviewer.ui.scene.download.DownloadLabelPresentation.bind(
-                    holder.label, mCallback.getLabelHeaderTitle(position), mScene.getHeaderLabel(position));
+            boolean collapsed = mCallback.isLabelHeaderCollapsed(position);
+            DownloadLabelPresentation.bind(holder.label, mCallback.getLabelHeaderTitle(position),
+                    mScene.getHeaderLabel(position), collapsed);
             holder.count.setText(mScene.getLabelHeaderCountText(position));
             holder.searchOrSync.setVisibility(mScene.isFolderHeader(position) ? View.GONE : View.VISIBLE);
             holder.itemView.findViewById(R.id.action_enter).setVisibility(
                     mScene.isFolderHeader(position) ? View.GONE : View.VISIBLE);
-            boolean collapsed = mCallback.isLabelHeaderCollapsed(position);
             holder.headerContent.setContentDescription(holder.label.getText() + ", "
                     + holder.count.getText() + ", " + mScene.getString(collapsed
                     ? R.string.download_label_action_expand

@@ -1,6 +1,7 @@
 package com.hippo.ehviewer.ui.fragment;
 
 import android.app.Activity;
+import android.content.res.TypedArray;
 import android.os.Bundle;
 import android.widget.EditText;
 import android.text.InputType;
@@ -68,9 +69,13 @@ public final class SearchFragment extends BasePreferenceFragmentCompat {
                     .setTitle(R.string.settings_persistent_min_rating)
                     .setMessage(getString(R.string.settings_persistent_min_rating_description)
                             + "\n" + getString(R.string.search_rating_hint))
-                    .setView(input)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(android.R.string.ok, null).create();
+            TypedArray attributes = dialog.getContext().obtainStyledAttributes(
+                    new int[]{androidx.appcompat.R.attr.dialogPreferredPadding});
+            int horizontalPadding = attributes.getDimensionPixelSize(0, 0);
+            attributes.recycle();
+            dialog.setView(input, horizontalPadding, 0, horizontalPadding, 0);
             dialog.setOnShowListener(unused -> {
                 android.view.View.OnClickListener confirm = view -> {
                     try {

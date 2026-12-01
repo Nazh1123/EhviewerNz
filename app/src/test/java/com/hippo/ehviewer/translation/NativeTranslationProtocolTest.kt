@@ -54,6 +54,29 @@ class NativeTranslationProtocolTest {
         }
     }
 
+    @Test fun userOnlyTemplateReceivesTheSameRulesAndNumberedTextAcrossBatches() = runBlocking<Unit> {
+        val options = TranslationOptions(target = "zh-TW")
+        val inputs = listOf("こんにちは", "ありがとう")
+        val instruction = NativeTranslator.buildNumberedMessages(options, emptyList())
+            .getJSONObject(0).getString("content")
+        var systemAttempts = 0
+        val received = mutableListOf<String>()
+        NativeTranslator(options) { messages ->
+            if (messages.length() == 2) {
+                systemAttempts++
+                throw UnsupportedOperationException("No system role")
+            }
+            val user = messages.getJSONObject(0)
+            assertEquals("user", user.getString("role"))
+            received.add(user.getString("content"))
+            "<|1|>譯文" to null
+        }.use { translator ->
+            for (input in inputs) assertEquals(listOf("譯文"), translator.translate(listOf(input)))
+        }
+        assertEquals(1, systemAttempts)
+        assertEquals(inputs.map { "$instruction\n\n<|1|>$it" }, received)
+    }
+
     @Test fun repetitionGuardStopsTheActualHeartLoopButPreservesShortOrSourceRepetitions() {
         val source = listOf("こんなの置いてあった、食ってみたくなりません⁉", "うどんも選べるの７")
         assertTrue(NativeTranslationResponse.generationFailure("<|1|>还放着这种东西呢～～" + "♥".repeat(24), source))
@@ -62,6 +85,20 @@ class NativeTranslationProtocolTest {
         assertTrue(NativeTranslationResponse.generationFailure("重复".repeat(12), listOf("普通台词")))
         assertTrue(NativeTranslationResponse.generationFailure("<|1|>译文♥／7>", source))
         assertFalse(NativeTranslationResponse.generationFailure("请看 https://wanimap.app", source))
+    }
+
+    @Test fun doubleClosingMarkerDoesNotLeaveADelimiterInTheTranslation() = runBlocking<Unit> {
+        val sources = listOf("こんにちは。", "おはようございます。\nよく眠れましたか？", "> 引用")
+        val raw = "<|1|>你好。\n<|2>>早上好。\n睡得好吗？\n<|3|>> 引用"
+        val expected = listOf("你好。", "早上好。\n睡得好吗？", "> 引用")
+        val completed = mutableMapOf<Int, String>()
+        NativeTranslator(TranslationOptions()) { raw to null }.use { translator ->
+            val result = translator.translateDetailed(sources) { completed.putAll(it) }
+            assertNull(result.error)
+            assertTrue(result.missingIndices.isEmpty())
+            assertEquals(expected, result.translations)
+            assertEquals(expected.withIndex().associate { it.index to it.value }, completed)
+        }
     }
 
     @Test fun brokenSlashMarkersDoNotEnterASingleBubble() = runBlocking<Unit> {

@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gallery_update_page_count">Mise à jour : %1$d p.</string>
+    <string name="gallery_update_all_pages_reusable">Toutes les pages de cette mise à jour disposaient d’images locales réutilisables.</string>
+    <string name="gallery_update_pages_unavailable">Aucune image locale de cette mise à jour n’est encore lisible.</string>
+    <string name="gallery_update_log_additions_unknown">Il manque des identifiants de page dans la dernière version locale. Les pages de la mise à jour ne peuvent pas encore être déterminées.</string>
     <string name="gallery_update_history_missing_gallery_title">GID: %1$d\nLa galerie a été supprimée ou mise à jour</string>
     <string name="gallery_update_history_title">Historique des mises à jour des galeries</string>
     <string name="gallery_update_history_all_empty">Aucun enregistrement de mise à jour sauvegardé</string>
@@ -10,20 +14,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">Aucun jeton n’est enregistré pour la galerie GID %1$d ; ses détails ne peuvent pas être chargés.</string>
     <string name="settings_gallery_update_record_limit">Nombre d’enregistrements de mise à jour</string>
-    <string name="gallery_read_updates">Lire uniquement les ajouts</string>
+    <string name="gallery_read_updates">Lire uniquement la mise à jour</string>
     <string name="gallery_update_log">Journal de mise à jour</string>
     <string name="gallery_update_log_time">Date de mise à jour</string>
     <string name="gallery_update_log_target">Galerie cible : %1$d</string>
-    <string name="gallery_update_log_legacy_notice">Cet ancien enregistrement ne contient pas les identifiants des pages ; ses ajouts ne peuvent pas être ouverts.</string>
-    <string name="gallery_update_log_no_added">Cette mise à jour ne contient aucune page ajoutée à lire.</string>
-    <string name="gallery_update_log_added">Ajouts :</string>
+    <string name="gallery_update_log_legacy_notice">Cette ancienne entrée ne contient pas les identifiants des pages. Les pages de la mise à jour ne peuvent donc pas être ouvertes.</string>
+    <string name="gallery_update_log_no_added">Cette mise à jour ne contient aucune page à lire.</string>
+    <string name="gallery_update_log_added">Pages de la mise à jour :</string>
     <string name="gallery_update_log_deleted">Suppressions :</string>
     <string name="gallery_update_log_none">Aucun</string>
-    <string name="gallery_update_log_incomplete">Les informations des pages sont incomplètes ; les ajouts et suppressions ne peuvent pas être déterminés avec fiabilité.</string>
+    <string name="gallery_update_log_incomplete">Les informations sur les pages sont incomplètes. Il est impossible de déterminer avec fiabilité quelles pages ont été mises à jour ou supprimées.</string>
     <string name="gallery_update_log_versions">Voir l’historique de la chaîne de versions</string>
     <string name="gallery_update_log_loading">Chargement de l’enregistrement de mise à jour…</string>
     <string name="gallery_update_log_unavailable">L’enregistrement de mise à jour n’est plus disponible</string>
-    <string name="gallery_update_reader_progress">Ajouts %1$d/%2$d · p. %3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">Mise à jour %1$d/%2$d · p. %3$d/%4$d</string>
     <string name="gallery_update_finalizing">Finalisation de la mise à jour de la galerie</string>
     <string name="gallery_update_finalization_failed">Téléchargement terminé, mais la finalisation a échoué. Réessayez depuis les détails de la galerie.</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -72,14 +76,22 @@
     <string name="gallery_update_error_interrupted">La mise à jour précédente a été interrompue avant la fin du téléchargement. Réessayez pour continuer.</string>
     <string name="gallery_update_error_tokens">Les jetons des pages de la galerie GID %1$d sont incomplets ; aucun repère fiable de progression de lecture ne peut être trouvé.</string>
     <string name="gallery_update_error_progress_save">Impossible d’enregistrer et vérifier la position de lecture transférée sur le disque et dans le cache local.</string>
-    <string name="gallery_update_log_read">Lire cette mise à jour</string>
     <string name="gallery_update_log_history">Voir l’historique des enregistrements de mise à jour</string>
     <string name="gallery_update_history_local_notice">Seules les pages ajoutées encore présentes et lisibles dans la version locale actuelle seront ouvertes, dans leur ordre actuel. Les pages supprimées ultérieurement ou absentes localement sont ignorées. Les nombres ci-dessus décrivent la mise à jour d’origine. Chaque mise à jour possède sa propre progression de lecture.</string>
     <string name="gallery_update_history_no_local">La galerie locale actuelle est indisponible ou encore en cours de mise à jour.</string>
-    <string name="gallery_update_history_no_pages">Aucune page ajoutée par cette mise à jour n’est encore lisible localement. Elles ont peut-être été supprimées plus tard ou sont absentes localement. Les anciens enregistrements sans instantanés de jetons ne peuvent être lus que dans leur version locale d’origine.</string>
+    <string name="gallery_update_history_no_pages">Aucune image locale de cette mise à jour n’est encore lisible. Les pages ont peut-être été supprimées dans une version ultérieure, ou les fichiers locaux sont manquants. Les anciennes entrées sans jetons de page enregistrés ne sont lisibles que dans leur version locale d’origine.</string>
     <string name="gallery_update_history_incomplete">Informations des pages incomplètes</string>
     <string name="gallery_update_history_empty">Aucun enregistrement de mise à jour pour cette chaîne de versions. Les anciens ont peut-être été supprimés à cause de la limite du nombre d’enregistrements.</string>
     <string name="gallery_updated">Mise à jour</string>
     <string name="gallery_read_full">Lire toute la galerie</string>
     <string name="gallery_update_record_invalid">Enregistrement de mise à jour invalide</string>
+    <string name="gallery_update_preview_title">Aperçu de la mise à jour</string>
+    <string name="gallery_update_preview_checking">Recherche des modifications . . .</string>
+    <string name="gallery_update_preview_cancel">Appuyer pour annuler</string>
+    <string name="gallery_update_preview_confirm">Confirmer la mise à jour</string>
+    <string name="gallery_update_preview_later">Plus tard</string>
+    <string name="gallery_update_preview_added">Pages ajoutées (nouvelle version)</string>
+    <string name="gallery_update_preview_deleted">Pages supprimées (ancienne version)</string>
+    <string name="gallery_update_preview_totals">Ancienne version : %1$d pages · Nouvelle version : %2$d pages</string>
+    <string name="gallery_update_preview_source_changed">La version locale a changé. Vérifiez à nouveau les modifications.</string>
 </resources>

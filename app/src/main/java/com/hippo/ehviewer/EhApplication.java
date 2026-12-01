@@ -90,6 +90,9 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -147,11 +150,13 @@ public class EhApplication extends RecordingApplication {
 
     private final List<Activity> mActivityList = new ArrayList<>();
 
-    private final List<String> torrentList = new ArrayList<>();
+    private final Set<String> torrentList = ConcurrentHashMap.newKeySet();
 
     private boolean initialized = false;
 
     private final ExecutorService executorService = Executors.newCachedThreadPool();
+    private static final Executor SEARCH_HISTORY_EXECUTOR =
+            Executors.newSingleThreadExecutor(task -> new Thread(task, "SearchHistory"));
 
     public static EhApplication getInstance() {
         return instance;
@@ -185,13 +190,13 @@ public class EhApplication extends RecordingApplication {
         GetText.initialize(this);
         StatusCodeException.initialize(this);
         Settings.initialize(this);
+        AppConfig.initialize(this);
         com.hippo.ehviewer.download.GalleryDownloadRangeStore.get(this);
         BrowsingPriority.initialize(this);
         AppUpdateDownload.initialize(this);
         ArchiverDownloader.resumePending(this);
         ReadableTime.initialize(this);
         Html.initialize(this);
-        AppConfig.initialize(this);
         SpiderDen.initialize(this);
         EhDB.initialize(this);
         EhEngine.initialize();
@@ -740,12 +745,7 @@ public class EhApplication extends RecordingApplication {
     public static boolean addDownloadTorrent(@NonNull Context context, String url) {
         EhApplication application = ((EhApplication) context.getApplicationContext());
 
-        if (application.torrentList.contains(url)) {
-            return false;
-        }
-
-        application.torrentList.add(url);
-        return true;
+        return application.torrentList.add(url);
     }
 
     public static void removeDownloadTorrent(@NonNull Context context, String url) {
@@ -814,6 +814,10 @@ public class EhApplication extends RecordingApplication {
     @Nullable
     public EhNewsDetail getEhNewsDetail(){
         return ehNewsDetail;
+    }
+
+    public static Executor getSearchHistoryExecutor() {
+        return SEARCH_HISTORY_EXECUTOR;
     }
 
     public static ExecutorService getExecutorService(@NonNull Context context){

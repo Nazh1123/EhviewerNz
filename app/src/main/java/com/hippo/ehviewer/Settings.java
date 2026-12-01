@@ -1903,13 +1903,21 @@ public class Settings {
 
     //获取系统语言
     public static String getAppLanguage() {
-        return getString(KEY_APP_LANGUAGE, DEFAULT_APP_LANGUAGE);
+        return sSettingsPre == null ? DEFAULT_APP_LANGUAGE : getString(KEY_APP_LANGUAGE, DEFAULT_APP_LANGUAGE);
+    }
+
+    public static Locale getAppLocale() {
+        return appLocale(getAppLanguage());
+    }
+
+    private static Locale appLocale(String language) {
+        return language == null || DEFAULT_APP_LANGUAGE.equals(language)
+                ? Resources.getSystem().getConfiguration().getLocales().get(0)
+                : Locale.forLanguageTag(language);
     }
 
     public static void putAppLanguage(String value) {
-        Locale locale = "system".equals(value)
-                ? Resources.getSystem().getConfiguration().getLocales().get(0)
-                : Locale.forLanguageTag(value);
+        Locale locale = appLocale(value);
         // Apply both before recreating activities so they see a consistent language choice.
         sSettingsPre.edit()
                 .putString(KEY_APP_LANGUAGE, value)
@@ -2006,6 +2014,37 @@ public class Settings {
 
     public static void putGuideGallery(boolean value) {
         putBoolean(KEY_GUIDE_GALLERY, value);
+    }
+
+    private static final String KEY_GUIDE_DRAWER_LONG_PRESS = "guide_drawer_long_press";
+    private static final String KEY_GUIDE_TOP_LIST_YESTERDAY = "guide_top_list_yesterday";
+
+    public static boolean getGuideDrawerLongPress() {
+        return getBoolean(KEY_GUIDE_DRAWER_LONG_PRESS, true);
+    }
+
+    public static void finishGuideDrawerLongPress() {
+        putBoolean(KEY_GUIDE_DRAWER_LONG_PRESS, false);
+    }
+
+    public static boolean getGuideTopListYesterday() {
+        return getBoolean(KEY_GUIDE_TOP_LIST_YESTERDAY, true);
+    }
+
+    public static void finishGuideTopListYesterday() {
+        putBoolean(KEY_GUIDE_TOP_LIST_YESTERDAY, false);
+    }
+
+    public static void resetGuides() {
+        sSettingsPre.edit()
+                .remove(KEY_GUIDE_QUICK_SEARCH)
+                .remove(KEY_GUIDE_COLLECTIONS)
+                .remove(KEY_GUIDE_DOWNLOAD_THUMB)
+                .remove(KEY_GUIDE_DOWNLOAD_LABELS)
+                .remove(KEY_GUIDE_GALLERY)
+                .remove(KEY_GUIDE_DRAWER_LONG_PRESS)
+                .remove(KEY_GUIDE_TOP_LIST_YESTERDAY)
+                .apply();
     }
 
     private static final String KEY_CLIPBOARD_TEXT_HASH_CODE = "clipboard_text_hash_code";
@@ -2307,11 +2346,11 @@ public class Settings {
 
     public static final String KEY_DOWNLOAD_TIMEOUT = "download_timeout";
 
-    public static int DEFAULT_DOWNLOAD_TIMEOUT = 0;
+    public static int DEFAULT_DOWNLOAD_TIMEOUT = 10;
 
     public static int getDownloadTimeout() {
-        int size = getIntFromStr(KEY_DOWNLOAD_TIMEOUT, DEFAULT_DOWNLOAD_TIMEOUT);
-        return Math.max(size, DEFAULT_DOWNLOAD_TIMEOUT);
+        int timeout = getIntFromStr(KEY_DOWNLOAD_TIMEOUT, DEFAULT_DOWNLOAD_TIMEOUT);
+        return timeout < 0 ? DEFAULT_DOWNLOAD_TIMEOUT : timeout;
     }
 
     public static void setDownloadTimeout(int value) {

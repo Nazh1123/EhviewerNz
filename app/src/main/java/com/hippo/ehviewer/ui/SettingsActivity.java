@@ -32,12 +32,14 @@ import androidx.preference.PreferenceFragmentCompat;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.ui.fragment.SettingsHeaders;
+import com.hippo.ehviewer.ui.fragment.SubscriptionFragment;
 import com.hippo.util.DrawableManager;
 
 public final class SettingsActivity extends EhActivity implements PreferenceFragmentCompat.OnPreferenceStartFragmentCallback {
     public static final String EXTRA_TRANSLATION = "translation_settings";
     public static final String EXTRA_READER_KEYS = "reader_keys_settings";
     public static final String EXTRA_SUPER_RESOLUTION = "super_resolution_settings";
+    public static final String EXTRA_SUBSCRIPTIONS = "subscription_settings";
 
     @Override
     public boolean onPreferenceStartFragment(PreferenceFragmentCompat caller, Preference preference) {
@@ -107,6 +109,10 @@ public final class SettingsActivity extends EhActivity implements PreferenceFrag
             } else if (getIntent().getBooleanExtra(EXTRA_TRANSLATION, false)) {
                 getSupportFragmentManager().beginTransaction()
                         .replace(R.id.settings, new com.hippo.ehviewer.ui.fragment.TranslationFragment())
+                        .addToBackStack(null).commit();
+            } else if (getIntent().getBooleanExtra(EXTRA_SUBSCRIPTIONS, false)) {
+                getSupportFragmentManager().beginTransaction()
+                        .replace(R.id.settings, new SubscriptionFragment())
                         .addToBackStack(null).commit();
             }
         }

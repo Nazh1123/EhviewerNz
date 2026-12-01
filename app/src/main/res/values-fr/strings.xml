@@ -879,8 +879,8 @@
     <string name="download_label_archiver">Archiver</string>
     <string name="cookie_in_clipboard_incorrect">Le format du cookie est incorrect</string>
     <string name="settings_download_timeout">Délai d\'expiration du téléchargement</string>
-    <string name="download_timeout_unlimited">Illimité</string>
-    <string name="settings_download_timeout_summary">%s (S), Temps maximum autorisé pour télécharger une image.</string>
+    <string name="download_timeout_use_default">Utiliser le délai par défaut (10 s)</string>
+    <string name="settings_download_timeout_summary">Le téléchargement de l’image en cours est interrompu après %s s sans nouvelles données.</string>
     <string name="have_new_version">Cliquez pour voir la nouvelle version de la galerie</string>
     <string name="archiver_downloading">Téléchargement d\'archive %s</string>
     <string name="order">Ordre</string>
@@ -1247,7 +1247,11 @@
     <string name="top_list_click_to_view">Appuyer pour afficher</string>
     <string name="settings_yesterday_top_list_new_badge">Rappel du classement d’hier</string>
     <string name="settings_yesterday_top_list_new_badge_summary">Affiche New! à côté des classements jusqu’à la consultation de celui d’hier. Réinitialisation quotidienne à 00:05 UTC.</string>
-    <string name="navigation_long_press_hint">Appuyez longuement sur les boutons pour les actions spéciales</string>
+    <string name="guide_drawer_popular">Touchez pour ouvrir la page des galeries populaires.\nMaintenez enfoncé pour voir uniquement les nouvelles galeries depuis la dernière visite.\nInversez ces actions dans Réglages → %1$s → %2$s.</string>
+    <string name="guide_drawer_popular_reversed">Touchez pour voir uniquement les nouvelles galeries populaires depuis la dernière visite.\nMaintenez enfoncé pour voir toutes les galeries populaires.\nInversez ces actions dans Réglages → %1$s → %2$s.</string>
+    <string name="guide_drawer_other_long_press">Vous pouvez aussi maintenir les autres boutons enfoncés pour effectuer différentes actions.</string>
+    <string name="guide_top_list_title">Classement sous forme de liste de galeries</string>
+    <string name="guide_top_list_yesterday">Touchez « Hier » pour consulter le classement sous forme de liste de galeries.</string>
     <string name="title_keyword_search_action">Rechercher les mots-clés</string>
     <string name="download_remove_record">Supprimer uniquement l’entrée</string>
     <string name="download_redownload">Télécharger à nouveau</string>

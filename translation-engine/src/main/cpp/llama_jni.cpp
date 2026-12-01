@@ -36,6 +36,10 @@ struct PrefixCache {
     }
 };
 using CacheHandle = std::shared_ptr<PrefixCache>;
+struct FixedPrompt {
+    std::vector<ehnz::ChatMessage> messages;
+    std::vector<llama_token> tokens;
+};
 struct Session {
     FILE *model_file = nullptr; // Own the duplicated SAF descriptor until the model is freed.
     llama_model *model = nullptr;
@@ -56,6 +60,8 @@ struct Session {
     std::vector<char> output_chunk;
     CacheHandle cache;
     std::string model_key;
+    FixedPrompt fixed_prompt;
+    FixedPrompt extended_fixed_prompt;
     std::vector<llama_token> prefix, live_prefix;
     bool cache_enabled = true;
     int cached_tokens = 0;
@@ -153,6 +159,36 @@ std::vector<llama_token> chatTokens(Session &s, const std::vector<ehnz::ChatMess
     return tokenize(vocab, std::vector<char>(text.begin(), text.end()), text.size());
 }
 
+const std::vector<llama_token> &fixedPromptTokens(Session &s, FixedPrompt &cached,
+                                                 const std::vector<ehnz::ChatMessage> &messages) {
+    const bool same = std::equal(messages.begin(), messages.end(), cached.messages.begin(), cached.messages.end(),
+        [](const auto &left, const auto &right) {
+            return left.role == right.role && left.content == right.content;
+        });
+    if (!same) {
+        std::vector<llama_token> tokens;
+        try {
+            tokens = chatTokens(s, messages);
+        } catch (const std::runtime_error &) {
+            // The same template can reject a fixed probe while accepting full requests.
+            // Remember that rejection for this session as an empty token sequence.
+        }
+        cached = {messages, std::move(tokens)};
+    }
+    return cached.tokens;
+}
+
+size_t matchingFixedPrefix(const std::vector<llama_token> &prompt, const std::vector<llama_token> &fixed) {
+    size_t common = 0;
+    while (common < fixed.size() && common + 1 < prompt.size() && fixed[common] == prompt[common]) ++common;
+    return common <= MAX_PREFIX_TOKENS ? common : 0;
+}
+
+bool canReusePrefix(const std::vector<llama_token> &cached, const std::vector<llama_token> &requested) {
+    return !cached.empty() && cached.size() <= requested.size() &&
+           std::equal(cached.begin(), cached.end(), requested.begin());
+}
+
 void configureSampler(Session &s, int profile) {
     if (profile < 0 || profile > 2) throw std::runtime_error("Unknown translation sampling profile");
     auto *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
@@ -191,35 +227,37 @@ void savePrefix(Session &s) noexcept {
 }
 size_t restorePrefix(Session &s) {
     auto mem = llama_get_memory(s.ctx);
-    if (!s.prefix.empty() && s.prefix == s.live_prefix &&
-        llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(s.prefix.size()), -1)) {
+    if (canReusePrefix(s.live_prefix, s.prefix) &&
+        llama_memory_seq_rm(mem, 0, static_cast<llama_pos>(s.live_prefix.size()), -1)) {
         std::lock_guard<std::mutex> guard(s.cache->mutex);
         auto &entries = s.cache->entries;
         for (size_t i = 0; i < entries.size(); ++i) {
-            if (entries[i].model_key == s.model_key && entries[i].tokens == s.prefix) {
+            if (entries[i].model_key == s.model_key && entries[i].tokens == s.live_prefix) {
                 std::rotate(entries.begin() + i, entries.begin() + i + 1, entries.end());
                 break;
             }
         }
-        return s.prefix.size();
+        return s.live_prefix.size();
     }
     s.live_prefix.clear();
     llama_memory_clear(mem, true);
     if (s.prefix.empty()) return 0;
     std::lock_guard<std::mutex> guard(s.cache->mutex);
     auto &entries = s.cache->entries;
-    for (size_t i = 0; i < entries.size(); ++i) {
-        auto &entry = entries[i];
-        if (entry.model_key != s.model_key || entry.tokens != s.prefix) continue;
-        if (llama_state_seq_set_data(s.ctx, entry.state.data(), entry.state.size(), 0) == entry.state.size()) {
-            s.live_prefix = s.prefix;
-            std::rotate(entries.begin() + i, entries.begin() + i + 1, entries.end());
-            return s.prefix.size();
-        }
-        entries.erase(entries.begin() + i);
-        llama_memory_clear(mem, true);
-        break;
+    auto best = entries.end();
+    for (auto entry = entries.begin(); entry != entries.end(); ++entry) {
+        if (entry->model_key == s.model_key && canReusePrefix(entry->tokens, s.prefix) &&
+            (best == entries.end() || entry->tokens.size() >= best->tokens.size()))
+            best = entry;
     }
+    if (best == entries.end()) return 0;
+    if (llama_state_seq_set_data(s.ctx, best->state.data(), best->state.size(), 0) == best->state.size()) {
+        s.live_prefix = best->tokens;
+        std::rotate(best, best + 1, entries.end());
+        return s.live_prefix.size();
+    }
+    entries.erase(best);
+    llama_memory_clear(mem, true);
     return 0;
 }
 void initializeBackend() {
@@ -350,7 +388,7 @@ Java_com_hippo_ehviewer_translation_engine_NativePrefixCache_createModel(JNIEnv 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_hippo_ehviewer_translation_engine_NativeLlm_beginMessages(JNIEnv *env, jobject, jlong handle,
         jobjectArray roleBytes, jobjectArray contentBytes, jint maxOutput,
-        jbyteArray lastUserPrefix, jboolean cacheEnabled) {
+        jbyteArray lastUserPrefix, jboolean cacheEnabled, jbyteArray fixedUserSuffix) {
     try {
         auto &s = session(handle);
         s.finished = true;
@@ -381,18 +419,22 @@ Java_com_hippo_ehviewer_translation_engine_NativeLlm_beginMessages(JNIEnv *env, 
         s.prefix.clear();
         if (s.cache_enabled && messages.back().role == "user") {
             const std::string fixed = lastUserPrefix ? utf8(env, lastUserPrefix) : "";
-            if (messages.back().content.compare(0, fixed.size(), fixed) != 0)
+            const std::string extended = fixedUserSuffix ? fixed + utf8(env, fixedUserSuffix) : fixed;
+            if (messages.back().content.compare(0, extended.size(), extended) != 0)
                 throw std::runtime_error("Invalid fixed user prefix");
-            messages.back().content = fixed;
             try {
-                auto fixed_tokens = chatTokens(s, messages);
-                size_t common = 0;
-                while (common < fixed_tokens.size() && common + 1 < prompt.size() &&
-                       fixed_tokens[common] == prompt[common]) ++common;
-                if (common <= MAX_PREFIX_TOKENS)
-                    s.prefix.assign(prompt.begin(), prompt.begin() + common);
+                messages.back().content = fixed;
+                size_t common = matchingFixedPrefix(prompt, fixedPromptTokens(s, s.fixed_prompt, messages));
+                if (extended != fixed) {
+                    messages.back().content = extended;
+                    // Templates can change an earlier part of their output based on user content.
+                    // The shorter probe can then match more tokens than the extended one.
+                    common = std::max(common,
+                        matchingFixedPrefix(prompt, fixedPromptTokens(s, s.extended_fixed_prompt, messages)));
+                }
+                s.prefix.assign(prompt.begin(), prompt.begin() + common);
             } catch (const std::exception &) {
-                // Some templates reject an empty user message; full requests remain usable without a snapshot.
+                // A failed probe must not prevent inference on the full prompt.
             }
         }
         s.consumed = restorePrefix(s);

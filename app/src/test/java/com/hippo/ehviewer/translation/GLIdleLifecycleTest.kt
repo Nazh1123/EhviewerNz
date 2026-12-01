@@ -2,6 +2,7 @@ package com.hippo.ehviewer.translation
 
 import android.app.Application
 import android.content.Context
+import android.os.Looper
 import com.hippo.lib.glview.glrenderer.GLCanvas
 import com.hippo.lib.glview.view.GLRootView
 import java.lang.reflect.Proxy
@@ -11,13 +12,64 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import java.util.concurrent.atomic.AtomicReference
 
 /** Deterministic queue/frame ordering; does not simulate the native EGL pause handshake. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [28], manifest = Config.NONE)
 class GLIdleLifecycleTest {
+    @Test fun frameworkEglFailureReachesTheOwningViewOnTheMainThread() {
+        val root = TestRoot(RuntimeEnvironment.getApplication())
+        val otherRoot = TestRoot(RuntimeEnvironment.getApplication())
+        val fallbackThread = AtomicReference<Thread>()
+        val otherFallbackThread = AtomicReference<Thread>()
+        try {
+            root.setEglStartupFailureListener { fallbackThread.set(Thread.currentThread()) }
+            otherRoot.setEglStartupFailureListener { otherFallbackThread.set(Thread.currentThread()) }
+            val failure = RuntimeException("eglInitialize failed").apply {
+                stackTrace = arrayOf(StackTraceElement(
+                    "android.opengl.GLSurfaceView\$EglHelper", "start", "GLSurfaceView.java", 985))
+            }
+            assertNull(runRenderFailure(root, failure))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertSame(Looper.getMainLooper().thread, fallbackThread.get())
+            assertNull(otherFallbackThread.get())
+        } finally {
+            root.dispose()
+            otherRoot.dispose()
+        }
+    }
+
+    @Test fun unrelatedRenderExceptionsKeepTheirPreviousHandler() {
+        val root = TestRoot(RuntimeEnvironment.getApplication())
+        try {
+            root.setEglStartupFailureListener { fail("Unexpected fallback") }
+            val failure = IllegalStateException("eglInitialize failed")
+            assertSame(failure, runRenderFailure(root, failure))
+            shadowOf(Looper.getMainLooper()).idle()
+        } finally { root.dispose() }
+    }
+
+    private fun runRenderFailure(root: TestRoot, failure: RuntimeException): Throwable? {
+        root.surfaceCreated(root.holder)
+        val armHandler = root.events.removeFirst()
+        val previousError = AtomicReference<Throwable>()
+        val renderer = Thread {
+            armHandler.run()
+            throw failure
+        }
+        renderer.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, error ->
+            previousError.set(error)
+        }
+        renderer.start()
+        renderer.join(5000)
+        assertFalse(renderer.isAlive)
+        return previousError.get()
+    }
+
     @Test fun queuedAndNewIdleWorkWaitForTheFirstResumedFrame() {
         val root = TestRoot(RuntimeEnvironment.getApplication())
         val canvas = Proxy.newProxyInstance(GLCanvas::class.java.classLoader, arrayOf(GLCanvas::class.java)) {

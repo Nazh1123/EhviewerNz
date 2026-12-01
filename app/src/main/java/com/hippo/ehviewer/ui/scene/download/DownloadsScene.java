@@ -676,9 +676,10 @@ public class DownloadsScene extends ToolbarScene
         DownloadFastScroller fastScroller = (DownloadFastScroller) ViewUtils.$$(content, R.id.fast_scroller);
         mFabLayout = (FabLayout) ViewUtils.$$(view, R.id.fab_layout);
         TextView tip = (TextView) ViewUtils.$$(view, R.id.tip);
-        mPaginationController.mPaginationIndicator = (PaginationIndicator) ViewUtils.$$(view, R.id.indicator);
-
-        mPaginationController.mPaginationIndicator.setPerPageCountChoices(mPaginationController.perPageCountChoices, getPageSizePos(mPaginationController.pageSize));
+        PaginationIndicator paginationIndicator = (PaginationIndicator) ViewUtils.$$(view, R.id.indicator);
+        mPaginationController.setPaginationIndicator(paginationIndicator);
+        paginationIndicator.setPerPageCountChoices(mPaginationController.perPageCountChoices,
+                getPageSizePos(mPaginationController.pageSize));
 
         mViewTransition = new ViewTransition(content, tip);
 
@@ -852,9 +853,7 @@ public class DownloadsScene extends ToolbarScene
         mOriginalAdapter = null;
         mLayoutManager = null;
         mDragDropManager = null;
-        mPaginationController.mPaginationIndicator = null;
-        mPaginationController.myPageChangeListener = null;
-        mPaginationController.needInitPage = false;
+        mPaginationController.setPaginationIndicator(null);
         EventBus.getDefault().unregister(this);
     }
 
@@ -1383,13 +1382,6 @@ public class DownloadsScene extends ToolbarScene
         searchKey = null;
         mSelectedCategory = EhUtils.ALL_CATEGORY;
         mPaginationController.indexPage = 1;
-        mPaginationController.needInitPage = false;
-        mPaginationController.doNotScroll = false;
-        if (mPaginationController.myPageChangeListener != null) {
-            mPaginationController.myPageChangeListener.setIndexPage(mPaginationController.indexPage);
-            mPaginationController.myPageChangeListener.setNeedInitPage(false);
-            mPaginationController.myPageChangeListener.setDoNotScroll(false);
-        }
         if (mCategorySpinner != null) {
             mCategorySpinner.setSelection(0);
         }
@@ -2297,7 +2289,6 @@ public class DownloadsScene extends ToolbarScene
         }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     private void initPage(int position) {
         if (mContinuousLabelBrowse) {
             int adapterPosition = listIndexInPage(position);
@@ -2306,14 +2297,7 @@ public class DownloadsScene extends ToolbarScene
             }
             return;
         }
-        if (mList != null && mList.size() > mPaginationController.paginationSize && mPaginationController.canPagination) {
-            mPaginationController.indexPage = position / mPaginationController.pageSize + 1;
-        }
-        mPaginationController.doNotScroll = true;
-        if (mPaginationController.mPaginationIndicator != null) {
-            mPaginationController.mPaginationIndicator.skip2Pos(mPaginationController.indexPage);
-        }
-        mRecyclerView.scrollToPosition(listIndexInPage(position));
+        mPaginationController.initPage(position);
     }
 
     private int getPageSizePos(int requestedSize) { return mPaginationController.getPageSizePos(requestedSize); }

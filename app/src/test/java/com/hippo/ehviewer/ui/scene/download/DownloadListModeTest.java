@@ -36,10 +36,12 @@ import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter;
 import com.hippo.ehviewer.ui.scene.download.part.DownloadBatchActions;
 import com.hippo.ehviewer.ui.scene.download.part.DownloadChoiceListener;
+import com.hippo.ehviewer.ui.scene.download.part.DownloadPaginationController;
 import com.hippo.ehviewer.widget.MyEasyRecyclerView;
 import com.hippo.lib.image.Image;
 import com.hippo.widget.FabLayout;
 import com.hippo.widget.recyclerview.AutoStaggeredGridLayoutManager;
+import com.sxj.paginationlib.PaginationIndicator;
 
 import org.greenrobot.greendao.database.StandardDatabase;
 import org.junit.After;
@@ -58,6 +60,7 @@ import org.robolectric.util.ReflectionHelpers;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -118,6 +121,35 @@ public class DownloadListModeTest {
         recycler.setAdapter(null);
         ReflectionHelpers.setStaticField(EhDB.class, "sDaoSession", null);
         database.close();
+    }
+
+    @Test
+    public void recreatedPaginationIndicatorKeepsThePageAndAcceptsTheFirstRealTurn() {
+        DownloadPaginationController controller = ReflectionHelpers.getField(scene, "mPaginationController");
+        DownloadInfo row = new DownloadInfo(1L);
+        ReflectionHelpers.setField(scene, "mList", Collections.nCopies(560, row));
+        controller.setPageSize(50);
+        controller.setIndexPage(2);
+        PaginationIndicator oldIndicator = new PaginationIndicator(recycler.getContext());
+        controller.setPaginationIndicator(oldIndicator);
+        controller.bindPageChangeListener(recycler.getAdapter(), recycler);
+        controller.updatePaginationIndicator();
+
+        controller.setPaginationIndicator(null);
+        PaginationIndicator newIndicator = new PaginationIndicator(recycler.getContext());
+        controller.setPaginationIndicator(newIndicator);
+        controller.bindPageChangeListener(recycler.getAdapter(), recycler);
+        controller.updatePaginationIndicator();
+        oldIndicator.next();
+        assertEquals(2, controller.getIndexPage());
+        newIndicator.next();
+        assertEquals(3, controller.getIndexPage());
+        assertEquals(100, controller.positionInList(0));
+
+        controller.initPage(211);
+        assertEquals(5, controller.getIndexPage());
+        newIndicator.next();
+        assertEquals(6, controller.getIndexPage());
     }
 
     @Test

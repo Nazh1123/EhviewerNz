@@ -159,7 +159,7 @@
     </string-array>
 
     <string-array name="download_timeout_entries" translatable="false">
-        <item>@string/download_timeout_unlimited</item>
+        <item>@string/download_timeout_use_default</item>
         <item>10</item>
         <item>30</item>
         <item>50</item>

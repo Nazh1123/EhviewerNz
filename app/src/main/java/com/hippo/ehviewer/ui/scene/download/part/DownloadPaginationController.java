@@ -78,16 +78,12 @@ public class DownloadPaginationController {
     public final int paginationSize = 500;
     public final int[] perPageCountChoices = {50, 100, 200, 300, 500};
 
-    public MyPageChangeListener myPageChangeListener;
+    private MyPageChangeListener myPageChangeListener;
     @Nullable
-    public PaginationIndicator mPaginationIndicator;
+    private PaginationIndicator mPaginationIndicator;
 
     private final Map<Long, SpiderInfo> mSpiderInfoMap = new HashMap<>();
     private final Set<Long> mSpiderInfoRequested = new HashSet<>();
-
-    public boolean doNotScroll = false;
-    public boolean needInitPage = false;
-    public boolean needInitPageSize = false;
 
     public DownloadPaginationController(@NonNull Host host) {
         mHost = host;
@@ -129,26 +125,24 @@ public class DownloadPaginationController {
         return mSpiderInfoMap;
     }
 
-    public boolean isNeedInitPage() {
-        return needInitPage;
-    }
-
-    public void setNeedInitPage(boolean needInitPage) {
-        this.needInitPage = needInitPage;
-    }
-
     @Nullable
     public PaginationIndicator getPaginationIndicator() {
         return mPaginationIndicator;
     }
 
     public void setPaginationIndicator(@Nullable PaginationIndicator paginationIndicator) {
+        if (mPaginationIndicator != null) {
+            mPaginationIndicator.setListener(null);
+        }
         mPaginationIndicator = paginationIndicator;
+        if (paginationIndicator == null) {
+            myPageChangeListener = null;
+        }
     }
 
     public void bindPageChangeListener(@Nullable RecyclerView.Adapter adapter,
                                        @Nullable MyEasyRecyclerView recyclerView) {
-        myPageChangeListener = new MyPageChangeListener(indexPage, pageSize, needInitPage, doNotScroll, adapter, recyclerView);
+        myPageChangeListener = new MyPageChangeListener(indexPage, pageSize, false, false, adapter, recyclerView);
         myPageChangeListener.setPageChangeCallback(new MyPageChangeListener.PageChangeCallback() {
             @Override
             public void onPageChanged(int newIndexPage) {
@@ -185,23 +179,19 @@ public class DownloadPaginationController {
         if (mPaginationIndicator == null || list == null) {
             return;
         }
-        if (mHost.isContinuousLabelBrowse() || list.size() < paginationSize || !canPagination) {
+        if (mHost.isContinuousLabelBrowse() || list.size() <= paginationSize || !canPagination) {
             mPaginationIndicator.setVisibility(View.GONE);
             return;
         }
         mPaginationIndicator.setVisibility(View.VISIBLE);
-        needInitPageSize = true;
-        mPaginationIndicator.initPaginationIndicator(pageSize, perPageCountChoices, list.size(), indexPage);
-//        mPaginationIndicator.setTotalCount();
-        mPaginationIndicator.setListener(myPageChangeListener);
-
-        // 同步分页监听器的状态
+        // 初始化会回调分页状态，先同步监听器才能忽略相同的页码和每页条数。
         if (myPageChangeListener != null) {
             myPageChangeListener.setIndexPage(indexPage);
             myPageChangeListener.setPageSize(pageSize);
-            myPageChangeListener.setNeedInitPage(needInitPage);
-            myPageChangeListener.setDoNotScroll(doNotScroll);
+            myPageChangeListener.setNeedInitPage(true);
         }
+        mPaginationIndicator.setListener(myPageChangeListener);
+        mPaginationIndicator.initPaginationIndicator(pageSize, perPageCountChoices, list.size(), indexPage);
     }
 
     @SuppressLint("NotifyDataSetChanged")
@@ -365,18 +355,24 @@ public class DownloadPaginationController {
         }
     }
 
-    @SuppressLint("NotifyDataSetChanged")
     public void initPage(int position) {
         List<DownloadInfo> list = mHost.getList();
         if (list != null && list.size() > paginationSize && canPagination) {
             indexPage = position / pageSize + 1;
-        }
-        doNotScroll = true;
-        if (mPaginationIndicator != null) {
-            mPaginationIndicator.skip2Pos(indexPage);
+            if (mPaginationIndicator != null && myPageChangeListener != null) {
+                // skip2Pos dispatches synchronously. Only this jump should keep its scroll position.
+                myPageChangeListener.setDoNotScroll(true);
+                try {
+                    mPaginationIndicator.skip2Pos(indexPage);
+                } finally {
+                    myPageChangeListener.setDoNotScroll(false);
+                }
+            }
         }
         MyEasyRecyclerView recyclerView = mHost.getRecyclerView();
-        recyclerView.scrollToPosition(listIndexInPage(position));
+        if (recyclerView != null) {
+            recyclerView.scrollToPosition(listIndexInPage(position));
+        }
     }
 
     public int getPageSizePos(int pageSize) {

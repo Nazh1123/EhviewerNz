@@ -2,13 +2,18 @@ package com.hippo.ehviewer.ui.fragment;
 
 import android.os.Bundle;
 import android.view.LayoutInflater;
+import android.view.Menu;
+import android.view.MenuInflater;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.MenuProvider;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.Lifecycle;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
@@ -37,6 +42,18 @@ public final class SearchPresetsFragment extends Fragment {
     }
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
+        requireActivity().addMenuProvider(new MenuProvider() {
+            @Override public void onCreateMenu(@NonNull Menu menu, @NonNull MenuInflater inflater) {
+                inflater.inflate(R.menu.search_presets, menu);
+            }
+
+            @Override public boolean onMenuItemSelected(@NonNull MenuItem item) {
+                if (item.getItemId() != R.id.search_presets_add) return false;
+                edit(null);
+                return true;
+            }
+        }, getViewLifecycleOwner(), Lifecycle.State.RESUMED);
+
         RecyclerView list = view.findViewById(R.id.search_presets_list);
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new PresetAdapter();
@@ -61,7 +78,6 @@ public final class SearchPresetsFragment extends Fragment {
         });
         touchHelper.attachToRecyclerView(list);
         empty = view.findViewById(R.id.search_presets_empty);
-        view.findViewById(R.id.search_presets_add).setOnClickListener(ignored -> edit(null));
         refresh();
     }
 
@@ -111,6 +127,7 @@ public final class SearchPresetsFragment extends Fragment {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN && touchHelper != null
                         && holder.getBindingAdapterPosition() != RecyclerView.NO_POSITION) {
                     touchHelper.startDrag(holder);
+                    return true;
                 }
                 return false;
             });
@@ -120,9 +137,6 @@ public final class SearchPresetsFragment extends Fragment {
             View details = row.findViewById(R.id.search_preset_details);
             details.setContentDescription(getString(R.string.search_tag_edit, preset));
             details.setOnClickListener(view -> edit(preset));
-            View edit = row.findViewById(R.id.search_preset_edit);
-            edit.setContentDescription(getString(R.string.search_tag_edit, preset));
-            edit.setOnClickListener(view -> edit(preset));
             View delete = row.findViewById(R.id.search_preset_delete);
             delete.setContentDescription(getString(R.string.search_tag_delete, preset));
             delete.setOnClickListener(view -> {

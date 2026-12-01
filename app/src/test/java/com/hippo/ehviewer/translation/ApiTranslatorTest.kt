@@ -1,6 +1,8 @@
 package com.hippo.ehviewer.translation
 
 import android.app.Application
+import com.hippo.ehviewer.R
+import com.hippo.ehviewer.Settings
 import kotlinx.coroutines.*
 import com.hippo.ehviewer.translation.engine.Usage
 import okhttp3.mockwebserver.MockResponse
@@ -11,6 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.IOException
 import java.net.InetAddress
@@ -26,6 +29,29 @@ class ApiTranslatorTest {
         JSONObject().put("choices", org.json.JSONArray().put(JSONObject().put("finish_reason", finishReason)
             .put("message", JSONObject().put("content", content))))
             .put("usage", JSONObject().put("prompt_tokens", 20).put("completion_tokens", 8)).toString())
+
+    @Test @Config(qualifiers = "en")
+    fun sampleHttpErrorsAndUnknownFailuresUseAppLanguageAndKeepRawDetailsOutOfTheUi() {
+        val context = RuntimeEnvironment.getApplication()
+        Settings.initialize(context)
+        Settings.putAppLanguage("ja")
+        try {
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse().setResponseCode(503).setBody("private response text"))
+                ApiTranslator(options(server)).use { translator ->
+                    val failure = assertThrows(IOException::class.java) {
+                        runBlocking { translator.translateSample("sample") }
+                    }
+                    assertEquals("API テストに失敗しました：サーバーから HTTP 503 が返されました。",
+                        translationFailureMessage(context, R.string.translation_api_test_failed, failure))
+                }
+            }
+            val fallback = translationFailureMessage(context, R.string.translation_model_operation_failed,
+                IllegalStateException("raw internal error"))
+            assertEquals("操作に失敗しました：もう一度お試しください。問題が続く場合は、設定または選択したモデルを確認してください。",
+                fallback)
+        } finally { Settings.putAppLanguage("system") }
+    }
 
     @Test fun apiSettingsSampleAcceptsPlainTranslationAndUsesTheNativeSampleProtocol() = runBlocking<Unit> {
         MockWebServer().use { server ->
@@ -251,6 +277,19 @@ class ApiTranslatorTest {
         }
     }
 
+    @Test fun doubledClosingMarkerIsRemovedBeforeTheApiCheckpoint() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("<|1>>你好。\n<|2|>> 引用"))
+            ApiTranslator(options(server)).use { translator ->
+                val checkpoints = mutableListOf<Map<Int, String>>()
+                val result = translator.translateDetailed(listOf("こんにちは", "> 引用")) { checkpoints.add(it) }
+                assertEquals(listOf("你好。", "> 引用"), result.translations)
+                assertEquals(listOf(mapOf(0 to "你好。", 1 to "> 引用")), checkpoints)
+                assertNull(result.error)
+            }
+        }
+    }
+
     @Test fun outputLimitSplitsThePageAndRejectsTheTruncatedText() = runBlocking<Unit> {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("""{"choices":[{"finish_reason":"length","message":{"content":"<|1|>不完整译文"}}],"usage":{"prompt_tokens":100,"completion_tokens":1000}}"""))
@@ -260,8 +299,10 @@ class ApiTranslatorTest {
                     .put("usage", JSONObject().put("prompt_tokens", 50).put("completion_tokens", 10)).toString()))
             }
             ApiTranslator(options(server)).use { translator ->
-                val result = translator.translateDetailed(listOf("a", "b", "c", "d"))
+                val checkpoints = mutableListOf<Map<Int, String>>()
+                val result = translator.translateDetailed(listOf("a", "b", "c", "d")) { checkpoints.add(it) }
                 assertEquals(listOf("甲", "乙", "丙", "丁"), result.translations)
+                assertEquals(listOf(mapOf(0 to "甲", 1 to "乙"), mapOf(2 to "丙", 3 to "丁")), checkpoints)
                 assertNull(result.error)
                 assertEquals(Usage(200, 1020), result.usage)
             }
@@ -272,6 +313,66 @@ class ApiTranslatorTest {
                 messages.getJSONObject(messages.length() - 1).getString("content")
             }
             assertEquals(listOf("<|1|>a\n<|2|>b\n<|3|>c\n<|4|>d", "<|1|>a\n<|2|>b", "<|1|>c\n<|2|>d"), inputs)
+        }
+    }
+
+    @Test fun splitApiPageCanResumeFromTheCompletedHalfAfterNavigation() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("<|1|>truncated", "length"))
+            server.enqueue(sampleResponse("<|1|>甲"))
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            server.enqueue(sampleResponse("<|1|>乙"))
+            ApiTranslator(options(server)).use { translator ->
+                val oldPage = TranslationPageRequest(2, false)
+                val sources = listOf("a", "b")
+                val completed = mutableMapOf<Int, String>()
+                val worker = async(Dispatchers.IO) {
+                    try {
+                        oldPage.apiCall { translator.translateDetailed(sources) { completed.putAll(it) } }
+                        fail("Old page should have been interrupted")
+                    } catch (_: SupersededTranslationPage) { }
+                }
+                try {
+                    repeat(3) { assertNotNull(withContext(Dispatchers.IO) { server.takeRequest(3, TimeUnit.SECONDS) }) }
+                } finally { oldPage.supersede() }
+                withTimeout(3000) { worker.await() }
+                assertEquals(mapOf(0 to "甲"), completed)
+                val missing = sources.filterIndexed { index, _ -> index !in completed }
+                assertEquals(listOf("乙"), translator.translate(missing))
+                val body = server.takeRequest(1, TimeUnit.SECONDS)!!.body.readUtf8()
+                val messages = JSONObject(body).getJSONArray("messages")
+                assertEquals("<|1|>b", messages.getJSONObject(1).getString("content"))
+            }
+        }
+    }
+
+    @Test fun unexpectedRegionDoesNotBecomeACompletedSplitBatch() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("truncated", "length"))
+            server.enqueue(sampleResponse("<|1|>甲\n<|2|>越界"))
+            server.enqueue(sampleResponse("<|1|>乙"))
+            ApiTranslator(options(server)).use { translator ->
+                val checkpoints = mutableListOf<Map<Int, String>>()
+                val result = translator.translateDetailed(listOf("first", "second")) { checkpoints.add(it) }
+                assertEquals(listOf(mapOf(1 to "乙")), checkpoints)
+                assertEquals(listOf("first", "乙"), result.translations)
+                assertEquals(setOf(0), result.missingIndices)
+            }
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test fun outputLimitThrownByTheCheckpointDoesNotRetryAnAcceptedRequest() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("<|1|>甲\n<|2|>乙"))
+            ApiTranslator(options(server)).use { translator ->
+                val failure = com.hippo.ehviewer.translation.engine.TranslationOutputLimitException()
+                val received = runCatching {
+                    translator.translateDetailed(listOf("a", "b")) { throw failure }
+                }.exceptionOrNull()
+                assertSame(failure, received)
+            }
+            assertEquals(1, server.requestCount)
         }
     }
 

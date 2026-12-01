@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gallery_update_page_count">更新 %1$d ページ</string>
+    <string name="gallery_update_all_pages_reusable">今回の更新では、すべてのページに再利用できるローカル画像がありました。</string>
+    <string name="gallery_update_pages_unavailable">今回の更新分には、ローカルで読める画像がありません。</string>
+    <string name="gallery_update_log_additions_unknown">最新のローカル版で一部のページ識別情報が見つからないため、更新ページをまだ確定できません。</string>
     <string name="gallery_update_history_missing_gallery_title">GID: %1$d\nギャラリーは削除または更新されました</string>
     <string name="gallery_update_history_title">ギャラリー更新履歴</string>
     <string name="gallery_update_history_all_empty">保存されたギャラリー更新履歴はありません</string>
@@ -10,20 +14,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">ギャラリー GID %1$d のトークンが保存されていないため、詳細を読み込めません。</string>
     <string name="settings_gallery_update_record_limit">更新履歴の保存件数</string>
-    <string name="gallery_read_updates">追加ページのみ読む</string>
+    <string name="gallery_read_updates">更新分のみ読む</string>
     <string name="gallery_update_log">更新ログ</string>
     <string name="gallery_update_log_time">更新日時</string>
     <string name="gallery_update_log_target">更新先ギャラリー：%1$d</string>
-    <string name="gallery_update_log_legacy_notice">この古い履歴にはページ識別情報が保存されていないため、追加ページを開けません。</string>
-    <string name="gallery_update_log_no_added">この更新には追加ページがありません。</string>
-    <string name="gallery_update_log_added">追加：</string>
+    <string name="gallery_update_log_legacy_notice">この古い記録にはページ識別情報が保存されていないため、更新ページを開けません。</string>
+    <string name="gallery_update_log_no_added">今回の更新には読めるページがありません。</string>
+    <string name="gallery_update_log_added">更新ページ：</string>
     <string name="gallery_update_log_deleted">削除：</string>
     <string name="gallery_update_log_none">なし</string>
-    <string name="gallery_update_log_incomplete">ページ情報が不完全なため、追加と削除を正確に判定できません。</string>
+    <string name="gallery_update_log_incomplete">ページ情報が不完全なため、更新または削除されたページを正確に判定できません。</string>
     <string name="gallery_update_log_versions">バージョン履歴を表示</string>
     <string name="gallery_update_log_loading">更新履歴を読み込み中…</string>
     <string name="gallery_update_log_unavailable">更新履歴は利用できなくなりました</string>
-    <string name="gallery_update_reader_progress">追加 %1$d/%2$d · p%3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">更新 %1$d/%2$d · p%3$d/%4$d</string>
     <string name="gallery_update_finalizing">ギャラリー更新を仕上げ中</string>
     <string name="gallery_update_finalization_failed">ダウンロードは完了しましたが、更新の仕上げに失敗しました。ギャラリー詳細から再試行してください。</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -72,14 +76,22 @@
     <string name="gallery_update_error_interrupted">前回の更新はダウンロード完了前に中断されました。再試行して続行してください。</string>
     <string name="gallery_update_error_tokens">ギャラリー GID %1$d のページトークンが不完全なため、読書位置の基準を正確に特定できません。</string>
     <string name="gallery_update_error_progress_save">引き継いだ読書位置をディスクとローカルキャッシュに保存・検証できませんでした。</string>
-    <string name="gallery_update_log_read">この更新を読む</string>
     <string name="gallery_update_log_history">更新履歴を表示</string>
     <string name="gallery_update_history_local_notice">現在のローカル版に残っていて読み取れる追加ページのみを、現在のページ順で開きます。後の更新で削除されたページやローカルにないページはスキップします。上の件数とページ番号は元の更新内容です。更新ごとに読書位置が保存されます。</string>
     <string name="gallery_update_history_no_local">現在のローカルギャラリーは利用できないか、更新中です。</string>
-    <string name="gallery_update_history_no_pages">この更新の追加ページはローカルで読めなくなりました。後の版で削除されたか、ローカルにない可能性があります。ページトークンの記録がない古い履歴は、元のローカル版でのみ読めます。</string>
+    <string name="gallery_update_history_no_pages">今回の更新分には、ローカルで読める画像がありません。後のバージョンでページが削除されたか、ローカルファイルがない可能性があります。ページトークンが保存されていない古い記録は、元のローカル版でのみ読めます。</string>
     <string name="gallery_update_history_incomplete">ページ情報が不完全</string>
     <string name="gallery_update_history_empty">このバージョン系列の更新履歴はありません。保存件数の制限で古い履歴が削除された可能性があります。</string>
     <string name="gallery_updated">更新済み</string>
     <string name="gallery_read_full">ギャラリー全体を読む</string>
     <string name="gallery_update_record_invalid">無効な更新記録</string>
+    <string name="gallery_update_preview_title">更新プレビュー</string>
+    <string name="gallery_update_preview_checking">更新を確認中 . . .</string>
+    <string name="gallery_update_preview_cancel">タップしてキャンセル</string>
+    <string name="gallery_update_preview_confirm">更新する</string>
+    <string name="gallery_update_preview_later">後で</string>
+    <string name="gallery_update_preview_added">追加（新版のページ番号）</string>
+    <string name="gallery_update_preview_deleted">削除（旧版のページ番号）</string>
+    <string name="gallery_update_preview_totals">旧版 %1$d ページ · 新版 %2$d ページ</string>
+    <string name="gallery_update_preview_source_changed">端末の旧版が変更されました。更新をもう一度確認してください。</string>
 </resources>

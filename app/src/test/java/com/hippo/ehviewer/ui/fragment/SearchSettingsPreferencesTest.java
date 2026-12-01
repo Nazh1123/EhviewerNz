@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import android.app.Activity;
 import android.app.Application;
 import android.content.res.XmlResourceParser;
+import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.View;
 import androidx.fragment.app.FragmentActivity;
@@ -146,6 +147,15 @@ public class SearchSettingsPreferencesTest {
         androidx.appcompat.app.AlertDialog dialog = (androidx.appcompat.app.AlertDialog)
                 org.robolectric.shadows.ShadowDialog.getLatestDialog();
         android.widget.EditText input = findInput(dialog.getWindow().getDecorView());
+        TypedValue preferredPadding = new TypedValue();
+        assertTrue(dialog.getContext().getTheme().resolveAttribute(
+                androidx.appcompat.R.attr.dialogPreferredPadding, preferredPadding, true));
+        int horizontalPadding = TypedValue.complexToDimensionPixelSize(
+                preferredPadding.data, dialog.getContext().getResources().getDisplayMetrics());
+        View inputContainer = (View) input.getParent();
+        assertTrue(horizontalPadding > 0);
+        assertEquals(horizontalPadding, inputContainer.getPaddingLeft());
+        assertEquals(horizontalPadding, inputContainer.getPaddingRight());
         for (String invalid : new String[]{"5.01", "4.501", "-1"}) {
             input.setText(invalid);
             dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();

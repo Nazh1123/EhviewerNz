@@ -6,6 +6,8 @@ import android.content.pm.ActivityInfo;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import android.view.View;
+import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.ReaderKeyProfiles;
 import com.hippo.ehviewer.Settings;
 import com.hippo.lib.glgallery.GalleryPageView;
@@ -65,6 +67,16 @@ public class ReaderOrientationGestureTest {
         profiles.active().orientationSwipe = direction;
         profiles.save();
         ReflectionHelpers.callInstanceMethod(activity, "applyReaderKeyProfile");
+    }
+
+    @Test public void eglFallbackReplacesReaderContentAndCanBeClosed() {
+        activity.setTheme(R.style.AppTheme_Gallery);
+        ReflectionHelpers.callInstanceMethod(activity, "showGlFallbackView");
+        assertNull(ReflectionHelpers.getField(activity, "mGalleryView"));
+        View close = activity.findViewById(R.id.gl_fallback_close);
+        assertNotNull(close);
+        assertTrue(close.performClick());
+        assertTrue(activity.isFinishing());
     }
 
     @Test public void upwardGestureSwitchesOrientationWhenConfigured() {

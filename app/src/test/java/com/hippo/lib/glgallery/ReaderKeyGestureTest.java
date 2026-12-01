@@ -4,6 +4,8 @@ import android.app.Application;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
+import com.hippo.lib.glview.glrenderer.GLCanvas;
+import com.hippo.lib.glview.util.GalleryUtils;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -118,6 +120,132 @@ public class ReaderKeyGestureTest {
         tap(recognizer, 900, 501);
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400));
         assertEquals(Arrays.asList("onSingleTapConfirmed", "onSingleTapConfirmed"), callbacks);
+    }
+
+    @Test public void holdingSecondTouchOnlyDispatchesLongPress() {
+        List<KeyAction> actions = recordReaderKeyActions();
+        normal[ReaderKeyMap.RIGHT_TOP * 3 + ReaderKeyMap.LONG_PRESS] = ReaderKeyMap.TOGGLE_TRANSLATION;
+        normal[ReaderKeyMap.RIGHT_TOP * 3 + ReaderKeyMap.DOUBLE_TAP] = ReaderKeyMap.SAVE;
+        view.setReaderKeyMap(new ReaderKeyMap(normal));
+
+        readerTap(875, 250, 250);
+        advanceTouchTime(70);
+        long second = SystemClock.uptimeMillis();
+        readerTouch(second, MotionEvent.ACTION_DOWN, 875, 250);
+        advanceTouchTime(1000);
+        readerTouch(second, MotionEvent.ACTION_UP, 875, 250);
+
+        assertEquals(List.of(new KeyAction(ReaderKeyMap.TOGGLE_TRANSLATION, 2)), actions);
+    }
+
+    @Test public void draggingSecondTouchDoesNotDispatchDoubleTap() {
+        List<KeyAction> actions = recordReaderKeyActions();
+        normal[ReaderKeyMap.RIGHT_TOP * 3 + ReaderKeyMap.DOUBLE_TAP] = ReaderKeyMap.SAVE;
+        view.setReaderKeyMap(new ReaderKeyMap(normal));
+
+        readerTap(875, 250, 250);
+        advanceTouchTime(70);
+        long second = SystemClock.uptimeMillis();
+        readerTouch(second, MotionEvent.ACTION_DOWN, 875, 250);
+        advanceTouchTime(40);
+        readerTouch(second, MotionEvent.ACTION_MOVE, 925, 250);
+        advanceTouchTime(40);
+        readerTouch(second, MotionEvent.ACTION_MOVE, 975, 250);
+        advanceTouchTime(40);
+        readerTouch(second, MotionEvent.ACTION_UP, 975, 250);
+        advanceTouchTime(400);
+
+        assertTrue(actions.isEmpty());
+    }
+
+    @Test public void pendingPageTurnRunsBeforeQuickSaveInAnotherRegion() {
+        List<KeyAction> actions = recordReaderKeyActions();
+        bindDelayedPageTurnAndQuickSave();
+
+        readerTap(900, 498, 498);
+        advanceTouchTime(70);
+        readerTap(900, 502, 502);
+
+        assertEquals(List.of(new KeyAction(ReaderKeyMap.SAVE, 3)), actions);
+        advanceTouchTime(400);
+        assertEquals(List.of(new KeyAction(ReaderKeyMap.SAVE, 3)), actions);
+    }
+
+    @Test public void quickSaveInSameFrameRunsAfterNewPageIsReported() {
+        List<String> events = new ArrayList<>();
+        ReflectionHelpers.setField(view, "mListener", (GalleryView.Listener) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class[]{GalleryView.Listener.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("onUpdateCurrentIndex")) events.add("page " + args[0]);
+                    if (method.getName().equals("onReaderKeyAction") && (int) args[0] == ReaderKeyMap.SAVE) {
+                        events.add("save " + args[1]);
+                    }
+                    return method.getReturnType() == boolean.class ? false : null;
+                }));
+        GLCanvas canvas = (GLCanvas) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class[]{GLCanvas.class}, (proxy, method, args) -> null);
+        Thread previousRenderThread = ReflectionHelpers.getStaticField(GalleryUtils.class, "sCurrentThread");
+        GalleryUtils.setRenderThread();
+        try {
+            attachLayout().setCurrentIndex(2);
+            view.requestFill();
+            bindDelayedPageTurnAndQuickSave();
+            view.render(canvas);
+            assertEquals(2, view.getCurrentIndex());
+            view.findPageByIndex(2).setError(null, view);
+            view.findPageByIndex(3).setError(null, view);
+            events.clear();
+
+            view.onSingleTapConfirmed(900, 498);
+            view.onSingleTapUp(900, 502);
+            view.render(canvas);
+
+            assertEquals(List.of("page 3", "save 3"), events);
+        } finally {
+            ReflectionHelpers.setStaticField(GalleryUtils.class, "sCurrentThread", previousRenderThread);
+        }
+    }
+
+    @Test public void nearBoundaryTapsInDifferentRegionsUseTheirDownPositions() {
+        List<KeyAction> actions = recordReaderKeyActions();
+        normal[ReaderKeyMap.RIGHT_TOP * 3 + ReaderKeyMap.TAP] = ReaderKeyMap.TOGGLE_TRANSLATION;
+        normal[ReaderKeyMap.RIGHT_BOTTOM * 3 + ReaderKeyMap.TAP] = ReaderKeyMap.SWITCH_PROFILE;
+        normal[ReaderKeyMap.RIGHT_BOTTOM * 3 + ReaderKeyMap.DOUBLE_TAP] = ReaderKeyMap.SAVE;
+        view.setReaderKeyMap(new ReaderKeyMap(normal));
+
+        readerTap(900, 498, 502);
+        advanceTouchTime(70);
+        readerTap(900, 502, 502);
+        advanceTouchTime(400);
+
+        assertEquals(List.of(new KeyAction(ReaderKeyMap.TOGGLE_TRANSLATION, 2),
+                new KeyAction(ReaderKeyMap.SWITCH_PROFILE, 2)), actions);
+    }
+
+    @Test public void doubleTapUsesTheMatchedRegionWhenSecondTouchEndsAcrossBoundary() {
+        List<KeyAction> actions = recordReaderKeyActions();
+        normal[ReaderKeyMap.RIGHT_TOP * 3 + ReaderKeyMap.DOUBLE_TAP] = ReaderKeyMap.SAVE;
+        normal[ReaderKeyMap.RIGHT_BOTTOM * 3 + ReaderKeyMap.DOUBLE_TAP] = ReaderKeyMap.SWITCH_PROFILE;
+        view.setReaderKeyMap(new ReaderKeyMap(normal));
+
+        readerTap(900, 498, 498);
+        advanceTouchTime(70);
+        readerTap(900, 498, 502);
+        advanceTouchTime(400);
+
+        assertEquals(List.of(new KeyAction(ReaderKeyMap.SAVE, 2)), actions);
+    }
+
+    @Test public void distantTapsInTheSameRegionBothDispatchSingleActions() {
+        List<KeyAction> actions = recordReaderKeyActions();
+        normal[ReaderKeyMap.RIGHT_TOP * 3 + ReaderKeyMap.TAP] = ReaderKeyMap.SAVE;
+        view.setReaderKeyMap(new ReaderKeyMap(normal));
+
+        readerTap(900, 100, 100);
+        advanceTouchTime(70);
+        readerTap(900, 400, 400);
+        advanceTouchTime(400);
+
+        assertEquals(List.of(new KeyAction(ReaderKeyMap.SAVE, 2), new KeyAction(ReaderKeyMap.SAVE, 2)), actions);
     }
 
     @Test public void conditionalPreviousSaveEligibilityTracksPlaybackDirectionAndFirstPage() {
@@ -392,6 +520,47 @@ public class ReaderKeyGestureTest {
                 }
             }
         }
+    }
+
+    private record KeyAction(int action, int page) { }
+
+    private void bindDelayedPageTurnAndQuickSave() {
+        normal[ReaderKeyMap.RIGHT_TOP * 3 + ReaderKeyMap.TAP] = ReaderKeyMap.NEXT;
+        normal[ReaderKeyMap.RIGHT_BOTTOM * 3 + ReaderKeyMap.TAP] = ReaderKeyMap.SAVE;
+        normal[ReaderKeyMap.RIGHT_BOTTOM * 3 + ReaderKeyMap.DOUBLE_TAP] = ReaderKeyMap.NONE;
+        view.setReaderKeyMap(new ReaderKeyMap(normal));
+    }
+
+    private List<KeyAction> recordReaderKeyActions() {
+        attachLayout().setCurrentIndex(2);
+        List<KeyAction> actions = new ArrayList<>();
+        ReflectionHelpers.setField(view, "mListener", (GalleryView.Listener) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class[]{GalleryView.Listener.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("onReaderKeyAction")) {
+                        actions.add(new KeyAction((int) args[0], (int) args[1]));
+                    }
+                    return method.getReturnType() == boolean.class ? false : null;
+                }));
+        return actions;
+    }
+
+    private void readerTap(float x, float downY, float upY) {
+        long down = SystemClock.uptimeMillis();
+        readerTouch(down, MotionEvent.ACTION_DOWN, x, downY);
+        advanceTouchTime(10);
+        readerTouch(down, MotionEvent.ACTION_UP, x, upY);
+    }
+
+    private void readerTouch(long down, int action, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        view.dispatchTouchEvent(event);
+        event.recycle();
+        ReflectionHelpers.callInstanceMethod(view, "dispatchMethod");
+    }
+
+    private void advanceTouchTime(long millis) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis));
+        ReflectionHelpers.callInstanceMethod(view, "dispatchMethod");
     }
 
     private ReaderKeyMap mapWithBoundary(int[] keys, float position) {

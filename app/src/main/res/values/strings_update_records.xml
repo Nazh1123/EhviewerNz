@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gallery_update_page_count">Update pages: %1$d</string>
+    <string name="gallery_update_all_pages_reusable">All pages in this update had reusable local images.</string>
+    <string name="gallery_update_pages_unavailable">No local images from this update are currently readable.</string>
     <string name="gallery_updated">Updated</string>
     <string name="gallery_update_history_missing_gallery_title">GID: %1$d\nGallery has been deleted or updated</string>
     <string name="gallery_update_history_title">Gallery update history</string>
@@ -18,12 +21,13 @@
     <string name="gallery_update_log">Update log</string>
     <string name="gallery_update_log_time">Updated at</string>
     <string name="gallery_update_log_target">Target gallery: %1$d</string>
-    <string name="gallery_update_log_legacy_notice">This older record has no saved page identities, so its added pages cannot be opened.</string>
-    <string name="gallery_update_log_no_added">This update has no added pages to read.</string>
-    <string name="gallery_update_log_added">Added:</string>
+    <string name="gallery_update_log_legacy_notice">This older record has no saved page identifiers, so its update pages cannot be opened.</string>
+    <string name="gallery_update_log_no_added">This update has no pages to read.</string>
+    <string name="gallery_update_log_additions_unknown">Some page identifiers are missing from the latest local version, so the update pages cannot be confirmed yet.</string>
+    <string name="gallery_update_log_added">Update pages:</string>
     <string name="gallery_update_log_deleted">Deleted:</string>
     <string name="gallery_update_log_none">None</string>
-    <string name="gallery_update_log_incomplete">Page information is incomplete; additions and deletions cannot be determined reliably.</string>
+    <string name="gallery_update_log_incomplete">Page information is incomplete. The pages updated or deleted cannot be identified reliably.</string>
     <string name="gallery_update_log_versions">View version chain history</string>
     <string name="gallery_update_log_loading">Loading update record…</string>
     <string name="gallery_update_log_unavailable">Update record is no longer available</string>
@@ -68,11 +72,19 @@
     <string name="gallery_update_error_interrupted">The previous update was interrupted before the download finished. Retry to continue.</string>
     <string name="gallery_update_error_tokens">Page tokens for gallery GID %1$d are incomplete; no reliable reading-progress anchor can be found.</string>
     <string name="gallery_update_error_progress_save">Unable to save and verify the migrated reading position on disk and in the local cache.</string>
-    <string name="gallery_update_log_read">Read this update</string>
     <string name="gallery_update_log_history">View update record history</string>
     <string name="gallery_update_history_local_notice">Only added pages that still exist and are readable in the current local version will be opened, in current page order. Pages deleted by later updates or missing locally are skipped. Counts and page numbers above describe the original update. Each update has its own reading progress.</string>
     <string name="gallery_update_history_no_local">The current local gallery is unavailable or still updating.</string>
-    <string name="gallery_update_history_no_pages">No added pages from this update remain readable locally. They may have been deleted in a later version or be missing locally. Older records without page-token snapshots can only be read in their original local version.</string>
+    <string name="gallery_update_history_no_pages">No local images from this update are currently readable. The pages may have been removed in a later version, or their local files may be missing. Older records without page-token snapshots can only be read in their original local version.</string>
     <string name="gallery_update_history_incomplete">Page information incomplete</string>
     <string name="gallery_update_history_empty">No saved update records for this version chain. Older records may have been removed by the record count limit.</string>
+    <string name="gallery_update_preview_title">Update preview</string>
+    <string name="gallery_update_preview_checking">Checking for updates . . .</string>
+    <string name="gallery_update_preview_cancel">Tap to cancel</string>
+    <string name="gallery_update_preview_confirm">Confirm update</string>
+    <string name="gallery_update_preview_later">Not now</string>
+    <string name="gallery_update_preview_added">Added in the new version</string>
+    <string name="gallery_update_preview_deleted">Removed from the old version</string>
+    <string name="gallery_update_preview_totals">Old version: %1$d pages · New version: %2$d pages</string>
+    <string name="gallery_update_preview_source_changed">The local source version changed. Check for updates again.</string>
 </resources>

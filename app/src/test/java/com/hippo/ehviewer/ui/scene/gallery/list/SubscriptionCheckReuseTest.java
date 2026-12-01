@@ -36,11 +36,16 @@ import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
@@ -57,12 +62,14 @@ public class SubscriptionCheckReuseTest {
     private static final List<QuickSearch> bookmarks = new ArrayList<>();
     private static String contextKey;
     private static EhClient client;
+    private static Executor historyExecutor;
     private SubscriptionUpdateManager manager;
 
     @Before public void setUp() throws Exception {
         flushResultWrites();
         requests.clear();
         bookmarks.clear();
+        historyExecutor = Runnable::run;
         contextKey = "account-a";
         Context context = RuntimeEnvironment.getApplication();
         context.deleteFile("subscription-results-v1.json");
@@ -116,6 +123,75 @@ public class SubscriptionCheckReuseTest {
         assertTrue(manager.checkForUpdates(false));
         assertFalse(requests.isEmpty());
         for (EhRequest request : requests) assertTrue(request.isBackground());
+    }
+
+    @Test public void backgroundHistoryFinishesBeforePublishingCountsAndReleasesTheSources() throws Exception {
+        seedEh(page(100, null).galleryInfoList);
+        List<SubscriptionUpdateManager.CheckResult> delivered = new ArrayList<>();
+        manager.setListener(listener(delivered));
+        ArrayDeque<Runnable> history = new ArrayDeque<>();
+        historyExecutor = history::addLast;
+
+        start(false);
+        assertTrue(requests.isEmpty());
+        runHistoryTask(history);
+        assertTrue(requests.isEmpty());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, requests.size());
+
+        succeed(0, page(200, null));
+        assertTrue(manager.isChecking());
+        assertEquals(0, manager.getSnapshot().ehCount);
+        runHistoryTask(history);
+        assertTrue(manager.isChecking());
+        assertEquals(1, manager.getSnapshot().ehCount);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(((List<?>) ReflectionHelpers.getField(manager, "mSources")).isEmpty());
+        assertTrue(delivered.isEmpty());
+
+        runHistoryTask(history);
+        assertTrue(manager.isChecking());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(manager.isChecking());
+        assertEquals(1, delivered.size());
+        assertEquals(1, delivered.get(0).snapshot.ehCount);
+        assertEquals(1, delivered.get(0).newEhCount);
+        assertTrue(history.isEmpty());
+    }
+
+    @Test public void cancellationDiscardsQueuedHistoryBeforeStartingAnotherCheck() throws Exception {
+        seedEh(page(100, null).galleryInfoList);
+        start(false);
+        ArrayDeque<Runnable> history = new ArrayDeque<>();
+        historyExecutor = history::addLast;
+        List<SubscriptionUpdateManager.RecentCheckResult> delivered = new ArrayList<>();
+        assertTrue(manager.awaitCurrentCheck(delivered::add));
+
+        succeed(0, page(200, null));
+        manager.cancelCheck();
+        start(true);
+        assertEquals(Collections.singletonList(null), delivered);
+        runHistoryTask(history); // Cancelled page.
+        runHistoryTask(history); // Refresh badges after cancelling.
+        runHistoryTask(history); // Prepare the new round.
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(2, requests.size());
+        assertTrue(manager.getUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION).isEmpty());
+
+        succeed(1, page(300, null));
+        runHistoryTask(history);
+        shadowOf(Looper.getMainLooper()).idle();
+        runHistoryTask(history);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(manager.isChecking());
+        assertEquals(Set.of(300L), manager.getCachedUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION));
+        assertTrue(history.isEmpty());
+    }
+
+    private static void runHistoryTask(ArrayDeque<Runnable> history) throws Exception {
+        FutureTask<Void> task = new FutureTask<>(history.removeFirst(), null);
+        new Thread(task, "TestSearchHistory").start();
+        task.get(5, TimeUnit.SECONDS);
     }
 
     @Test public void checkFinishedWithoutVisibleActivityIsDeliveredOnceOnReturn() {
@@ -216,8 +292,7 @@ public class SubscriptionCheckReuseTest {
                 ReflectionHelpers.callInstanceMethod(scene, "handleArgs",
                         ReflectionHelpers.ClassParameter.from(android.os.Bundle.class, args));
                 ReflectionHelpers.callInstanceMethod(scene, "markSubscriptionOpened");
-                SubscriptionUpdateManager.RecentCheckResult cached =
-                        ReflectionHelpers.getField(scene, "mRecentCheckResult");
+                SubscriptionUpdateManager.RecentCheckResult cached = savedEntryResult(scene);
                 int before = requests.size();
                 var coordinator = refresh(mode == ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION, cached);
                 if (force) {
@@ -330,7 +405,13 @@ public class SubscriptionCheckReuseTest {
         ReflectionHelpers.callInstanceMethod(scene, "handleArgs",
                 ReflectionHelpers.ClassParameter.from(android.os.Bundle.class, args));
         ReflectionHelpers.callInstanceMethod(scene, "markSubscriptionOpened");
-        return ReflectionHelpers.getField(scene, "mRecentCheckResult");
+        return savedEntryResult(scene);
+    }
+
+    private static SubscriptionUpdateManager.RecentCheckResult savedEntryResult(GalleryListScene scene) {
+        CompletableFuture<SubscriptionUpdateManager.RecentCheckResult> pending =
+                ReflectionHelpers.getField(scene, "mSavedSubscriptionResult");
+        return pending == null ? null : pending.join();
     }
 
     @Test public void openingDuringEitherCheckWaitsWithoutCancellingOrAddingRequests() {
@@ -1406,6 +1487,88 @@ public class SubscriptionCheckReuseTest {
         assertEquals(1, requests.size()); coordinator.cancel();
     }
 
+    @Test public void reopeningAndPagingAnOlderSnapshotPreserveLaterUnreadResults() throws Exception {
+        enableBookmark();
+        seedEh(page(100, null).galleryInfoList);
+        start(true);
+        String next = "https://e-hentai.org/watched?next=200";
+        succeed(0, datedPage(200, "2026-09-21 00:00", next));
+        succeed(1, page(190, null));
+        var older = datedPage(150, "2026-09-20 00:01", null);
+        succeed(2, older);
+        int mode = ListUrlBuilder.MODE_GLOBAL_SUBSCRIPTION;
+        var first = manager.getReusableCheckResult(mode).displaySnapshot(mode);
+        assertEquals(Set.of(200L), first.unreadGids());
+        assertEquals(Set.of(150L, 200L), manager.getUnreadGalleryGids(mode));
+
+        start(true);
+        var newer = datedPage(300, "2026-09-22 00:00", null);
+        newer.galleryInfoList.addAll(first.galleries);
+        newer.galleryInfoList.addAll(older.galleryInfoList);
+        newer.rawResultCount = 3;
+        newer.rawTailPosted = older.rawTailPosted;
+        newer.rawTailGid = older.rawTailGid;
+        succeed(3, newer);
+        requests.get(4).getCallback().onFailure(new IllegalArgumentException("bad query"));
+        assertFalse(manager.isChecking());
+        assertEquals(Set.of(150L, 200L, 300L), manager.getUnreadGalleryGids(mode));
+
+        flushResultWrites();
+        manager = new SubscriptionUpdateManager(RuntimeEnvironment.getApplication());
+        var saved = manager.getReusableCheckResult(mode);
+        var snapshot = saved.displaySnapshot(mode);
+        assertEquals(Set.of(200L), snapshot.unreadGids());
+        manager.acknowledgeSnapshot(snapshot);
+        assertEquals(Set.of(300L), manager.getUnreadGalleryGids(mode));
+
+        var coordinator = refresh(true, saved);
+        coordinator.loadMore(2, 0);
+        assertEquals(next, requests.get(5).getArgs()[0]);
+        succeed(5, older);
+        assertEquals(Set.of(300L), manager.getUnreadGalleryGids(mode));
+        try (SearchUpdateStore store = SearchUpdateStore.open()) {
+            assertEquals(GallerySeenState.postedMinute("2026-09-22 00:00"),
+                    store.read(contextKey, "eh-subscription").head);
+        }
+        coordinator.cancel();
+    }
+
+    @Test public void exhaustedAutomaticRetriesKeepTheFailedPageAvailableForManualRetry() {
+        var errors = new ArrayList<Exception>();
+        var batches = new ArrayList<List<Long>>();
+        var coordinator = new BookmarkSubscriptionCoordinator(client, new BookmarkSubscriptionCoordinator.Listener() {
+            @Override public void onBookmarkSubscriptionBatch(int task, List<GalleryInfo> data,
+                    boolean more, boolean refresh, boolean empty, boolean partial) {
+                assertFalse(partial);
+                batches.add(data.stream().map(g -> g.gid).toList());
+            }
+            @Override public void onBookmarkSubscriptionFailure(int task, Exception error) { errors.add(error); }
+        });
+        coordinator.refresh(1, List.of(), true, null, 0);
+        var first = page(200, null);
+        first.pages = 3;
+        succeed(0, first);
+        coordinator.loadMore(2, 0);
+        String failedUrl = (String) requests.get(1).getArgs()[0];
+        for (int i = 1; i <= 3; i++) {
+            assertEquals(failedUrl, requests.get(i).getArgs()[0]);
+            requests.get(i).getCallback().onFailure(new java.io.IOException("offline"));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        }
+        assertEquals(1, errors.size());
+        assertEquals(4, requests.size());
+        coordinator.loadMore(3, 0);
+        assertEquals(failedUrl, requests.get(4).getArgs()[0]);
+        var recovered = page(150, null);
+        recovered.pages = 3;
+        succeed(4, recovered);
+        coordinator.loadMore(4, 0);
+        assertNotEquals(failedUrl, requests.get(5).getArgs()[0]);
+        succeed(5, page(100, null));
+        assertEquals(List.of(List.of(200L), List.of(150L), List.of(100L)), batches);
+        coordinator.cancel();
+    }
+
     @Test public void failedInteractiveRefreshDoesNotReplaceTheFrozenSnapshot() {
         enableBookmark(); start(true);
         succeed(0, page(200, null)); succeed(1, page(199, null));
@@ -1509,6 +1672,7 @@ public class SubscriptionCheckReuseTest {
     @Implements(EhApplication.class)
     public static class AppShadow {
         @Implementation protected static EhClient getEhClient(Context context) { return client; }
+        @Implementation protected static Executor getSearchHistoryExecutor() { return historyExecutor; }
         @Implementation protected static ExecutorService getExecutorService(Context context) {
             return new AbstractExecutorService() {
                 @Override public void execute(Runnable command) { command.run(); }

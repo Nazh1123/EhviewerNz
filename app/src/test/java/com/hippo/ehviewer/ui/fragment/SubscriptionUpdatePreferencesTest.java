@@ -53,7 +53,7 @@ public class SubscriptionUpdatePreferencesTest {
     @Test
     public void parentSwitchControlsAllThreeChildrenAndCancelDoesNotPersistEdits() {
         AlertDialog dialog = SubscriptionUpdatePreferences.showDialog(activity,
-                saves::incrementAndGet, managements::incrementAndGet);
+                saves::incrementAndGet, managements::incrementAndGet, () -> fail("Settings opened"));
         SwitchCompat automatic = dialog.findViewById(R.id.auto_subscription_updates);
         SwitchCompat eh = dialog.findViewById(R.id.auto_subscription_updates_eh);
         SwitchCompat bookmark = dialog.findViewById(R.id.auto_subscription_updates_bookmark);
@@ -75,7 +75,7 @@ public class SubscriptionUpdatePreferencesTest {
         assertEquals(bookmark.getCurrentTextColor(), interval.getCurrentTextColor());
         eh.setChecked(false);
         interval.setText("15");
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        dialog.findViewById(R.id.subscription_update_cancel_action).performClick();
         ShadowLooper.idleMainLooper();
         assertFalse(Settings.getAutoSubscriptionUpdates());
         assertTrue(Settings.getAutoSubscriptionUpdatesEh());
@@ -86,18 +86,18 @@ public class SubscriptionUpdatePreferencesTest {
     @Test
     public void invalidIntervalKeepsDialogOpenAndValidSaveUpdatesAllSharedSettings() {
         AlertDialog dialog = SubscriptionUpdatePreferences.showDialog(activity,
-                saves::incrementAndGet, managements::incrementAndGet);
+                saves::incrementAndGet, managements::incrementAndGet, () -> fail("Settings opened"));
         ((SwitchCompat) dialog.findViewById(R.id.auto_subscription_updates)).setChecked(true);
         ((SwitchCompat) dialog.findViewById(R.id.auto_subscription_updates_eh)).setChecked(false);
         EditText interval = dialog.findViewById(R.id.auto_subscription_update_interval);
         interval.setText("0");
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        dialog.findViewById(R.id.subscription_update_confirm_action).performClick();
         assertTrue(dialog.isShowing());
         assertNotNull(interval.getError());
         assertFalse(Settings.getAutoSubscriptionUpdates());
         assertEquals(0, saves.get());
         interval.setText("0015");
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        dialog.findViewById(R.id.subscription_update_confirm_action).performClick();
         assertFalse(dialog.isShowing());
         assertTrue(Settings.getAutoSubscriptionUpdates());
         assertFalse(Settings.getAutoSubscriptionUpdatesEh());
@@ -122,7 +122,7 @@ public class SubscriptionUpdatePreferencesTest {
         assertEquals("30", interval.getText());
         assertEquals(30, Settings.getAutoSubscriptionUpdateIntervalMinutes());
         AlertDialog dialog = SubscriptionUpdatePreferences.showDialog(activity,
-                saves::incrementAndGet, managements::incrementAndGet);
+                saves::incrementAndGet, managements::incrementAndGet, () -> fail("Settings opened"));
         assertEquals("30", ((EditText) dialog.findViewById(R.id.auto_subscription_update_interval))
                 .getText().toString());
         dialog.dismiss();
@@ -142,10 +142,10 @@ public class SubscriptionUpdatePreferencesTest {
                 .replace(android.R.id.content, fragment).commitNow();
         assertNull(fragment.findPreference(Settings.KEY_SUBSCRIPTION_HOMEPAGE_SCAN));
         AlertDialog dialog = SubscriptionUpdatePreferences.showDialog(activity,
-                saves::incrementAndGet, managements::incrementAndGet);
+                saves::incrementAndGet, managements::incrementAndGet, () -> fail("Settings opened"));
         String resourcePackage = activity.getResources().getResourcePackageName(R.id.auto_subscription_updates);
         assertEquals(0, activity.getResources().getIdentifier("subscription_homepage_scan", "id", resourcePackage));
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        dialog.findViewById(R.id.subscription_update_confirm_action).performClick();
         assertFalse(Settings.getSubscriptionHomepageScan());
         assertFalse(Settings.getAutoSubscriptionUpdates());
         assertEquals(1, saves.get());
@@ -155,11 +155,11 @@ public class SubscriptionUpdatePreferencesTest {
     @Test
     public void managementOpensWithoutSavingPendingChangesEvenWhenIntervalIsInvalid() {
         AlertDialog dialog = SubscriptionUpdatePreferences.showDialog(activity,
-                saves::incrementAndGet, managements::incrementAndGet);
+                saves::incrementAndGet, managements::incrementAndGet, () -> fail("Settings opened"));
         ((SwitchCompat) dialog.findViewById(R.id.auto_subscription_updates)).setChecked(true);
         ((SwitchCompat) dialog.findViewById(R.id.auto_subscription_updates_eh)).setChecked(false);
         ((EditText) dialog.findViewById(R.id.auto_subscription_update_interval)).setText("0");
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+        dialog.findViewById(R.id.subscription_update_manage_action).performClick();
         ShadowLooper.idleMainLooper();
         assertFalse(dialog.isShowing());
         assertEquals(1, managements.get());

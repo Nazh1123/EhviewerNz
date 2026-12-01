@@ -15,6 +15,14 @@
   -->
 
 <resources>
+    <style name="DialogIconButton" parent="Widget.AppCompat.ImageButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:scaleType">center</item>
+        <item name="tint">?attr/colorPrimary</item>
+    </style>
 
     <style name="ActionBarStyle" parent="@style/Widget.AppCompat.ActionBar.Solid">
         <item name="background">?attr/toolbarColor</item>

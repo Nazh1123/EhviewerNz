@@ -1,17 +1,19 @@
 package com.hippo.ehviewer.ui.scene.gallery.detail;
 
+import static com.hippo.ehviewer.ui.dialog.DialogActionLayout.bindIconAction;
+
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
-import android.view.LayoutInflater;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Button;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.ColorUtils;
@@ -71,55 +73,145 @@ final class GalleryUpdateLogDialog {
             }
             section(themed, content, themed.getString(R.string.gallery_update_error_reason),
                     reason, deletedColor);
-        } else if (record.complete) {
-            pageSection(themed, content, R.string.gallery_update_log_added,
-                    record.addedPages, "+", addedColor);
-            pageSection(themed, content, R.string.gallery_update_log_deleted,
-                    record.deletedPages, "-", deletedColor);
+        } else if (record.complete || !record.sourceDeletions.isEmpty()) {
+            pageSection(themed, content, R.string.gallery_update_log_added, "+", addedColor)
+                    .bindAdditions(record);
+            pageSection(themed, content, R.string.gallery_update_log_deleted, "-", deletedColor)
+                    .bindDeletions(record);
         } else {
             section(themed, content, themed.getString(R.string.gallery_update_history_incomplete),
                     themed.getString(R.string.gallery_update_log_incomplete), primary);
         }
-        if (!record.isFailure()) {
-            section(themed, content, themed.getString(R.string.gallery_read_updates),
-                    themed.getString(R.string.gallery_update_history_local_notice), secondary);
-        }
-        View actions = root.findViewById(R.id.gallery_update_log_actions);
+        Button read = root.findViewById(R.id.gallery_update_log_read_action);
         if (readUpdate == null && showHistory == null) {
-            actions.setVisibility(View.GONE);
+            read.setVisibility(View.GONE);
+            root.findViewById(R.id.gallery_update_log_history_action).setVisibility(View.GONE);
         } else {
-            Button read = root.findViewById(R.id.gallery_update_log_read_action);
             read.setEnabled(readUpdate != null && record.complete && !record.isFailure()
                     && record.hasTokenSnapshot() && record.addedPages.length > 0);
             read.setOnClickListener(view -> {
                 if (read.isEnabled() && readUpdate != null) readUpdate.run();
             });
             TextView notice = root.findViewById(R.id.gallery_update_log_read_notice);
-            if (record.complete && !record.isFailure()) {
-                int reason = !record.hasTokenSnapshot() ? R.string.gallery_update_log_legacy_notice
-                        : record.addedPages.length == 0 ? R.string.gallery_update_log_no_added
+            if ((record.complete || !record.sourceDeletions.isEmpty()) && !record.isFailure()) {
+                int reason = !record.hasKnownAdditions() ? R.string.gallery_update_log_additions_unknown
+                        : !record.hasTokenSnapshot() ? R.string.gallery_update_log_legacy_notice
+                        : record.addedPages.length == 0 ? (record.showsLocalCoverage()
+                            ? R.string.gallery_update_all_pages_reusable : R.string.gallery_update_log_no_added)
                         : readUpdate == null ? R.string.gallery_update_history_no_local : 0;
                 if (reason != 0) {
                     notice.setText(reason);
                     notice.setVisibility(View.VISIBLE);
                 }
             }
-            Button history = root.findViewById(R.id.gallery_update_log_history_action);
-            history.setEnabled(showHistory != null);
-            history.setOnClickListener(view -> {
-                if (history.isEnabled() && showHistory != null) showHistory.run();
-            });
         }
         AlertDialog dialog = builder
                 .setTitle(record.isFailure() ? R.string.gallery_update_error_log : R.string.gallery_update_log)
                 .setView(root)
-                .setNeutralButton(R.string.gallery_update_log_versions,
-                        (ignored, which) -> { if (showVersions != null) showVersions.run(); })
-                .setPositiveButton(android.R.string.ok, null)
                 .create();
+        bindFooter(root, dialog, showHistory, showVersions, android.R.string.ok);
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(showVersions != null);
         return dialog;
+    }
+
+    private static void bindFooter(View root, AlertDialog dialog, Runnable showHistory,
+                                   Runnable showVersions, int closeLabel) {
+        bindIconAction(root, R.id.gallery_update_log_history_action, R.string.gallery_update_log_history,
+                showHistory);
+        bindIconAction(root, R.id.gallery_update_log_versions_action, R.string.gallery_update_log_versions,
+                showVersions == null ? null : () -> {
+                    showVersions.run();
+                    dialog.dismiss();
+                });
+        bindIconAction(root, R.id.gallery_update_log_close_action, closeLabel, dialog::dismiss);
+    }
+
+    static final class Preview {
+        final AlertDialog dialog;
+        private final TextView time;
+        private final PageFields added;
+        private final PageFields deleted;
+        private final View checkStatus;
+        private final LinearLayout failureCard;
+        private final TextView failureMessage;
+        private final Button retryCheck;
+        private final Button update;
+
+        Preview(Context host, long gid, Runnable confirm, Runnable history, Runnable versions,
+                Runnable onDismiss) {
+            AlertDialog.Builder builder = new AlertDialog.Builder(host);
+            Context context = builder.getContext();
+            LayoutInflater inflater = LayoutInflater.from(context);
+            View title = inflater.inflate(R.layout.dialog_gallery_update_preview_title, null);
+            checkStatus = title.findViewById(R.id.gallery_update_preview_check_status);
+            View root = inflater.inflate(R.layout.dialog_gallery_update_log, null);
+            LinearLayout content = root.findViewById(R.id.gallery_update_log_content);
+            int secondary = AttrResources.getAttrColor(context, android.R.attr.textColorSecondary);
+            int primary = AttrResources.getAttrColor(context, android.R.attr.textColorPrimary);
+            content.addView(label(context, context.getString(R.string.gallery_update_log_time), 12, secondary));
+            time = label(context, "", 16, primary);
+            content.addView(time);
+            TextView target = label(context, context.getString(R.string.gallery_update_log_target, gid), 12, secondary);
+            target.setPadding(0, 0, 0, dp(context, 12));
+            content.addView(target);
+            added = pageSection(context, content, R.string.gallery_update_log_added,
+                    "+", context.getColor(R.color.deep_green_600));
+            deleted = pageSection(context, content, R.string.gallery_update_log_deleted,
+                    "-", context.getColor(R.color.red_500));
+            failureCard = card(context, 0);
+            failureCard.setGravity(Gravity.CENTER);
+            failureMessage = label(context, "", 14, primary);
+            failureMessage.setGravity(Gravity.CENTER);
+            failureCard.addView(failureMessage);
+            retryCheck = new Button(context);
+            retryCheck.setText(R.string.try_again);
+            failureCard.addView(retryCheck, LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            addCard(context, content, failureCard);
+
+            update = root.findViewById(R.id.gallery_update_log_read_action);
+            update.setText(R.string.gallery_update_preview_confirm);
+            dialog = builder.setCustomTitle(title).setView(root).create();
+            bindIconAction(title, R.id.gallery_update_preview_cancel_check, R.string.gallery_update_preview_cancel,
+                    dialog::dismiss);
+            title.findViewById(R.id.gallery_update_preview_cancel_check).setContentDescription(
+                    context.getString(R.string.gallery_update_preview_checking) + "\n"
+                            + context.getString(R.string.gallery_update_preview_cancel));
+            update.setOnClickListener(v -> {
+                if (!update.isEnabled()) return;
+                confirm.run();
+                dialog.dismiss();
+            });
+            bindFooter(root, dialog, () -> {
+                dialog.dismiss();
+                history.run();
+            }, versions, R.string.gallery_update_preview_later);
+            dialog.setOnDismissListener(d -> onDismiss.run());
+            checking();
+            dialog.show();
+        }
+
+        void checking() {
+            update.setEnabled(true);
+            checkStatus.setVisibility(View.VISIBLE);
+            failureCard.setVisibility(View.GONE);
+        }
+
+        void ready(GalleryUpdateRecord record, String versionTime) {
+            time.setText(versionTime);
+            added.bindAdditions(record);
+            deleted.bindDeletions(record);
+            checkStatus.setVisibility(View.INVISIBLE);
+            failureCard.setVisibility(View.GONE);
+            update.setEnabled(true);
+        }
+
+        void failed(String error, Runnable retry) {
+            update.setEnabled(false);
+            checkStatus.setVisibility(View.INVISIBLE);
+            failureCard.setVisibility(View.VISIBLE);
+            failureMessage.setText(error);
+            retryCheck.setOnClickListener(v -> retry.run());
+        }
     }
 
     static CharSequence historyName(Context context, GalleryUpdateRecord record, int number) {
@@ -130,20 +222,19 @@ final class GalleryUpdateLogDialog {
         if (!record.complete) return prefix + " · " + context.getString(R.string.gallery_update_history_incomplete);
         SpannableStringBuilder name = new SpannableStringBuilder(prefix + "   ");
         int addedStart = name.length();
-        name.append("+").append(Integer.toString(record.addedPages.length));
+        if (record.showsLocalCoverage()) {
+            name.append(context.getString(R.string.gallery_update_page_count, record.addedPages.length));
+        } else {
+            name.append("+").append(record.hasKnownAdditions() ? Integer.toString(record.addedPages.length) : "—");
+        }
         name.setSpan(new ForegroundColorSpan(context.getColor(R.color.deep_green_600)),
                 addedStart, name.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         name.append(" ");
         int deletedStart = name.length();
-        name.append("-").append(Integer.toString(record.deletedPages.length));
+        name.append("-").append(record.hasKnownDeletions() ? Integer.toString(record.deletedPages.length) : "—");
         name.setSpan(new ForegroundColorSpan(context.getColor(R.color.red_500)),
                 deletedStart, name.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return name;
-    }
-
-    private static String pages(Context context, int[] pages) {
-        return pages.length == 0 ? context.getString(R.string.gallery_update_log_none)
-                : GalleryUpdateRecord.formatPages(pages);
     }
 
     private static void section(Context context, LinearLayout content, String title,
@@ -154,20 +245,22 @@ final class GalleryUpdateLogDialog {
         addCard(context, content, card);
     }
 
-    private static void pageSection(Context context, LinearLayout content, int title,
-                                    int[] pageNumbers, String sign, int color) {
+    private static PageFields pageSection(Context context, LinearLayout content, int title,
+                                          String sign, int color) {
         LinearLayout card = card(context, color);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setBaselineAligned(false);
         LinearLayout details = new LinearLayout(context);
         details.setOrientation(LinearLayout.VERTICAL);
-        details.addView(heading(context, context.getString(title),
-                AttrResources.getAttrColor(context, android.R.attr.textColorSecondary)));
-        details.addView(body(context, pages(context, pageNumbers), true));
+        TextView titleView = heading(context, context.getString(title),
+                AttrResources.getAttrColor(context, android.R.attr.textColorSecondary));
+        details.addView(titleView);
+        TextView numbers = body(context, "", true);
+        details.addView(numbers);
         card.addView(details, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
-        TextView count = label(context, sign + pageNumbers.length, 44, color);
+        TextView count = label(context, "", 44, color);
         count.setTypeface(count.getTypeface(), Typeface.BOLD);
         count.setIncludeFontPadding(false);
         count.setGravity(Gravity.TOP | Gravity.END);
@@ -177,9 +270,58 @@ final class GalleryUpdateLogDialog {
         countParams.gravity = Gravity.TOP;
         card.addView(count, countParams);
         addCard(context, content, card);
+        return new PageFields(titleView, numbers, count, sign);
     }
 
-    private static void addCard(Context context, LinearLayout content, LinearLayout card) {
+    private record PageFields(TextView title, TextView numbers, TextView count, String sign) {
+        void bind(int[] indexes) {
+            count.setVisibility(View.VISIBLE);
+            if (indexes.length == 0) numbers.setText(R.string.gallery_update_log_none);
+            else numbers.setText(GalleryUpdateRecord.formatPages(indexes));
+            count.setText(sign + indexes.length);
+        }
+
+        void bindAdditions(GalleryUpdateRecord record) {
+            if (record.hasKnownAdditions()) {
+                bind(record.addedPages);
+            } else {
+                numbers.setText(R.string.gallery_update_log_additions_unknown);
+                count.setText(sign + "—");
+            }
+        }
+
+        void bindDeletions(GalleryUpdateRecord record) {
+            Context context = numbers.getContext();
+            String heading = context.getString(R.string.gallery_update_log_deleted);
+            if (record.sourceDeletions.isEmpty()) {
+                title.setText(record.sourceGid > 0
+                        ? heading + "\u2003" + deletionSource(record.sourceGid, record.oldPages) : heading);
+                bind(record.deletedPages);
+                return;
+            }
+            boolean singleSource = record.sourceDeletions.size() == 1;
+            StringBuilder lines = new StringBuilder();
+            for (var source : record.sourceDeletions) {
+                if (lines.length() > 0) lines.append('\n');
+                String sourceLabel = deletionSource(source.gid(), source.comparisonPages());
+                if (singleSource) heading += "\u2003" + sourceLabel;
+                else lines.append(sourceLabel).append(':');
+                int[] pages = source.pages();
+                if (!source.complete()) lines.append(context.getString(R.string.gallery_update_history_incomplete));
+                else if (pages.length == 0) lines.append(context.getString(R.string.gallery_update_log_none));
+                else lines.append(GalleryUpdateRecord.formatPages(pages));
+            }
+            title.setText(heading);
+            numbers.setText(lines);
+            count.setVisibility(View.GONE);
+        }
+
+        private static String deletionSource(long gid, int comparisonPages) {
+            return gid + "[p" + (comparisonPages > 0 ? Integer.toString(comparisonPages) : "—") + "]";
+        }
+    }
+
+    private static void addCard(Context context, LinearLayout content, View card) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(context, 12);

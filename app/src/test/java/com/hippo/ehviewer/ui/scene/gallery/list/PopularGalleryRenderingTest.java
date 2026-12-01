@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.TextView;
 
 import androidx.appcompat.view.ContextThemeWrapper;
@@ -60,6 +61,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
 
@@ -75,6 +77,7 @@ public class PopularGalleryRenderingTest {
     private static final List<QuickSearch> bookmarks = new ArrayList<>();
     private static FavouriteStatusRouter router;
     private static DownloadManager downloads;
+    private static Executor historyExecutor;
     private static final Set<Long> downloadedGids = new HashSet<>();
     private TestScene scene;
     private ContentLayout content;
@@ -85,6 +88,7 @@ public class PopularGalleryRenderingTest {
     private int revealScrollCount;
 
     @Before public void setUp() throws Exception {
+        historyExecutor = Runnable::run;
         Context app = RuntimeEnvironment.getApplication();
         app.deleteDatabase(SearchUpdateStore.DATABASE);
         SearchUpdateStore.initialize(app);
@@ -342,8 +346,8 @@ public class PopularGalleryRenderingTest {
         ReflectionHelpers.setField(scene, "mShowActionFab", false);
         setDefaultUpdates(true);
         refresh(1, 2);
-        assertNotNull(ReflectionHelpers.getField(actions.findViewById(R.id.popular_actions), "mNoticeAnimator"));
-        assertEquals(View.VISIBLE, actions.findViewById(R.id.popular_actions).getVisibility());
+        assertNotNull(ReflectionHelpers.getField(actions.findViewById(R.id.gallery_list_actions), "mNoticeAnimator"));
+        assertEquals(View.VISIBLE, actions.findViewById(R.id.gallery_list_actions).getVisibility());
         assertEquals(PopularGalleryHistory.CURRENT,
                 (int) ReflectionHelpers.<Integer>getField(scene, "mPopularViewMode"));
         assertEquals(0, scene.lastTip);
@@ -366,7 +370,7 @@ public class PopularGalleryRenderingTest {
         FabLayout menu = actions.findViewById(R.id.fab_layout);
         menu.setExpanded(false, false);
         ReflectionHelpers.setField(scene, "mFabLayout", menu);
-        ReflectionHelpers.setField(scene, "mPopularActions", actions.findViewById(R.id.popular_actions));
+        ReflectionHelpers.setField(scene, "mOutsideActions", actions.findViewById(R.id.gallery_list_actions));
         ReflectionHelpers.setField(scene, "mPopularUpdates", actions.findViewById(R.id.popular_updates));
         ReflectionHelpers.setField(scene, "mPopularPrevious", actions.findViewById(R.id.popular_previous));
         ReflectionHelpers.setField(scene, "mPopularUpdatesMenu", actions.findViewById(R.id.popular_updates_menu));
@@ -504,14 +508,63 @@ public class PopularGalleryRenderingTest {
         assertEquals(1, revealScrollCount);
     }
 
-    @Test public void normalSearchNextPageStillUsesTheSameScrollFeedback() {
+    @Test public void normalSearchWithRetainedCandidatesInsertsOnlyTheNextPage() {
         builder.setMode(ListUrlBuilder.MODE_NORMAL);
+        ReflectionHelpers.setField(scene, "mRetainsRatingCandidates", true);
+        refresh(1, 2);
+        assertEquals(0, builder.getEffectiveMinRatingHundredths());
+
+        List<List<Integer>> insertions = new ArrayList<>();
+        adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override public void onChanged() {
+                fail("Appending an unfiltered page must not refresh the whole adapter");
+            }
+
+            @Override public void onItemRangeInserted(int positionStart, int itemCount) {
+                insertions.add(List.of(positionStart, itemCount));
+            }
+        });
         helper.doGetData(ContentLayout.ContentHelper.TYPE_NEXT_PAGE_KEEP_POS, 1,
                 ContentLayout.ContentHelper.REFRESH_TYPE_FOOTER);
-        helper.onGetPageData(ReflectionHelpers.getField(helper, "mCurrentTaskId"), 2, 0, galleries(3, 4));
-        assertEquals(Arrays.asList(1L, 2L, 3L, 4L), visibleIds());
+        GalleryListParser.Result result = new GalleryListParser.Result();
+        result.pages = 2;
+        result.galleryInfoList = galleries(3, 4);
+        result.ratingCandidates = new ArrayList<>(result.galleryInfoList);
+        result.ratingCandidateFloor = 0;
+        ReflectionHelpers.callInstanceMethod(scene, "onGetGalleryListSuccess",
+                ClassParameter.from(GalleryListParser.Result.class, result),
+                ClassParameter.from(int.class, ReflectionHelpers.getField(helper, "mCurrentTaskId")));
+
+        assertEquals(List.of(List.of(2, 2)), insertions);
+        assertEquals(List.of(1L, 2L, 3L, 4L), visibleIds());
         assertEquals(1, revealScrollCount);
         assertFalse(content.getRefreshLayout().isRefreshing());
+    }
+
+    @Test public void cursorPaginationNeedsANextLinkAfterJumpingToTheLastPage() {
+        builder.setMode(ListUrlBuilder.MODE_NORMAL);
+        helper.goTo(-996);
+        int lastPageTask = ReflectionHelpers.getField(helper, "mCurrentTaskId");
+        GalleryListParser.Result result = new GalleryListParser.Result();
+        result.pages = -1;
+        result.nextPage = -1;
+        result.nextHref = "";
+        result.galleryInfoList = galleries(3, 4);
+        helper.onGetPageData(lastPageTask, result, result.galleryInfoList);
+        layout();
+
+        RefreshLayout refreshLayout = content.getRefreshLayout();
+        assertTrue(refreshLayout.isAlmostBottom());
+        RecyclerView.OnScrollListener scroll = ReflectionHelpers.getField(helper, "mOnScrollListener");
+        scroll.onScrolled(recycler, 0, 10);
+        assertEquals(lastPageTask, (int) ReflectionHelpers.<Integer>getField(helper, "mCurrentTaskId"));
+        assertFalse(refreshLayout.isRefreshing());
+        assertFalse(helper.hasNextPage());
+
+        helper.nextHref = "https://e-hentai.org/?next=123";
+        scroll.onScrolled(recycler, 0, 10);
+        assertNotEquals(lastPageTask, (int) ReflectionHelpers.<Integer>getField(helper, "mCurrentTaskId"));
+        assertTrue(refreshLayout.isRefreshing());
     }
 
     @Test public void footerInAllPopularKeepsTheNormalLastPageRefresh() {
@@ -695,6 +748,100 @@ public class PopularGalleryRenderingTest {
         SubscriptionUpdateManager manager = new SubscriptionUpdateManager(scene.getContext());
         ReflectionHelpers.setField(scene, "mSubscriptionUpdateManager", manager);
         return manager;
+    }
+
+    @Test public void searchResponseWaitsForItsHistoryButRendersBeforeSaving() {
+        Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);
+        builder.setMode(ListUrlBuilder.MODE_NORMAL);
+        builder.setKeyword("delayed-history");
+        refresh(3, 2);
+
+        List<Runnable> historyJobs = new ArrayList<>();
+        historyExecutor = historyJobs::add;
+        refresh(5, 3, 2);
+        assertEquals(List.of(3L, 2L), visibleIds());
+
+        historyJobs.remove(0).run(); // Open the history snapshot while the request can complete.
+        assertEquals(List.of(3L, 2L), visibleIds());
+        historyJobs.remove(0).run(); // Resolve the received page against that snapshot.
+        assertEquals(Arrays.asList(5L, null, 3L, 2L), visibleIds());
+        assertEquals(seen(3).minute(),
+                com.hippo.ehviewer.client.SeenGalleryHistory.open(builder).baseline().minute());
+
+        ListUrlBuilder acceptedSearch = builder.clone();
+        builder.setKeyword("another search");
+        helper.refresh();
+        historyJobs.remove(0).run(); // The already displayed search still saves after switching queries.
+        assertEquals(seen(5).minute(),
+                com.hippo.ehviewer.client.SeenGalleryHistory.open(acceptedSearch).baseline().minute());
+    }
+
+    @Test public void historyForAReplacedSearchCannotPublishOrAcknowledgeItsPage() {
+        Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);
+        builder.setMode(ListUrlBuilder.MODE_NORMAL);
+        builder.setKeyword("discarded");
+        ListUrlBuilder discarded = builder.clone();
+        List<Runnable> historyJobs = new ArrayList<>();
+        historyExecutor = historyJobs::add;
+        refresh(80);
+        builder.setKeyword("current");
+        refresh(90);
+        while (!historyJobs.isEmpty()) historyJobs.remove(0).run();
+        assertEquals(List.of(90L), visibleIds());
+        assertFalse(com.hippo.ehviewer.client.SeenGalleryHistory.open(discarded).baseline().initialized());
+    }
+
+    @Test public void subscriptionDividerRemainsThroughSuccessivePagesAfterUnreadAcknowledgement() {
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_EH, true);
+        SubscriptionUpdateManager manager = subscriptionManager(ListUrlBuilder.MODE_SUBSCRIPTION, 7);
+        assertEquals(1, manager.getSnapshot().ehCount);
+        List<Runnable> historyJobs = new ArrayList<>();
+        historyExecutor = historyJobs::add;
+        ReflectionHelpers.callInstanceMethod(scene, "markSubscriptionOpened");
+        helper.refresh();
+        deliverSubscriptionPage(true, 6, 7, 5);
+        historyJobs.remove(0).run();
+        historyJobs.remove(0).run();
+
+        assertEquals(Arrays.asList(7L, null, 6L, 5L), visibleIds());
+        assertEquals(1, manager.getCachedSnapshot().ehCount);
+        historyJobs.remove(0).run(); // Persist the displayed page and acknowledge the captured unread.
+        assertEquals(1, manager.getCachedSnapshot().ehCount);
+        historyJobs.remove(0).run(); // Recompute the sidebar badge from the saved database state.
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, manager.getCachedSnapshot().ehCount);
+
+        assertTrue(helper.requestNextPage());
+        deliverSubscriptionPage(true, 5, 4, 3);
+        while (!historyJobs.isEmpty()) historyJobs.remove(0).run();
+        assertEquals(Arrays.asList(7L, null, 6L, 5L, 4L, 3L), visibleIds());
+
+        assertTrue(helper.requestNextPage());
+        deliverSubscriptionPage(false, 3, 2, 1);
+        while (!historyJobs.isEmpty()) historyJobs.remove(0).run();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(Arrays.asList(7L, null, 6L, 5L, 4L, 3L, 2L, 1L), visibleIds());
+        assertEquals(0, manager.getCachedSnapshot().ehCount);
+        assertFalse(helper.hasNextPage());
+        try (SearchUpdateStore store = SearchUpdateStore.open()) {
+            assertTrue(store.read(SubscriptionSearchContext.key(), "eh-subscription").exhausted);
+            try (var rows = store.getReadableDatabase().rawQuery("SELECT count(*) FROM galleries WHERE posted>0", null)) {
+                assertTrue(rows.moveToFirst());
+                assertEquals(7, rows.getInt(0));
+            }
+        }
+    }
+
+    private void deliverSubscriptionPage(boolean hasNext, long... gids) {
+        GalleryListParser.Result page = new GalleryListParser.Result();
+        page.pages = -1;
+        page.nextPage = -1;
+        page.nextHref = hasNext ? "https://e-hentai.org/watched?next=" + gids[gids.length - 1] : "";
+        page.galleryInfoList = galleries(gids);
+        page.rawTailPosted = page.galleryInfoList.get(page.galleryInfoList.size() - 1).posted;
+        ReflectionHelpers.callInstanceMethod(scene, "onGetGalleryListSuccess",
+                ClassParameter.from(GalleryListParser.Result.class, page),
+                ClassParameter.from(int.class, ReflectionHelpers.getField(helper, "mCurrentTaskId")));
     }
 
     @Test public void viewedSearchUsesPreviousMaximumAndPaginationKeepsTheBoundary() {
@@ -1835,6 +1982,61 @@ public class PopularGalleryRenderingTest {
         dialog.dismiss();
     }
 
+    @Test public void ratingDialogStepsBothRangesWithoutChangingSelectionAndKeepsValuesInBounds() {
+        cacheRatingPages(1);
+        ReflectionHelpers.setField(scene, "mClient", new EhClient(scene.getContext()));
+        ReflectionHelpers.callInstanceMethod(scene, "showRatingSortDialog");
+        androidx.appcompat.app.AlertDialog dialog = latestRatingDialog();
+        EditText pages = dialog.findViewById(R.id.rating_sort_page_count);
+        View pageDecrease = dialog.findViewById(R.id.rating_sort_page_decrease);
+        View pageIncrease = dialog.findViewById(R.id.rating_sort_page_increase);
+        EditText months = dialog.findViewById(R.id.rating_sort_month_count);
+        View monthDecrease = dialog.findViewById(R.id.rating_sort_month_decrease);
+        View monthIncrease = dialog.findViewById(R.id.rating_sort_month_increase);
+        android.widget.RadioGroup range = dialog.findViewById(R.id.rating_sort_range);
+        assertFalse(pages.isEnabled());
+        assertFalse(months.isEnabled());
+        assertTrue(pageIncrease.isEnabled());
+        assertTrue(monthIncrease.isEnabled());
+        pageIncrease.performClick();
+        monthIncrease.performClick();
+        assertEquals("7", pages.getText().toString());
+        assertEquals("2", months.getText().toString());
+        assertEquals(R.id.rating_sort_loaded, range.getCheckedRadioButtonId());
+
+        dialog.findViewById(R.id.rating_sort_pages).performClick();
+        assertTrue(pages.isEnabled());
+        assertTrue(pageDecrease.isEnabled());
+        assertTrue(pageIncrease.isEnabled());
+        pages.setText("198");
+        pageIncrease.performClick();
+        assertEquals("199", pages.getText().toString());
+        pageIncrease.performClick();
+        pageIncrease.performClick();
+        assertEquals("200", pages.getText().toString());
+
+        dialog.findViewById(R.id.rating_sort_months).performClick();
+        assertFalse(pages.isEnabled());
+        assertTrue(pageDecrease.isEnabled());
+        pageDecrease.performClick();
+        assertEquals("199", pages.getText().toString());
+        assertEquals(R.id.rating_sort_months, range.getCheckedRadioButtonId());
+        assertTrue(months.isEnabled());
+        assertTrue(monthDecrease.isEnabled());
+        assertTrue(monthIncrease.isEnabled());
+        monthDecrease.performClick();
+        assertEquals("1", months.getText().toString());
+        months.setText("240");
+        monthIncrease.performClick();
+        assertEquals("240", months.getText().toString());
+        monthDecrease.performClick();
+        assertEquals("239", months.getText().toString());
+        months.setText("");
+        monthIncrease.performClick();
+        assertEquals("1", months.getText().toString());
+        dialog.dismiss();
+    }
+
     private void cacheRatingPages(int count) {
         builder.setMode(ListUrlBuilder.MODE_NORMAL);
         for (int page = 1; page <= count; page++) {
@@ -1964,6 +2166,7 @@ public class PopularGalleryRenderingTest {
     public static class AppShadow extends org.robolectric.shadows.ShadowApplication {
         @Implementation protected static EhClient getEhClient(Context context) { return null; }
         @Implementation protected static ExecutorService getExecutorService(Context context) { return null; }
+        @Implementation protected static Executor getSearchHistoryExecutor() { return historyExecutor; }
         @Implementation protected static DownloadManager getDownloadManager(Context context) { return downloads; }
         @Implementation protected static FavouriteStatusRouter getFavouriteStatusRouter() { return router; }
         @Implementation protected static Conaco<Image> getConaco(Context context) { return null; }

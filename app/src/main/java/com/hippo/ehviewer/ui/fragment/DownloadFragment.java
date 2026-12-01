@@ -103,10 +103,7 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         if (imageResolution != null) {
             imageResolution.setSummary(getString(R.string.settings_download_image_resolution_summary, Settings.getImageResolution()));
         }
-        if (downloadTimeout != null) {
-            String timeoutStr = Settings.getDownloadTimeout() == 0 ? getString(R.string.download_timeout_unlimited) : String.valueOf(Settings.getDownloadTimeout());
-            downloadTimeout.setSummary(getString(R.string.settings_download_timeout_summary, timeoutStr));
-        }
+        updateDownloadTimeoutSummary(downloadTimeout);
         if(preloadImage != null){
             preloadImage.setSummary(getString(R.string.settings_download_preload_image_summary, String.valueOf(Settings.getPreloadImage())));
         }
@@ -326,10 +323,20 @@ public class DownloadFragment extends PreferenceFragmentCompat implements
         }else if (Settings.KEY_DOWNLOAD_TIMEOUT.equals(key)) {
             if (newValue instanceof String) {
                 Settings.setDownloadTimeout(toTimeoutTime(newValue));
+                updateDownloadTimeoutSummary(preference);
             }
             return true;
         }
         return false;
+    }
+
+    private void updateDownloadTimeoutSummary(@Nullable Preference preference) {
+        if (preference == null) {
+            return;
+        }
+        int timeout = Settings.getDownloadTimeout();
+        preference.setSummary(getString(R.string.settings_download_timeout_summary,
+                String.valueOf(timeout == 0 ? Settings.DEFAULT_DOWNLOAD_TIMEOUT : timeout)));
     }
 
     private int toTimeoutTime(Object newValue) {

@@ -4,6 +4,7 @@ import android.app.Application;
 import android.content.Context;
 
 import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.spider.SpiderInfo;
 
 import org.junit.After;
 import org.junit.Before;
@@ -39,6 +40,73 @@ public class GalleryUpdateRecordStoreTest {
         GalleryUpdateManager.UpdatePlan plan = new GalleryUpdateManager.UpdatePlan(gid, source, List.of(source));
         assertTrue(store.stage(plan, () -> new GalleryUpdateRecord(gid, source, 0,
                 2, 5, true, new int[]{1, 3, 4}, new int[0], 0)));
+    }
+
+    @Test public void previewSurvivesReopenAndOnlyEntersHistoryOnCompletion() {
+        var old = new com.hippo.ehviewer.spider.SpiderInfo();
+        old.gid = 100;
+        old.token = "source";
+        old.pages = 1;
+        old.pTokenMap = new android.util.SparseArray<>();
+        old.pTokenMap.put(0, "before");
+        var target = new com.hippo.ehviewer.spider.SpiderInfo();
+        target.pages = 1;
+        target.token = "target";
+        target.pTokenMap = new android.util.SparseArray<>();
+        target.pTokenMap.put(0, "after");
+        var record = GalleryUpdateRecord.compare(200, 100, old, target);
+        store.savePreview(record, old);
+        store.close();
+        store = new GalleryUpdateRecordStore(context);
+        assertNull(store.find(200));
+        assertTrue(store.listSummaries().isEmpty());
+        assertTrue(store.findHistory(200, 100).isEmpty());
+        assertNull(store.findPreview(200, "target", 99, "source"));
+        assertNull(store.findPreview(200, "target", 100, "other"));
+        assertNull(store.findPreview(200, "other", 100, "source"));
+        var cached = store.findPreview(200, "target", 100, "source");
+        assertNotNull(cached);
+        assertArrayEquals(new int[]{0}, cached.addedPages);
+        old.pTokenMap.clear();
+        store.fillPreviewSource(200, "other", old);
+        assertNull(old.pTokenMap.get(0));
+        store.fillPreviewSource(200, "target", old);
+        assertEquals("before", old.pTokenMap.get(0));
+        assertTrue(store.stage(new GalleryUpdateManager.UpdatePlan(200, 100, List.of(100L)), () -> cached));
+        assertTrue(store.listSummaries().isEmpty());
+        assertTrue(store.complete(200, 100));
+        assertEquals(1, store.listSummaries().size());
+        assertTrue(store.find(200).completedAt >= cached.completedAt);
+        assertNull(store.findPreview(200, "target", 100, "source"));
+    }
+
+    @Test public void versionFiveUpgradeClearsOldPreviewsButKeepsHistoryAndConfirmedDrafts() throws Exception {
+        SpiderInfo source = new SpiderInfo();
+        source.gid = 100;
+        source.token = "source";
+        source.pages = 2;
+        source.pTokenMap = new android.util.SparseArray<>();
+        source.pTokenMap.put(0, "old");
+        SpiderInfo target = new SpiderInfo();
+        target.pages = 1;
+        target.token = "target";
+        target.pTokenMap = new android.util.SparseArray<>();
+        target.pTokenMap.put(0, "new");
+        var oldRangePreview = GalleryUpdateRecord.compareSources(200, 100, List.of(
+                new GalleryUpdateRecord.Source(100, 2, GalleryPageRange.parse("1", 2), source)), target);
+        assertFalse(oldRangePreview.hasKnownAdditions());
+        assertTrue(store.saveConfirmed(oldRangePreview, source));
+        stage(300, 100);
+        assertTrue(store.complete(300, 100));
+        store.savePreview(oldRangePreview, source, "range");
+        assertNotNull(store.findPreview(200, "target", 100, "source", "range"));
+        store.getWritableDatabase().setVersion(5);
+        store.close();
+        store = new GalleryUpdateRecordStore(context);
+
+        assertNull(store.findPreview(200, "target", 100, "source", "range"));
+        assertEquals(oldRangePreview.toJson(), store.findConfirmed(200, 100).toJson());
+        assertArrayEquals(new int[]{1, 3, 4}, store.find(300).addedPages);
     }
 
     @Test public void actionMetadataIsPublishedAtCompletionButNotForDrafts() {
@@ -170,7 +238,7 @@ public class GalleryUpdateRecordStoreTest {
             db.setVersion(1);
         }
         store = new GalleryUpdateRecordStore(context);
-        assertEquals(2, store.getReadableDatabase().getVersion());
+        assertEquals(6, store.getReadableDatabase().getVersion());
         assertEquals(123, store.find(200).completedAt);
         assertEquals(2, store.find(200).readingPage);
         assertEquals(0, store.find(200).firstGid);
@@ -275,7 +343,7 @@ public class GalleryUpdateRecordStoreTest {
         assertEquals("token150", cards.get(1).targetToken());
     }
 
-    @Test public void targetTokenSurvivesCleanupFailureAndReopeningWithoutChangingDatabaseVersion() {
+    @Test public void targetTokenSurvivesCleanupFailureAndReopening() {
         GalleryUpdateManager.UpdatePlan plan = new GalleryUpdateManager.UpdatePlan(200, 100, List.of(100L));
         assertTrue(store.stage(plan, () -> new GalleryUpdateRecord(200, 100, 0,
                 2, 5, true, new int[]{1, 3, 4}, new int[0], 0).withTargetToken("target200")));
@@ -287,7 +355,6 @@ public class GalleryUpdateRecordStoreTest {
         store = new GalleryUpdateRecordStore(context);
         assertEquals("target200", store.find(200).targetToken);
         assertEquals("target200", store.listSummaries().get(0).targetToken());
-        assertEquals(2, store.getReadableDatabase().getVersion());
     }
 
     @Test public void failureReplacesPreviousAttemptAndSharesRecordLimit() {

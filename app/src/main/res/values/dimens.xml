@@ -18,6 +18,7 @@
 
     <dimen name="progress_bar_height">24dp</dimen>
     <dimen name="keyline_margin">16dp</dimen>
+    <dimen name="management_drag_handle_margin_end">5dp</dimen>
     <dimen name="progress_padding">18dp</dimen>
     <dimen name="single_max_width">260dp</dimen>
     <dimen name="drawer_max_width">280dp</dimen>
