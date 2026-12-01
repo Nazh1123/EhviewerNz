@@ -1,6 +1,6 @@
 # EhViewerNz 2.0.2.9.1
 
-#### 同步至 [EhViewer[xiaojieonly] 2.0.2.9](https://github.com/xiaojieonly/Ehviewer_CN_SXJ/releases/tag/2.0.2.9)
+#### 基于 [EhViewer[xiaojieonly] 2.0.2.9](https://github.com/xiaojieonly/Ehviewer_CN_SXJ/releases/tag/2.0.2.9)
 
 ## 更新内容
 
