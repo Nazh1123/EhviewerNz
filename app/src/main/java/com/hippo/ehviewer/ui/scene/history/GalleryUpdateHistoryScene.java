@@ -189,7 +189,7 @@ public class GalleryUpdateHistoryScene extends ToolbarScene implements GalleryUp
                     failure = R.string.gallery_update_log_legacy_notice;
                 } else if (loaded.addedPages.length == 0) {
                     failure = loaded.showsLocalCoverage()
-                            ? R.string.gallery_update_no_uncovered : R.string.gallery_update_log_no_added;
+                            ? R.string.gallery_update_all_pages_reusable : R.string.gallery_update_log_no_added;
                 }
             } catch (RuntimeException e) {
                 Log.w("GalleryUpdateHistory", "Unable to load update for reading", e);
@@ -356,7 +356,7 @@ public class GalleryUpdateHistoryScene extends ToolbarScene implements GalleryUp
             boolean additionsKnown = known && entry.addedPages() >= 0;
             SpannableStringBuilder counts = new SpannableStringBuilder();
             String added = entry.localCoverage()
-                    ? context.getString(R.string.gallery_update_uncovered_count, entry.addedPages())
+                    ? context.getString(R.string.gallery_update_page_count, entry.addedPages())
                     : "+" + (additionsKnown ? entry.addedPages() : "—");
             appendCount(counts, added, context.getColor(R.color.deep_green_600));
             counts.append("  ");

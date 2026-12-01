@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gallery_update_page_count">업데이트 %1$d페이지</string>
+    <string name="gallery_update_all_pages_reusable">이번 업데이트의 모든 페이지에 재사용할 수 있는 로컬 이미지가 있었습니다.</string>
+    <string name="gallery_update_pages_unavailable">이번 업데이트에는 현재 로컬에서 읽을 수 있는 이미지가 없습니다.</string>
+    <string name="gallery_update_log_additions_unknown">최신 로컬 버전에 일부 페이지 식별 정보가 없어 업데이트 페이지를 아직 확인할 수 없습니다.</string>
     <string name="gallery_update_history_missing_gallery_title">GID: %1$d\n갤러리가 삭제되거나 업데이트되었습니다</string>
     <string name="gallery_update_history_title">갤러리 업데이트 기록</string>
     <string name="gallery_update_history_all_empty">저장된 갤러리 업데이트 기록 없음</string>
@@ -10,20 +14,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">갤러리 GID %1$d의 토큰이 저장되어 있지 않아 상세 정보를 불러올 수 없습니다.</string>
     <string name="settings_gallery_update_record_limit">업데이트 기록 수</string>
-    <string name="gallery_read_updates">추가된 페이지만 읽기</string>
+    <string name="gallery_read_updates">업데이트만 읽기</string>
     <string name="gallery_update_log">업데이트 로그</string>
     <string name="gallery_update_log_time">업데이트 시각</string>
     <string name="gallery_update_log_target">대상 갤러리: %1$d</string>
-    <string name="gallery_update_log_legacy_notice">이전 기록에 페이지 식별 정보가 저장되어 있지 않아 추가된 페이지를 열 수 없습니다.</string>
-    <string name="gallery_update_log_no_added">이 업데이트에 읽을 수 있는 추가 페이지가 없습니다.</string>
-    <string name="gallery_update_log_added">추가:</string>
+    <string name="gallery_update_log_legacy_notice">이전 기록에 페이지 식별 정보가 저장되어 있지 않아 업데이트 페이지를 열 수 없습니다.</string>
+    <string name="gallery_update_log_no_added">이번 업데이트에는 읽을 페이지가 없습니다.</string>
+    <string name="gallery_update_log_added">업데이트 페이지:</string>
     <string name="gallery_update_log_deleted">삭제:</string>
     <string name="gallery_update_log_none">없음</string>
-    <string name="gallery_update_log_incomplete">페이지 정보가 불완전하여 추가 및 삭제된 페이지를 정확히 확인할 수 없습니다.</string>
+    <string name="gallery_update_log_incomplete">페이지 정보가 불완전하여 업데이트되거나 삭제된 페이지를 정확히 확인할 수 없습니다.</string>
     <string name="gallery_update_log_versions">버전 계보 기록 보기</string>
     <string name="gallery_update_log_loading">업데이트 기록 불러오는 중…</string>
     <string name="gallery_update_log_unavailable">업데이트 기록을 더 이상 사용할 수 없음</string>
-    <string name="gallery_update_reader_progress">추가 %1$d/%2$d · p%3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">업데이트 %1$d/%2$d · p%3$d/%4$d</string>
     <string name="gallery_update_finalizing">갤러리 업데이트 마무리 중</string>
     <string name="gallery_update_finalization_failed">다운로드는 완료되었지만 업데이트 마무리에 실패했습니다. 갤러리 상세 화면에서 다시 시도하세요.</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -72,11 +76,10 @@
     <string name="gallery_update_error_interrupted">이전 업데이트가 다운로드 완료 전에 중단되었습니다. 다시 시도하여 계속하세요.</string>
     <string name="gallery_update_error_tokens">갤러리 GID %1$d의 페이지 토큰이 불완전하여 읽기 진행 상황의 기준점을 정확히 찾을 수 없습니다.</string>
     <string name="gallery_update_error_progress_save">이전된 읽기 위치를 디스크와 로컬 캐시에 저장하고 검증할 수 없습니다.</string>
-    <string name="gallery_update_log_read">이 업데이트 읽기</string>
     <string name="gallery_update_log_history">업데이트 기록 보기</string>
     <string name="gallery_update_history_local_notice">현재 로컬 버전에 남아 있고 읽을 수 있는 추가 페이지만 현재 페이지 순서로 엽니다. 이후 업데이트에서 삭제되었거나 로컬에 없는 페이지는 건너뜁니다. 위의 개수와 페이지 번호는 원래 업데이트 내용입니다. 업데이트마다 읽기 진행 상황을 따로 저장합니다.</string>
     <string name="gallery_update_history_no_local">현재 로컬 갤러리를 사용할 수 없거나 아직 업데이트 중입니다.</string>
-    <string name="gallery_update_history_no_pages">이 업데이트의 추가 페이지 중 로컬에서 읽을 수 있는 페이지가 없습니다. 이후 버전에서 삭제되었거나 로컬에 없을 수 있습니다. 페이지 토큰 스냅샷이 없는 이전 기록은 원래 로컬 버전에서만 읽을 수 있습니다.</string>
+    <string name="gallery_update_history_no_pages">이번 업데이트에는 현재 로컬에서 읽을 수 있는 이미지가 없습니다. 이후 버전에서 페이지가 삭제되었거나 로컬 파일이 없을 수 있습니다. 페이지 토큰이 저장되지 않은 이전 기록은 원래 로컬 버전에서만 읽을 수 있습니다.</string>
     <string name="gallery_update_history_incomplete">페이지 정보 불완전</string>
     <string name="gallery_update_history_empty">이 버전 계보에 저장된 업데이트 기록이 없습니다. 기록 수 제한으로 이전 기록이 삭제되었을 수 있습니다.</string>
     <string name="gallery_updated">업데이트됨</string>

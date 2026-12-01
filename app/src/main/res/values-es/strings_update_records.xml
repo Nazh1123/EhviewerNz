@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gallery_update_page_count">Actualización: %1$d pág.</string>
+    <string name="gallery_update_all_pages_reusable">Todas las páginas de esta actualización tenían imágenes locales reutilizables.</string>
+    <string name="gallery_update_pages_unavailable">Ya no hay imágenes locales legibles de esta actualización.</string>
+    <string name="gallery_update_log_additions_unknown">Faltan algunos identificadores de página en la última versión local, así que aún no se pueden determinar las páginas de la actualización.</string>
     <string name="gallery_update_history_missing_gallery_title">GID: %1$d\nLa galería se ha eliminado o actualizado</string>
     <string name="gallery_update_history_title">Historial de actualizaciones de galerías</string>
     <string name="gallery_update_history_all_empty">No hay registros de actualizaciones guardados</string>
@@ -10,20 +14,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">La galería GID %1$d no tiene un token guardado, por lo que no se pueden cargar sus detalles.</string>
     <string name="settings_gallery_update_record_limit">Número de registros de actualización</string>
-    <string name="gallery_read_updates">Leer solo las páginas añadidas</string>
+    <string name="gallery_read_updates">Leer solo la actualización</string>
     <string name="gallery_update_log">Registro de actualización</string>
     <string name="gallery_update_log_time">Fecha de actualización</string>
     <string name="gallery_update_log_target">Galería de destino: %1$d</string>
-    <string name="gallery_update_log_legacy_notice">Este registro antiguo no guarda las identidades de las páginas, por lo que no se pueden abrir las páginas añadidas.</string>
-    <string name="gallery_update_log_no_added">Esta actualización no tiene páginas añadidas para leer.</string>
-    <string name="gallery_update_log_added">Añadidas:</string>
+    <string name="gallery_update_log_legacy_notice">Este registro anterior no guarda los identificadores de página, así que no se pueden abrir las páginas de la actualización.</string>
+    <string name="gallery_update_log_no_added">Esta actualización no tiene páginas para leer.</string>
+    <string name="gallery_update_log_added">Páginas de la actualización:</string>
     <string name="gallery_update_log_deleted">Eliminadas:</string>
     <string name="gallery_update_log_none">Ninguna</string>
-    <string name="gallery_update_log_incomplete">La información de páginas está incompleta; no se pueden determinar con fiabilidad las adiciones y eliminaciones.</string>
+    <string name="gallery_update_log_incomplete">La información de las páginas está incompleta. No se puede determinar con fiabilidad qué páginas se actualizaron o eliminaron.</string>
     <string name="gallery_update_log_versions">Ver historial de la cadena de versiones</string>
     <string name="gallery_update_log_loading">Cargando registro de actualización…</string>
     <string name="gallery_update_log_unavailable">El registro de actualización ya no está disponible</string>
-    <string name="gallery_update_reader_progress">Añadidas %1$d/%2$d · p. %3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">Actualización %1$d/%2$d · p. %3$d/%4$d</string>
     <string name="gallery_update_finalizing">Finalizando actualización de la galería</string>
     <string name="gallery_update_finalization_failed">La descarga terminó, pero no se pudo finalizar la actualización. Reinténtalo desde los detalles de la galería.</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -72,11 +76,10 @@
     <string name="gallery_update_error_interrupted">La actualización anterior se interrumpió antes de terminar la descarga. Reinténtalo para continuar.</string>
     <string name="gallery_update_error_tokens">Los tokens de página de la galería GID %1$d están incompletos; no se puede encontrar un punto fiable para el progreso de lectura.</string>
     <string name="gallery_update_error_progress_save">No se pudo guardar y verificar la posición de lectura migrada en el disco y la caché local.</string>
-    <string name="gallery_update_log_read">Leer esta actualización</string>
     <string name="gallery_update_log_history">Ver historial de registros de actualización</string>
     <string name="gallery_update_history_local_notice">Solo se abrirán las páginas añadidas que aún existan y sean legibles en la versión local actual, en su orden actual. Se omiten las páginas eliminadas en actualizaciones posteriores o ausentes localmente. Los recuentos y números de página de arriba describen la actualización original. Cada actualización tiene su propio progreso de lectura.</string>
     <string name="gallery_update_history_no_local">La galería local actual no está disponible o sigue actualizándose.</string>
-    <string name="gallery_update_history_no_pages">No quedan páginas añadidas de esta actualización que se puedan leer localmente. Es posible que se eliminaran en una versión posterior o falten localmente. Los registros antiguos sin instantáneas de tokens solo se pueden leer en su versión local original.</string>
+    <string name="gallery_update_history_no_pages">Ya no hay imágenes locales legibles de esta actualización. Puede que las páginas se hayan eliminado en una versión posterior o que falten los archivos locales. Los registros antiguos sin tokens de página guardados solo se pueden leer en su versión local original.</string>
     <string name="gallery_update_history_incomplete">Información de páginas incompleta</string>
     <string name="gallery_update_history_empty">No hay registros de actualización guardados para esta cadena de versiones. Los registros antiguos pueden haberse eliminado por el límite de registros.</string>
     <string name="gallery_updated">Actualizada</string>

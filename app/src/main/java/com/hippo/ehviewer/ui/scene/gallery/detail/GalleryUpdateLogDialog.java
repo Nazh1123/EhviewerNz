@@ -87,7 +87,6 @@ final class GalleryUpdateLogDialog {
             read.setVisibility(View.GONE);
             root.findViewById(R.id.gallery_update_log_history_action).setVisibility(View.GONE);
         } else {
-            if (record.showsLocalCoverage()) read.setText(R.string.gallery_update_read_uncovered);
             read.setEnabled(readUpdate != null && record.complete && !record.isFailure()
                     && record.hasTokenSnapshot() && record.addedPages.length > 0);
             read.setOnClickListener(view -> {
@@ -98,7 +97,7 @@ final class GalleryUpdateLogDialog {
                 int reason = !record.hasKnownAdditions() ? R.string.gallery_update_log_additions_unknown
                         : !record.hasTokenSnapshot() ? R.string.gallery_update_log_legacy_notice
                         : record.addedPages.length == 0 ? (record.showsLocalCoverage()
-                            ? R.string.gallery_update_no_uncovered : R.string.gallery_update_log_no_added)
+                            ? R.string.gallery_update_all_pages_reusable : R.string.gallery_update_log_no_added)
                         : readUpdate == null ? R.string.gallery_update_history_no_local : 0;
                 if (reason != 0) {
                     notice.setText(reason);
@@ -224,7 +223,7 @@ final class GalleryUpdateLogDialog {
         SpannableStringBuilder name = new SpannableStringBuilder(prefix + "   ");
         int addedStart = name.length();
         if (record.showsLocalCoverage()) {
-            name.append(context.getString(R.string.gallery_update_uncovered_count, record.addedPages.length));
+            name.append(context.getString(R.string.gallery_update_page_count, record.addedPages.length));
         } else {
             name.append("+").append(record.hasKnownAdditions() ? Integer.toString(record.addedPages.length) : "—");
         }

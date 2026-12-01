@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gallery_update_page_count">Aktualisiert: %1$d S.</string>
+    <string name="gallery_update_all_pages_reusable">Für alle Seiten dieser Aktualisierung waren lokal wiederverwendbare Bilder vorhanden.</string>
+    <string name="gallery_update_pages_unavailable">Für diese Aktualisierung sind lokal keine lesbaren Bilder mehr verfügbar.</string>
+    <string name="gallery_update_log_additions_unknown">In der neuesten lokalen Version fehlen einige Seitenkennungen. Die Seiten der Aktualisierung lassen sich noch nicht bestimmen.</string>
     <string name="gallery_update_history_missing_gallery_title">GID: %1$d\nGalerie wurde gelöscht oder aktualisiert</string>
     <string name="gallery_update_history_title">Galerie-Aktualisierungsverlauf</string>
     <string name="gallery_update_history_all_empty">Keine gespeicherten Galerie-Aktualisierungen</string>
@@ -10,20 +14,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">Für Galerie GID %1$d ist kein Galerie-Token gespeichert. Ihre Details können nicht geladen werden.</string>
     <string name="settings_gallery_update_record_limit">Anzahl der Aktualisierungsdatensätze</string>
-    <string name="gallery_read_updates">Nur neue Seiten lesen</string>
+    <string name="gallery_read_updates">Nur Aktualisierungen lesen</string>
     <string name="gallery_update_log">Aktualisierungsprotokoll</string>
     <string name="gallery_update_log_time">Aktualisiert am</string>
     <string name="gallery_update_log_target">Zielgalerie: %1$d</string>
-    <string name="gallery_update_log_legacy_notice">Dieser ältere Datensatz enthält keine Seitenkennungen. Seine hinzugefügten Seiten können nicht geöffnet werden.</string>
-    <string name="gallery_update_log_no_added">Diese Aktualisierung hat keine neuen Seiten zum Lesen.</string>
-    <string name="gallery_update_log_added">Hinzugefügt:</string>
+    <string name="gallery_update_log_legacy_notice">In diesem älteren Eintrag fehlen die Seitenkennungen. Die Seiten der Aktualisierung lassen sich deshalb nicht öffnen.</string>
+    <string name="gallery_update_log_no_added">Diese Aktualisierung enthält keine Seiten zum Lesen.</string>
+    <string name="gallery_update_log_added">Aktualisierte Seiten:</string>
     <string name="gallery_update_log_deleted">Gelöscht:</string>
     <string name="gallery_update_log_none">Keine</string>
-    <string name="gallery_update_log_incomplete">Die Seiteninformationen sind unvollständig. Hinzugefügte und gelöschte Seiten können nicht zuverlässig bestimmt werden.</string>
+    <string name="gallery_update_log_incomplete">Die Seiteninformationen sind unvollständig. Welche Seiten aktualisiert oder gelöscht wurden, lässt sich nicht zuverlässig feststellen.</string>
     <string name="gallery_update_log_versions">Verlauf der Versionskette anzeigen</string>
     <string name="gallery_update_log_loading">Aktualisierungsdatensatz wird geladen…</string>
     <string name="gallery_update_log_unavailable">Aktualisierungsdatensatz nicht mehr verfügbar</string>
-    <string name="gallery_update_reader_progress">Neue Seiten %1$d/%2$d · S. %3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">Aktualisierung %1$d/%2$d · S. %3$d/%4$d</string>
     <string name="gallery_update_finalizing">Galerie-Aktualisierung wird abgeschlossen</string>
     <string name="gallery_update_finalization_failed">Download abgeschlossen, aber Abschluss der Aktualisierung fehlgeschlagen. Auf der Galeriedetailseite erneut versuchen.</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -72,11 +76,10 @@
     <string name="gallery_update_error_interrupted">Die vorherige Aktualisierung wurde vor Downloadende unterbrochen. Zum Fortsetzen erneut versuchen.</string>
     <string name="gallery_update_error_tokens">Seitentokens für Galerie GID %1$d sind unvollständig. Kein zuverlässiger Anker für den Lesefortschritt gefunden.</string>
     <string name="gallery_update_error_progress_save">Übertragene Leseposition konnte auf dem Datenträger und im lokalen Cache nicht gespeichert und überprüft werden.</string>
-    <string name="gallery_update_log_read">Diese Aktualisierung lesen</string>
     <string name="gallery_update_log_history">Aktualisierungsverlauf anzeigen</string>
     <string name="gallery_update_history_local_notice">Nur neue Seiten, die in der aktuellen lokalen Version noch vorhanden und lesbar sind, werden in aktueller Seitenreihenfolge geöffnet. Später gelöschte oder lokal fehlende Seiten werden übersprungen. Die Angaben oben beziehen sich auf die ursprüngliche Aktualisierung. Jede Aktualisierung hat ihren eigenen Lesefortschritt.</string>
     <string name="gallery_update_history_no_local">Die aktuelle lokale Galerie ist nicht verfügbar oder wird noch aktualisiert.</string>
-    <string name="gallery_update_history_no_pages">Keine neuen Seiten dieser Aktualisierung sind lokal noch lesbar. Sie wurden möglicherweise später gelöscht oder fehlen lokal. Ältere Datensätze ohne Seitentoken-Snapshots können nur in ihrer ursprünglichen lokalen Version gelesen werden.</string>
+    <string name="gallery_update_history_no_pages">Für diese Aktualisierung sind lokal keine lesbaren Bilder mehr verfügbar. Die Seiten wurden möglicherweise in einer späteren Version entfernt, oder die lokalen Dateien fehlen. Ältere Einträge ohne gespeicherte Seitentokens lassen sich nur in ihrer ursprünglichen lokalen Version lesen.</string>
     <string name="gallery_update_history_incomplete">Unvollständige Seiteninformationen</string>
     <string name="gallery_update_history_empty">Keine Aktualisierungsdatensätze für diese Versionskette gespeichert. Ältere Datensätze wurden möglicherweise durch die Begrenzung der Datensatzanzahl entfernt.</string>
     <string name="gallery_updated">Aktualisiert</string>

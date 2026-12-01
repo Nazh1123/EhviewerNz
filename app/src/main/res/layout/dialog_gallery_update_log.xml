@@ -46,7 +46,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:text="@string/gallery_update_log_read"
+            android:text="@string/gallery_read_updates"
             android:textAllCaps="false" />
 
         <LinearLayout

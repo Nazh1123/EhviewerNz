@@ -235,7 +235,7 @@ public class GalleryUpdateLogDialogTest {
     }
 
     @Test @Config(qualifiers = "zh-rCN")
-    public void rangeLogLabelsUncoveredPagesAndEnablesReadingThem() {
+    public void rangeLogLabelsUpdatePagesAndEnablesReadingThem() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.AppTheme);
         GalleryUpdateRecord record = record(true, true, new int[]{8}, List.of(
@@ -248,7 +248,8 @@ public class GalleryUpdateLogDialogTest {
         assertNotNull(findText(decor, "+1"));
         assertNotNull(findText(decor, "p9"));
         assertNotNull(findText(decor, activity.getString(R.string.gallery_update_log_none)));
-        assertNull(findText(decor, activity.getString(R.string.gallery_update_uncovered_notice)));
+        assertEquals(View.GONE, log.findViewById(R.id.gallery_update_log_read_notice).getVisibility());
+        assertTrue(GalleryUpdateLogDialog.historyName(activity, record, 1).toString().contains("更新 1 页"));
         TextView read = log.findViewById(R.id.gallery_update_log_read_action);
         assertEquals(activity.getString(R.string.gallery_read_updates), read.getText().toString());
         assertTrue(read.isEnabled());
@@ -297,7 +298,7 @@ public class GalleryUpdateLogDialogTest {
         assertEquals(0, reads.get() + histories.get() + versions.get());
         View decor = dialog.getWindow().getDecorView();
         assertNull(findText(decor, activity.getString(R.string.gallery_update_history_local_notice)));
-        findText(decor, activity.getString(R.string.gallery_update_log_read)).performClick();
+        findText(decor, activity.getString(R.string.gallery_read_updates)).performClick();
         assertEquals(1, reads.get());
         iconAction(decor, R.id.gallery_update_log_history_action, R.string.gallery_update_log_history).performClick();
         assertEquals(1, histories.get());
@@ -321,7 +322,7 @@ public class GalleryUpdateLogDialogTest {
         AlertDialog dialog = GalleryUpdateLogDialog.show(activity, record(true, false),
                 reads::incrementAndGet, histories::incrementAndGet, () -> {});
         View decor = dialog.getWindow().getDecorView();
-        View read = findText(decor, activity.getString(R.string.gallery_update_log_read));
+        View read = findText(decor, activity.getString(R.string.gallery_read_updates));
         assertFalse(read.isEnabled());
         TextView notice = decor.findViewById(R.id.gallery_update_log_read_notice);
         assertEquals(View.VISIBLE, notice.getVisibility());
@@ -364,12 +365,12 @@ public class GalleryUpdateLogDialogTest {
         AlertDialog dialog = GalleryUpdateLogDialog.show(activity, record(false), () -> fail("Cannot read"),
                 () -> {}, () -> {});
         assertFalse(findText(dialog.getWindow().getDecorView(),
-                activity.getString(R.string.gallery_update_log_read)).isEnabled());
+                activity.getString(R.string.gallery_read_updates)).isEnabled());
         assertTrue(dialog.findViewById(R.id.gallery_update_log_history_action).isEnabled());
         dialog.dismiss();
         dialog = GalleryUpdateLogDialog.show(activity, record(true), null, () -> {}, () -> {});
         assertFalse(findText(dialog.getWindow().getDecorView(),
-                activity.getString(R.string.gallery_update_log_read)).isEnabled());
+                activity.getString(R.string.gallery_read_updates)).isEnabled());
         dialog.dismiss(); activity.finish();
     }
 

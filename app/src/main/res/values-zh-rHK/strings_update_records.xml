@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="gallery_update_page_count">更新 %1$d 頁</string>
+    <string name="gallery_update_all_pages_reusable">本次更新的所有頁面都有可重用的本機圖片。</string>
+    <string name="gallery_update_pages_unavailable">本次更新的頁面在本機已無可讀圖片。</string>
+    <string name="gallery_update_log_additions_unknown">無法取得最近舊版的所有頁面識別資訊，暫時無法確定更新頁。</string>
     <string name="gallery_updated">已更新</string>
     <string name="gallery_update_history_missing_gallery_title">GID: %1$d\n畫廊已被刪除或更新</string>
     <string name="gallery_update_history_title">畫廊更新歷史</string>
@@ -17,12 +21,12 @@
     <string name="gallery_update_log">更新日誌</string>
     <string name="gallery_update_log_time">更新時間</string>
     <string name="gallery_update_log_target">目標畫廊：%1$d</string>
-    <string name="gallery_update_log_legacy_notice">該舊記錄未保存頁面標識，無法閱讀當次新增頁。</string>
-    <string name="gallery_update_log_no_added">當次更新沒有新增頁可供閱讀。</string>
-    <string name="gallery_update_log_added">新增:</string>
+    <string name="gallery_update_log_legacy_notice">這筆舊記錄未儲存頁面識別資訊，無法閱讀本次更新頁。</string>
+    <string name="gallery_update_log_no_added">本次沒有可供閱讀的更新頁。</string>
+    <string name="gallery_update_log_added">更新頁：</string>
     <string name="gallery_update_log_deleted">刪除:</string>
     <string name="gallery_update_log_none">無</string>
-    <string name="gallery_update_log_incomplete">頁面信息不完整，無法準確判斷新增和刪除頁。</string>
+    <string name="gallery_update_log_incomplete">頁面資訊不完整，無法準確判斷更新和刪除的頁面。</string>
     <string name="gallery_update_log_versions">查看版本鏈歷史</string>
     <string name="gallery_update_log_loading">正在加載更新記錄…</string>
     <string name="gallery_update_log_unavailable">更新記錄已不可用</string>
@@ -75,11 +79,10 @@
     <string name="gallery_update_error_interrupted">上次更新在下載完成前中斷，請重試以繼續更新。</string>
     <string name="gallery_update_error_tokens">畫廊 GID %1$d 的頁面 ptoken 信息不完整，無法找到可靠的閱讀進度對應頁面。</string>
     <string name="gallery_update_error_progress_save">遷移後的閱讀進度無法保存，或磁盤與本地緩存中的進度校驗失敗。</string>
-    <string name="gallery_update_log_read">閱讀當次更新</string>
     <string name="gallery_update_log_history">查看更新記錄歷史</string>
     <string name="gallery_update_history_local_notice">僅閱讀當次新增頁中仍存在於當前本地版本且可讀取的圖片，按當前頁碼排序。後續更新已刪除或本地缺失的頁會跳過；上方增減數量和頁碼仍表示當次原始更新。每條記錄的閱讀進度單獨保存。</string>
     <string name="gallery_update_history_no_local">當前本地圖集不可用或仍在更新中。</string>
-    <string name="gallery_update_history_no_pages">當次新增頁已無可閱讀的本地圖片，可能已被後續版本刪除或本地文件缺失。未保存頁面 ptoken 快照的舊記錄僅能在原本地版本中閱讀。</string>
+    <string name="gallery_update_history_no_pages">本次更新的頁面在本機已無可讀圖片，可能已在後續版本中移除，或對應的圖片檔案已遺失。未儲存頁面 pToken 快照的舊記錄只能在原本的本機版本中閱讀。</string>
     <string name="gallery_update_history_incomplete">頁面信息不完整</string>
     <string name="gallery_update_history_empty">該版本鏈暫無保存的更新記錄。較早記錄可能已被保存數量上限清除。</string>
     <string name="gallery_update_preview_title">更新預覽</string>

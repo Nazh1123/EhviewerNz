@@ -1517,8 +1517,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         GalleryUpdateRecordStore.ActionSnapshot snapshot = getCompletedUpdateSnapshot(context, info);
         if (snapshot == null) return false;
         DownloadInfo local = EhApplication.getDownloadManager(context).getDownloadInfo(info.gid);
-        mUpdateGallery.setText(snapshot.summary().localCoverage()
-                ? R.string.gallery_update_read_uncovered : R.string.gallery_read_updates);
+        mUpdateGallery.setText(R.string.gallery_read_updates);
         mUpdateGallery.setEnabled(snapshot.readable() && local != null && local.state == DownloadInfo.STATE_FINISH);
         mGalleryHistory.setText(R.string.gallery_update_log);
         mGalleryHistory.setEnabled(true);
@@ -3433,8 +3432,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             mVersionProgressTargetGid = -1L;
             mVersionProgressSourceGid = -1L;
             mVersionProgressGeneration++;
-            mUpdateGallery.setText(mGalleryUpdateRecord.showsLocalCoverage()
-                    ? R.string.gallery_update_read_uncovered : R.string.gallery_read_updates);
+            mUpdateGallery.setText(R.string.gallery_read_updates);
             mUpdateGallery.setEnabled(mGalleryUpdateRecord.complete
                     && mGalleryUpdateRecord.hasTokenSnapshot()
                     && mGalleryUpdateRecord.addedPages.length > 0
