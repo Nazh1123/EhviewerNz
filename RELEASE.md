@@ -1,8 +1,6 @@
 # EhViewerNz 2.0.2.8.1
 
-#### 基于 [EhViewer[xiaojieonly] 2.0.2.8](https://github.com/xiaojieonly/Ehviewer_CN_SXJ/releases/tag/2.0.2.8)
-
-#### `等待上游修复从画廊详细页返回时意外刷新画廊浏览列表的问题`
+#### 同步至 [EhViewer[xiaojieonly] 上游提交 `0fc9f453`](https://github.com/xiaojieonly/Ehviewer_CN_SXJ/commit/0fc9f453857aa506a3c7a08b1dfe5c10b2a397c1)
 
 ## 更新内容
 
@@ -15,6 +13,7 @@
 
 - 画廊列表顶部新增“评分排序”快捷入口，排序范围支持用加减按钮调整。
 - 优化画廊列表翻页和浏览记录读写，修复到达最后一页后仍尝试加载的问题。
+- 修复加载多页后从画廊详情页返回时，画廊列表可能意外刷新并回到第一页的问题。
 - 优化订阅结果和未读记录的后台处理，修复打开旧结果时误清未读状态的问题，并支持重试加载失败的后续页面。
 - 侧边栏“热门”和排行榜类型页的“昨日”入口新增操作向导，可在设置中重置。
 

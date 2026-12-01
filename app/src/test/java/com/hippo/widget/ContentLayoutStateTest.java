@@ -61,6 +61,30 @@ public class ContentLayoutStateTest {
         assertNull(restored.nextHref);
     }
 
+    @Test
+    public void cursorPagesRestoreWithoutRefreshingAndKeepTheNextCursor() {
+        TestHelper original = createHelper();
+        original.firstRefresh();
+        original.deliverPage(11, 1, -1, "next");
+        assertTrue(original.requestNextPage());
+        original.deliverPage(22, 1, -1, "following");
+        Bundle state = (Bundle) original.saveInstanceState(null);
+
+        TestHelper restored = createHelper();
+        restored.restoreInstanceState(state);
+        assertEquals(0, restored.requests);
+        assertEquals(2, restored.getData().size());
+        assertEquals(22L, restored.getData().get(1).gid);
+        assertEquals(2, restored.getLoadedSourcePages());
+        assertEquals(1, restored.getLoadedRangeData(1, null).size());
+        assertEquals("following", restored.nextHref);
+        assertTrue(restored.requestNextPage());
+        assertEquals(1, restored.requests);
+        restored.deliverPage(33, 1, -1, null);
+        assertEquals(3, restored.getData().size());
+        assertFalse(restored.hasNextPage());
+    }
+
     private static TestHelper createHelper() {
         Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme);
         TestHelper helper = new TestHelper(context);
@@ -86,9 +110,14 @@ public class ContentLayoutStateTest {
 
         void load(long gid, int sourcePages) {
             firstRefresh();
+            deliverPage(gid, sourcePages, 5, "next");
+        }
+
+        void deliverPage(long gid, int sourcePages, int pages, String nextHref) {
             GalleryListParser.Result result = new GalleryListParser.Result();
-            result.pages = 5;
-            result.nextHref = "next";
+            result.pages = pages;
+            result.nextPage = -1;
+            result.nextHref = nextHref;
             result.rawTailPosted = "2026-11-30";
             result.sourcePages = sourcePages;
             GalleryInfo gallery = new GalleryInfo();
@@ -104,7 +133,10 @@ public class ContentLayoutStateTest {
         @Override protected void getPageData(int taskId, int type, int page, String append) {
             getPageData(taskId, type, page);
         }
-        @Override protected void getExPageData(int action, int taskId, int page) {}
+        @Override protected void getExPageData(int action, int taskId, int page) {
+            this.taskId = taskId;
+            requests++;
+        }
         @Override protected void notifyDataSetChanged() {}
         @Override protected void notifyItemRangeRemoved(int position, int count) {}
         @Override protected void notifyItemRangeInserted(int position, int count) {}

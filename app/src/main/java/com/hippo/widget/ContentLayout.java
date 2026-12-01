@@ -789,8 +789,9 @@ public class ContentLayout extends FrameLayout {
             int dataSize = data.size();
             int oldDataSize = mData.size();
             mPageDivider.add(oldDataSize + dataSize);
+            // Cursor-based pages still contribute a divider when both page numbers are unknown.
+            mEndPage++;
             if (nextPage > -1 || pages > -1) {
-                mEndPage++;
                 mNextPage = nextPage;
                 mPages = Math.max(mEndPage, pages);
             }
