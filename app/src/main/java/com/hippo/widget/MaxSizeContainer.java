@@ -46,6 +46,14 @@ public class MaxSizeContainer extends ViewGroup {
         a.recycle();
     }
 
+    /** Sets the maximum height in pixels; a negative value removes the limit. */
+    public void setMaxHeight(int maxHeight) {
+        if (mMaxHeight != maxHeight) {
+            mMaxHeight = maxHeight;
+            requestLayout();
+        }
+    }
+
     private int getMeasureSpec(int measureSpec, int max) {
         if (max < 0) {
             return measureSpec;

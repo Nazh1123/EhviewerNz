@@ -274,6 +274,7 @@
     <string name="gallery_artist">作者</string>
     <string name="title_keyword_search">選擇搜尋關鍵詞</string>
     <string name="title_keyword_search_empty">標題中沒有可供搜尋的內容</string>
+    <string name="artist_shortcut_title">標題擷取</string>
     <string name="search_cover">以封面搜尋</string>
     <string name="no_tags">還沒有標籤</string>
     <string name="no_comments">沒有留言</string>

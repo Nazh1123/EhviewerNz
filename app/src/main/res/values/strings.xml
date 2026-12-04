@@ -398,6 +398,8 @@
     <string name="title_keyword_search">Select search keywords</string>
     <string name="title_keyword_search_action">Search keywords</string>
     <string name="title_keyword_search_empty">No searchable title parts were found</string>
+    <string name="artist_shortcut_coser" translatable="false">Coser</string>
+    <string name="artist_shortcut_title">Title extraction</string>
     <string name="search_cover">Search Cover</string>
     <string name="no_tags">No tags</string>
     <string name="no_comments">No comments</string>

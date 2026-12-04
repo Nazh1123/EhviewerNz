@@ -166,6 +166,7 @@ import com.hippo.util.ReadableTime;
 import com.hippo.view.ViewTransition;
 import com.hippo.widget.AutoWrapLayout;
 import com.hippo.widget.LoadImageView;
+import com.hippo.widget.MaxSizeContainer;
 import com.hippo.widget.ObservedTextView;
 import com.hippo.widget.ProgressView;
 import com.hippo.widget.SimpleGridAutoSpanLayout;
@@ -2297,7 +2298,108 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
     }
 
-    private void showTitleKeywordSearchDialog() {
+    /** Selectable entry shown at the top of the Artist long-press dialog. */
+    private static final class ArtistShortcut {
+        final String label;
+        final String value;
+        /** Search used when this is the only selected chip (keeps the Artist button's behavior). */
+        final int mode;
+        final String keyword;
+        /** Term used when combined with other selections in a normal search. */
+        final String combinedTerm;
+
+        ArtistShortcut(String label, String value, int mode, String keyword,
+                String combinedTerm) {
+            this.label = label;
+            this.value = value;
+            this.mode = mode;
+            this.keyword = keyword;
+            this.combinedTerm = combinedTerm;
+        }
+    }
+
+    @Nullable
+    private static String findFirstTag(GalleryTagGroup[] tagGroups, String... namespaces) {
+        if (tagGroups == null) {
+            return null;
+        }
+        for (String namespace : namespaces) {
+            for (GalleryTagGroup tagGroup : tagGroups) {
+                if (tagGroup != null && namespace.equalsIgnoreCase(tagGroup.groupName)
+                        && tagGroup.size() > 0) {
+                    return tagGroup.getTagAt(0);
+                }
+            }
+        }
+        return null;
+    }
+
+    private List<ArtistShortcut> buildArtistShortcuts(Context context, GalleryInfo gd) {
+        List<ArtistShortcut> shortcuts = new ArrayList<>();
+        GalleryTagGroup[] tags = getDisplayTags();
+
+        String artist = findFirstTag(tags, "artist");
+        if (!TextUtils.isEmpty(artist)) {
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.gallery_artist),
+                    artist, ListUrlBuilder.MODE_TAG, "artist:" + artist,
+                    "artist:\"" + artist + "$\""));
+        }
+
+        String coser = findFirstTag(tags, "cosplayer", "coser");
+        if (!TextUtils.isEmpty(coser)) {
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.artist_shortcut_coser),
+                    coser, ListUrlBuilder.MODE_TAG, "cosplayer:" + coser,
+                    "cosplayer:\"" + coser + "$\""));
+        }
+
+        String titleKeyword = GalleryTitleKeywordExtractor.extractArtistKeyword(gd.title);
+        if (titleKeyword != null && !titleKeyword.trim().isEmpty()) {
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.artist_shortcut_title),
+                    titleKeyword.trim(), ListUrlBuilder.MODE_NORMAL, titleKeyword,
+                    buildTitleKeywordSearchQuery(titleKeyword.trim())));
+        }
+
+        String uploader = gd.uploader != null ? gd.uploader.trim() : null;
+        if (!TextUtils.isEmpty(uploader)) {
+            String uploaderTerm = "uploader:\"" + uploader.replace("\"", "\\\"") + "\"";
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.key_uploader),
+                    uploader, ListUrlBuilder.MODE_NORMAL, uploaderTerm, uploaderTerm));
+        }
+        return shortcuts;
+    }
+
+    private static List<Chip> addArtistShortcutRows(ViewGroup container,
+            List<ArtistShortcut> shortcuts) {
+        Context context = container.getContext();
+        LayoutInflater inflater = LayoutInflater.from(context);
+        int firstRowSpacing = LayoutUtils.dp2pix(context, 2);
+        int rowSpacing = LayoutUtils.dp2pix(context, 8);
+        List<Chip> chips = new ArrayList<>();
+        for (ArtistShortcut shortcut : shortcuts) {
+            View row = inflater.inflate(R.layout.item_artist_shortcut_row, container, false);
+            ((ViewGroup.MarginLayoutParams) row.getLayoutParams()).topMargin =
+                    container.getChildCount() == 0 ? firstRowSpacing : rowSpacing;
+            ((TextView) row.findViewById(R.id.artist_shortcut_label)).setText(shortcut.label);
+            Chip chip = row.findViewById(R.id.artist_shortcut_value);
+            chip.setText(shortcut.value);
+            chip.setTag(shortcut);
+            chips.add(chip);
+            container.addView(row);
+        }
+        return chips;
+    }
+
+    private static List<ArtistShortcut> getCheckedShortcuts(List<Chip> chips) {
+        List<ArtistShortcut> checked = new ArrayList<>();
+        for (Chip chip : chips) {
+            if (chip.isChecked()) {
+                checked.add((ArtistShortcut) chip.getTag());
+            }
+        }
+        return checked;
+    }
+
+    private void showTitleKeywordSearchDialog(boolean withArtistShortcuts) {
         Context context = getEHContext();
         GalleryInfo galleryDetail = getDisplayInfo();
         if (context == null || galleryDetail == null) {
@@ -2308,13 +2410,27 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 GalleryTitleKeywordExtractor.extractSearchTokens(galleryDetail.title);
         List<GalleryTitleKeywordExtractor.SearchToken> japaneseCandidates =
                 GalleryTitleKeywordExtractor.extractSearchTokens(galleryDetail.titleJpn);
-        if (candidates.isEmpty() && japaneseCandidates.isEmpty()) {
+        List<ArtistShortcut> shortcuts = withArtistShortcuts
+                ? buildArtistShortcuts(context, galleryDetail) : new ArrayList<>();
+        boolean hasTitleCandidates = !candidates.isEmpty() || !japaneseCandidates.isEmpty();
+        if (!hasTitleCandidates && shortcuts.isEmpty()) {
             showTip(R.string.title_keyword_search_empty, LENGTH_SHORT);
             return;
         }
 
         View content = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_title_keyword_selection, null);
+        // Cap the content height; anything taller scrolls inside the dialog.
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        ((MaxSizeContainer) content).setMaxHeight(Math.min(
+                (int) (screenHeight * 0.55f), LayoutUtils.dp2pix(context, 480)));
+
+        ViewGroup shortcutSection = content.findViewById(R.id.artist_shortcut_section);
+        List<Chip> shortcutChips = addArtistShortcutRows(shortcutSection, shortcuts);
+        shortcutSection.setVisibility(shortcuts.isEmpty() ? View.GONE : View.VISIBLE);
+        content.findViewById(R.id.artist_shortcut_divider).setVisibility(
+                shortcuts.isEmpty() || !hasTitleCandidates ? View.GONE : View.VISIBLE);
+
         ChipGroup chipGroup = content.findViewById(R.id.title_keyword_group);
         ChipGroup japaneseChipGroup = content.findViewById(R.id.title_keyword_jpn_group);
         chipGroup.setTag(galleryDetail.title);
@@ -2348,32 +2464,58 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             Button copyButton = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
             searchButton.setEnabled(false);
             copyButton.setEnabled(false);
-            ChipGroup.OnCheckedStateChangeListener selectionListener = (group, checkedIds) -> {
+            Runnable updateButtons = () -> {
                 boolean hasSelection = !chipGroup.getCheckedChipIds().isEmpty()
-                        || !japaneseChipGroup.getCheckedChipIds().isEmpty();
+                        || !japaneseChipGroup.getCheckedChipIds().isEmpty()
+                        || !getCheckedShortcuts(shortcutChips).isEmpty();
                 searchButton.setEnabled(hasSelection);
                 copyButton.setEnabled(hasSelection);
             };
+            ChipGroup.OnCheckedStateChangeListener selectionListener =
+                    (group, checkedIds) -> updateButtons.run();
             chipGroup.setOnCheckedStateChangeListener(selectionListener);
             japaneseChipGroup.setOnCheckedStateChangeListener(selectionListener);
+            for (Chip chip : shortcutChips) {
+                chip.setOnCheckedChangeListener((button, isChecked) -> updateButtons.run());
+            }
             copyButton.setOnClickListener(button -> {
-                String selected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
-                if (selected.isEmpty()) {
+                List<String> parts = new ArrayList<>();
+                for (ArtistShortcut shortcut : getCheckedShortcuts(shortcutChips)) {
+                    parts.add(shortcut.value);
+                }
+                String titleSelected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
+                if (!titleSelected.isEmpty()) {
+                    parts.add(titleSelected);
+                }
+                if (parts.isEmpty()) {
                     return;
                 }
-                ClipboardUtil.copyText(selected);
+                ClipboardUtil.copyText(TextUtils.join(" ", parts));
                 showTip(R.string.copied_to_clipboard, LENGTH_SHORT);
                 dialog.dismiss();
             });
             searchButton.setOnClickListener(button -> {
-                String selected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
-                if (selected.isEmpty()) {
-                    return;
-                }
-
+                List<ArtistShortcut> checkedShortcuts = getCheckedShortcuts(shortcutChips);
+                String titleSelected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
                 ListUrlBuilder lub = new ListUrlBuilder();
-                lub.setMode(ListUrlBuilder.MODE_NORMAL);
-                lub.setKeyword(buildTitleKeywordSearchQuery(selected));
+                if (checkedShortcuts.size() == 1 && titleSelected.isEmpty()) {
+                    // A single shortcut searches exactly like the Artist button's fallback.
+                    lub.setMode(checkedShortcuts.get(0).mode);
+                    lub.setKeyword(checkedShortcuts.get(0).keyword);
+                } else {
+                    List<String> terms = new ArrayList<>();
+                    for (ArtistShortcut shortcut : checkedShortcuts) {
+                        terms.add(shortcut.combinedTerm);
+                    }
+                    if (!titleSelected.isEmpty()) {
+                        terms.add(buildTitleKeywordSearchQuery(titleSelected));
+                    }
+                    if (terms.isEmpty()) {
+                        return;
+                    }
+                    lub.setMode(ListUrlBuilder.MODE_NORMAL);
+                    lub.setKeyword(TextUtils.join(" ", terms));
+                }
                 dialog.dismiss();
                 GalleryListScene.startScene(this, lub);
             });
@@ -2953,7 +3095,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (mUploader == v) {
             showFilterUploaderDialog();
         } else if (mArtist == v || mTitle == v) {
-            showTitleKeywordSearchDialog();
+            showTitleKeywordSearchDialog(mArtist == v);
             return true;
         } else if (mDownload == v) {
 //            GalleryInfo galleryInfo = getGalleryInfo();
