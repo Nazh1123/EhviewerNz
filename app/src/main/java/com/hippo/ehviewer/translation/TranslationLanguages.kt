@@ -37,10 +37,10 @@ object TranslationLanguages {
         else -> Locale.forLanguageTag(code).getDisplayLanguage(locale)
     }
 
-    /** Use the same localized Chinese target labels as settings, independent of platform Locale data. */
+    /** Translation progress notices omit Simplified Chinese's region but keep Traditional Chinese's. */
     fun targetDisplayName(code: String, context: Context): String {
         val label = when (llmTarget(code)) {
-            "zh-CN" -> R.string.translation_target_zh_cn
+            "zh-CN" -> R.string.translation_target_zh
             "zh-HK" -> R.string.translation_target_zh_hk
             "zh-TW" -> R.string.translation_target_zh_tw
             else -> null
@@ -49,10 +49,14 @@ object TranslationLanguages {
             ?: displayName(code, context.resources.configuration.locales[0])
     }
 
+    /** Detected sources carry no script/region, so show the bare language name without parentheses. */
+    private fun sourceDisplayName(code: String, locale: Locale): String =
+        Locale.forLanguageTag(code).getDisplayLanguage(locale)
+
     internal fun sourceDetectedMessage(context: Context, source: String, target: String): String {
         val strings = AppLanguage.context(context)
         return strings.getString(R.string.translation_source_detected,
-            displayName(source, strings.resources.configuration.locales[0]), targetDisplayName(target, strings))
+            sourceDisplayName(source, strings.resources.configuration.locales[0]), targetDisplayName(target, strings))
     }
 
     /** ML Kit has one Chinese model; keep the selected script in app settings/prompts. */
