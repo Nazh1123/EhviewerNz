@@ -258,6 +258,27 @@ public class GalleryUpdateRecordStoreTest {
         assertNotNull(store.find(200));
     }
 
+    @Test public void confirmedTimeIdentifiesRunningUpdateAndKeepsItsReadingProgress() {
+        GalleryUpdateManager.UpdatePlan plan = new GalleryUpdateManager.UpdatePlan(200, 100, List.of(100L));
+        assertTrue(store.stage(plan, () -> new GalleryUpdateRecord(200, 100, 0,
+                2, 5, true, new int[]{1, 3, 4}, new int[0], 0), 777L));
+        assertNull(store.find(200));
+        assertEquals(777L, store.findPending(200).completedAt);
+        assertNotNull(store.findReadable(200, 777L));
+        assertNull(store.findReadable(200, 778L));
+        store.saveReadingPage(200, 777L, 2);
+        assertEquals(2, store.findPending(200).readingPage);
+
+        // A failed attempt shares the time but is never readable; the draft still is.
+        assertTrue(store.saveFailure(GalleryUpdateRecord.failure(200, 100, 777L, "", "Failed", new long[0])));
+        assertTrue(store.findReadable(200, 777L).complete);
+
+        assertTrue(store.complete(200, 100));
+        assertEquals(777L, store.find(200).completedAt);
+        assertEquals(2, store.find(200).readingPage);
+        assertArrayEquals(new int[]{1, 3, 4}, store.findReadable(200, 777L).addedPages);
+    }
+
     @Test public void eachGidHasOneRecordAndRelatedVersionsRemainIndependent() {
         stage(200, 100); assertTrue(store.complete(200, 100));
         stage(300, 200); assertTrue(store.complete(300, 200));

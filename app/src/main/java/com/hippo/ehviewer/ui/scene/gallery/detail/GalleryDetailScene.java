@@ -422,6 +422,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private UpdatePreview updatePreview;
     private long mGalleryUpdateSessionGid = -1L;
     private int mGalleryUpdateButtonState = GALLERY_UPDATE_BUTTON_AVAILABLE;
+    /** Confirmed preview of the running update; it shares its time with the final record. */
+    @Nullable private GalleryUpdateRecord mRunningUpdateRecord;
+    @Nullable private GalleryUpdateManager.UpdatePlan mRunningUpdateLookupPlan;
+    private boolean mRunningUpdateLookupPending;
+    private boolean mDownloadShowsUpdating;
     private int mRequestId = IntIdGenerator.INVALID_ID;
     private int mPendingSummaryGeneration;
     private boolean mRefreshingCachedDetail;
@@ -2799,6 +2804,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
             myUpdateDialog.showSelectDialog(mGalleryDetail);
         } else if (mUpdateGallery == v) {
+            if (isGalleryUpdateRunning()) {
+                readRunningUpdate();
+                return;
+            }
             if (mGalleryUpdateRecord != null && mGalleryDetail != null
                     && mGalleryUpdateRecord.targetGid == mGalleryDetail.gid
                     && !mGalleryUpdateRecord.isFailure()
@@ -2816,6 +2825,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 updatePreview.check();
             }
         } else if (mGalleryHistory == v) {
+            if (isGalleryUpdateRunning()) {
+                showRunningUpdatePreview();
+                return;
+            }
             if (mGalleryUpdateRecord != null && mGalleryDetail != null
                     && mGalleryUpdateRecord.targetGid == mGalleryDetail.gid
                     && (mGalleryUpdateRecord.isFailure()
@@ -3135,7 +3148,13 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
         GalleryInfo galleryInfo = getGalleryInfo();
         if (galleryInfo != null) {
-            if (EhApplication.getDownloadManager(mContext).getDownloadState(galleryInfo.gid) == DownloadInfo.STATE_INVALID) {
+            int state = EhApplication.getDownloadManager(mContext).getDownloadState(galleryInfo.gid);
+            if (state == DownloadInfo.STATE_INVALID && isGalleryUpdateRunning()) {
+                // The update is still preparing its download; a plain download would compete with it.
+                showTip(R.string.gallery_update_preview_loading, LENGTH_SHORT);
+                return;
+            }
+            if (state == DownloadInfo.STATE_INVALID) {
                 CommonOperations.startDownload(activity, galleryInfo, false);
             } else {
                 DownloadRemovalDialog.show(mContext, galleryInfo,
@@ -3470,6 +3489,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     }
 
     private void updateDownloadText() {
+        mDownloadShowsUpdating = false;
         if (mDownload != null && com.hippo.ehviewer.download.GalleryDownloadRangeStore.isRange(getGid())
                 && mDownloadState == DownloadInfo.STATE_FINISH) {
             mDownload.setText(R.string.range_downloaded);
@@ -3483,6 +3503,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (mOffline && !com.hippo.ehviewer.download.GalleryDownloadRangeStore.isRange(getGid())) {
             mDownload.setText(isDetailRequestPending() ? R.string.offline_gallery_refreshing : R.string.refresh);
             mDownload.setEnabled(!isDetailRequestPending());
+            return;
+        }
+        if (isGalleryUpdateRunning()) {
+            mDownload.setText(R.string.gallery_update_state_updating);
+            mDownloadShowsUpdating = true;
             return;
         }
         switch (mDownloadState) {
@@ -3533,6 +3558,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     }
 
     private void updateGalleryVersionActionsVisibility() {
+        bindGalleryVersionActions();
+        syncDownloadUpdatingText();
+    }
+
+    private void bindGalleryVersionActions() {
         if (mUpdateActionGroup == null || mUpdateGallery == null || mGalleryHistory == null) {
             return;
         }
@@ -3564,6 +3594,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             updateGalleryUpdateButtonState(downloadManager.isDownloadActive(detail.gid)
                     ? GalleryUpdateManager.UPDATE_STATE_UPDATING
                     : reported != null ? reported : GalleryUpdateManager.UPDATE_STATE_FAILED);
+            if (mGalleryUpdateButtonState == GALLERY_UPDATE_BUTTON_UPDATING) {
+                // A retry is running: show it like any other running update.
+                bindRunningUpdateActions(context, updatePlan);
+                return;
+            }
             bindGalleryUpdateButtonState();
             mGalleryHistory.setText(R.string.gallery_update_error_log);
             setGalleryVersionActionVisibility(hasParent, true);
@@ -3597,6 +3632,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                     && exactDownload != null && exactDownload.state != DownloadInfo.STATE_FINISH
                     && !downloadManager.isDownloadActive(detail.gid)) {
                 mGalleryUpdateButtonState = GALLERY_UPDATE_BUTTON_FAILED;
+            }
+            if (mGalleryUpdateButtonState == GALLERY_UPDATE_BUTTON_UPDATING) {
+                bindRunningUpdateActions(context, updatePlan);
+                return;
             }
             bindGalleryUpdateButtonState();
             setGalleryVersionActionVisibility(true, true);
@@ -3761,22 +3800,124 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             showTip(R.string.gallery_update_history_no_local, LENGTH_SHORT);
             return;
         }
+        startUpdateReader(info, recordGid, completedAt);
+    }
+
+    private void startUpdateReader(GalleryInfo info, long recordGid, long recordTime) {
+        if (getActivity2() == null) return;
         if (mUpdateLogDialog != null) mUpdateLogDialog.dismiss();
         Intent intent = new Intent(getActivity2(), GalleryActivity.class);
         intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.UPDATE);
         intent.setAction(GalleryActivity.ACTION_EH);
         intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, info);
         // Resolve the record in the reader, avoiding large Intent page arrays.
-        intent.putExtra(GalleryActivity.KEY_UPDATE_RECORD_TIME, completedAt);
+        intent.putExtra(GalleryActivity.KEY_UPDATE_RECORD_TIME, recordTime);
         intent.putExtra(GalleryActivity.KEY_UPDATE_RECORD_GID, recordGid);
         startActivity(intent);
+    }
+
+    private boolean isGalleryUpdateRunning() {
+        long gid = getGid();
+        return gid != -1L && mGalleryUpdateSessionGid == gid
+                && mGalleryUpdateButtonState == GALLERY_UPDATE_BUTTON_UPDATING;
+    }
+
+    /** Running update: download shows "updating"; the update row offers "read updates" and "update preview". */
+    private void bindRunningUpdateActions(@NonNull Context context,
+                                          @Nullable GalleryUpdateManager.UpdatePlan plan) {
+        mVersionProgressTargetGid = -1L;
+        mVersionProgressSourceGid = -1L;
+        mVersionProgressGeneration++;
+        loadRunningUpdateRecord(context, plan);
+        bindGalleryUpdateButtonState();
+        mGalleryHistory.setText(R.string.gallery_update_preview);
+        mGalleryHistory.setEnabled(true);
+        setGalleryVersionActionVisibility(true, true);
+    }
+
+    /** The confirmed preview is saved before the update starts; read it once per plan. */
+    private void loadRunningUpdateRecord(@NonNull Context context,
+                                         @Nullable GalleryUpdateManager.UpdatePlan plan) {
+        if (plan == null) {
+            // Still checking: the preview has not been confirmed and saved yet.
+            mRunningUpdateLookupPlan = null;
+            mRunningUpdateLookupPending = false;
+            mRunningUpdateRecord = null;
+            return;
+        }
+        if (mRunningUpdateLookupPlan == plan) return;
+        mRunningUpdateLookupPlan = plan;
+        mRunningUpdateLookupPending = true;
+        mRunningUpdateRecord = null;
+        Context application = context.getApplicationContext();
+        EhApplication.getExecutorService(application).execute(() -> {
+            GalleryUpdateRecord pending = GalleryUpdateRecordStore.get(application).findPending(plan.targetGid);
+            GalleryUpdateRecord record = pending != null && pending.sourceGid == plan.sourceGid ? pending : null;
+            handler.post(() -> {
+                if (mRunningUpdateLookupPlan != plan) return;
+                mRunningUpdateLookupPending = false;
+                mRunningUpdateRecord = record;
+                if (isGalleryUpdateRunning() && getGid() == plan.targetGid) bindGalleryUpdateButtonState();
+            });
+        });
+    }
+
+    @Nullable
+    private GalleryUpdateRecord currentRunningUpdateRecord() {
+        GalleryUpdateRecord record = mRunningUpdateRecord;
+        return record != null && record.targetGid == getGid() ? record : null;
+    }
+
+    private boolean isRunningUpdateReadable() {
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        return record != null && record.completedAt > 0 && record.complete && !record.isFailure()
+                && record.hasTokenSnapshot() && record.addedPages.length > 0;
+    }
+
+    private int runningUpdateUnavailableTip() {
+        if (mRunningUpdateLookupPlan == null || mRunningUpdateLookupPending) {
+            return R.string.gallery_update_preview_loading;
+        }
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        if (record == null) return R.string.gallery_update_preview_unavailable;
+        return record.addedPages.length == 0 && record.showsLocalCoverage()
+                ? R.string.gallery_update_all_pages_reusable : R.string.gallery_update_log_no_added;
+    }
+
+    private void readRunningUpdate() {
+        GalleryInfo info = getGalleryInfo();
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        if (info == null || record == null || !isRunningUpdateReadable()) {
+            showTip(runningUpdateUnavailableTip(), LENGTH_SHORT);
+            return;
+        }
+        startUpdateReader(info, record.targetGid, record.completedAt);
+    }
+
+    private void showRunningUpdatePreview() {
+        Context context = getEHContext();
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        if (context == null) return;
+        if (record == null) {
+            showTip(runningUpdateUnavailableTip(), LENGTH_SHORT);
+            return;
+        }
+        if (mUpdateLogDialog != null && mUpdateLogDialog.isShowing()) return;
+        mUpdateLogDialog = GalleryUpdateLogDialog.show(context, record, R.string.gallery_update_preview,
+                isRunningUpdateReadable() ? this::readRunningUpdate : null,
+                this::showGalleryUpdateHistory, this::showVersionChain);
     }
 
     private void startConfirmedUpdate(GalleryDetail target, long sourceGid, boolean awaitCheck) {
         mGalleryUpdateSessionGid = target.gid;
         mGalleryUpdateButtonState = GALLERY_UPDATE_BUTTON_UPDATING;
-        bindGalleryUpdateButtonState();
-        setGalleryVersionActionVisibility(true, true);
+        Context context = getEHContext();
+        if (context != null) {
+            bindRunningUpdateActions(context, GalleryUpdateManager.getPlan(target.gid));
+        } else {
+            bindGalleryUpdateButtonState();
+            setGalleryVersionActionVisibility(true, true);
+        }
         GalleryUpdateManager.notifyUpdateStateChanged(target.gid, GalleryUpdateManager.UPDATE_STATE_PREPARING);
         CommonOperations.startGalleryUpdate(activity, target, sourceGid, awaitCheck);
     }
@@ -3913,11 +4054,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
         switch (mGalleryUpdateButtonState) {
             case GALLERY_UPDATE_BUTTON_UPDATING:
-                mUpdateGallery.setText(R.string.gallery_update_state_updating);
-                mUpdateGallery.setEnabled(false);
+                // The running state is shown on the download button; this one reads the new pages.
+                mUpdateGallery.setText(R.string.gallery_read_updates);
+                mUpdateGallery.setEnabled(isRunningUpdateReadable());
                 break;
             case GALLERY_UPDATE_BUTTON_FAILED:
-                mUpdateGallery.setText(R.string.download_state_failed);
+                mUpdateGallery.setText(R.string.gallery_update_state_failed);
                 mUpdateGallery.setEnabled(true);
                 break;
             case GALLERY_UPDATE_BUTTON_UPDATED:
@@ -3929,6 +4071,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 mUpdateGallery.setEnabled(true);
                 break;
         }
+        syncDownloadUpdatingText();
+    }
+
+    /** Refreshes the download button only when its "updating" label must appear or disappear. */
+    private void syncDownloadUpdatingText() {
+        if (mDownloadShowsUpdating != isGalleryUpdateRunning()) updateDownloadText();
     }
 
     private void setGalleryVersionActionVisibility(boolean update, boolean history) {

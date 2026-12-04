@@ -977,6 +977,10 @@
     <string name="gallery_old_version_progress">旧ギャラリー (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">更新中</string>
     <string name="gallery_update_state_updated">更新済み</string>
+    <string name="gallery_update_state_failed">更新失敗</string>
+    <string name="gallery_update_preview">更新プレビュー</string>
+    <string name="gallery_update_preview_loading">プレビュー情報を取得中</string>
+    <string name="gallery_update_preview_unavailable">プレビュー情報を利用できません</string>
     <string name="gallery_list_downloaded_only">ダウンロードしたギャラリーを表示する</string>
     <string name="gallery_list_downloaded_only_empty">読み込まれたページにはダウンロードされたギャラリーがありません。上にスクロールし続けると見つけられます。</string>
     <string name="gallery_list_downloaded_only_not_found">次の %1$d ページには新しくダウンロードされたギャラリーが見つかりません</string>

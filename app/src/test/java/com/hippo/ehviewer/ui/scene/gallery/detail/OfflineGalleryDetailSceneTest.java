@@ -698,12 +698,12 @@ public class OfflineGalleryDetailSceneTest {
         assertEquals(context.getString(R.string.update), text(R.id.update_gallery));
         finishLocalLookups();
         assertUpdateCardVisible();
-        assertEquals(context.getString(R.string.download_state_failed), text(R.id.update_gallery));
+        assertEquals(context.getString(R.string.gallery_update_state_failed), text(R.id.update_gallery));
         assertEquals(context.getString(R.string.gallery_update_error_log), text(R.id.gallery_history));
         refreshUpdateRecord();
         assertTrue(ReflectionHelpers.<Boolean>getField(scene, "mUpdateRecordLookupPending"));
         assertUpdateCardVisible();
-        assertEquals(context.getString(R.string.download_state_failed), text(R.id.update_gallery));
+        assertEquals(context.getString(R.string.gallery_update_state_failed), text(R.id.update_gallery));
         assertEquals(context.getString(R.string.gallery_update_error_log), text(R.id.gallery_history));
         finishLocalLookups();
         assertUpdateCardVisible();

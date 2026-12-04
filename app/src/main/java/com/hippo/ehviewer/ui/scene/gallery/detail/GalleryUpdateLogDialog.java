@@ -36,6 +36,13 @@ final class GalleryUpdateLogDialog {
 
     static AlertDialog show(Context context, GalleryUpdateRecord record, Runnable readUpdate,
                             Runnable showHistory, Runnable showVersions) {
+        return show(context, record, record.isFailure() ? R.string.gallery_update_error_log
+                : R.string.gallery_update_log, readUpdate, showHistory, showVersions);
+    }
+
+    /** The update preview of a running update is the same window as its final log. */
+    static AlertDialog show(Context context, GalleryUpdateRecord record, int title, Runnable readUpdate,
+                            Runnable showHistory, Runnable showVersions) {
         AlertDialog.Builder builder = new AlertDialog.Builder(context);
         Context themed = builder.getContext();
         View root = LayoutInflater.from(themed).inflate(R.layout.dialog_gallery_update_log, null);
@@ -106,7 +113,7 @@ final class GalleryUpdateLogDialog {
             }
         }
         AlertDialog dialog = builder
-                .setTitle(record.isFailure() ? R.string.gallery_update_error_log : R.string.gallery_update_log)
+                .setTitle(title)
                 .setView(root)
                 .create();
         bindFooter(root, dialog, showHistory, showVersions, android.R.string.ok);

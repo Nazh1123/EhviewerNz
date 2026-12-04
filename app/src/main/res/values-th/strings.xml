@@ -1035,6 +1035,10 @@
     <string name="gallery_old_version_progress">แกลเลอรีเก่า (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">กำลังอัปเดต</string>
     <string name="gallery_update_state_updated">อัปเดตแล้ว</string>
+    <string name="gallery_update_state_failed">อัปเดตล้มเหลว</string>
+    <string name="gallery_update_preview">ตัวอย่างการอัปเดต</string>
+    <string name="gallery_update_preview_loading">กำลังดึงข้อมูลตัวอย่าง</string>
+    <string name="gallery_update_preview_unavailable">ไม่มีข้อมูลตัวอย่าง</string>
     <string name="gallery_list_downloaded_only">ดูแกลเลอรีที่ดาวน์โหลด</string>
     <string name="gallery_list_downloaded_only_empty">ไม่มีแกลเลอรีที่ดาวน์โหลดในหน้าที่โหลด คุณสามารถเลื่อนขึ้นต่อไปเพื่อค้นหาได้</string>
     <string name="gallery_list_downloaded_only_not_found">ไม่พบแกลเลอรีที่ดาวน์โหลดใหม่ในหน้า %1$d ถัดไป</string>

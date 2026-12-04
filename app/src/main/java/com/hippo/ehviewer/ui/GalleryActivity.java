@@ -509,7 +509,12 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                         ? getIntent().getBooleanExtra(KEY_RANGE_READER_MODE, false)
                         : GalleryDownloadRangeStore.isRange(mGalleryInfo.gid));
                 getIntent().putExtra(KEY_RANGE_READER_MODE, mRangeReaderMode);
-                mGalleryProvider = mUpdateRecordTime > 0
+                // While the update is running, new pages are fetched on demand like a normal download.
+                boolean updateRunning = mUpdateRecordTime > 0
+                        && GalleryUpdateManager.getPlan(mGalleryInfo.gid) != null;
+                mGalleryProvider = updateRunning
+                        ? new EhGalleryProvider(this, mGalleryInfo, mUpdateRecordTime)
+                        : mUpdateRecordTime > 0
                         ? new UpdatedGalleryProvider(this, mGalleryInfo,
                                 mUpdateRecordGid, mUpdateRecordTime,
                                 getIntent().getIntExtra(KEY_UPDATE_SOURCE_PAGE, -1))

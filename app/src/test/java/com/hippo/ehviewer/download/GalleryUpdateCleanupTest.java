@@ -709,7 +709,7 @@ public class GalleryUpdateCleanupTest {
         assertEquals(activity.getString(com.hippo.ehviewer.R.string.gallery_update_error_log), log.getText());
         assertEquals(android.view.View.VISIBLE, log.getVisibility());
         assertTrue(retry.isEnabled());
-        assertEquals(activity.getString(com.hippo.ehviewer.R.string.download_state_failed), retry.getText());
+        assertEquals(activity.getString(com.hippo.ehviewer.R.string.gallery_update_state_failed), retry.getText());
         ReflectionHelpers.callInstanceMethod(scene, "showGalleryUpdateLog");
         androidx.appcompat.app.AlertDialog dialog = ReflectionHelpers.getField(scene, "mUpdateLogDialog");
         assertNotNull(dialog); assertTrue(dialog.isShowing());

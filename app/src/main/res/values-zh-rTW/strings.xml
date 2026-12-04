@@ -1132,6 +1132,10 @@
     <string name="gallery_old_version_progress">舊畫廊 (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">更新中</string>
     <string name="gallery_update_state_updated">已更新</string>
+    <string name="gallery_update_state_failed">更新失敗</string>
+    <string name="gallery_update_preview">更新預覽</string>
+    <string name="gallery_update_preview_loading">正在取得預覽資訊</string>
+    <string name="gallery_update_preview_unavailable">預覽資訊無法使用</string>
     <string name="gallery_list_downloaded_only">查看已下載畫廊</string>
     <string name="gallery_list_downloaded_only_empty">已載入頁面中沒有已下載畫廊，可繼續向上滑動查找</string>
     <string name="gallery_list_downloaded_only_not_found">接下來的 %1$d 頁中找不到新的已下載畫廊</string>

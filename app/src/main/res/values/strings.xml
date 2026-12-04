@@ -1285,6 +1285,10 @@
     <string name="gallery_old_version_progress">Old gallery (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">Updating</string>
     <string name="gallery_update_state_updated">Updated</string>
+    <string name="gallery_update_state_failed">Update failed</string>
+    <string name="gallery_update_preview">Update preview</string>
+    <string name="gallery_update_preview_loading">Loading update preview</string>
+    <string name="gallery_update_preview_unavailable">Update preview unavailable</string>
     <string name="gallery_update_no_new_version">This gallery has no newer version</string>
     <string name="gallery_update_no_parent">The selected gallery has no parent gallery</string>
     <string name="gallery_update_resolving">Resolving the complete parent chain…</string>

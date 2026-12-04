@@ -111,10 +111,11 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
             Context application = mContext.getApplicationContext();
             EhApplication.getExecutorService(application).execute(() -> {
                 try {
+                    // A running update is read from its draft, which has the same time as the final record.
                     GalleryUpdateRecord record = GalleryUpdateRecordStore.get(application)
-                            .find(mGalleryInfo.gid);
-                    if (record == null || record.completedAt != mUpdateRecordTime
-                            || !record.complete || record.addedPages.length == 0) {
+                            .findReadable(mGalleryInfo.gid, mUpdateRecordTime);
+                    if (record == null || !record.complete || !record.hasTokenSnapshot()
+                            || record.addedPages.length == 0) {
                         mUpdateError = application.getString(R.string.gallery_update_log_unavailable);
                     } else {
                         mInitialUpdateReadingPage = record.readingPage;

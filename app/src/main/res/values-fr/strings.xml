@@ -959,6 +959,10 @@
     <string name="gallery_old_version_progress">Ancienne galerie (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">Mise à jour en cours</string>
     <string name="gallery_update_state_updated">Mise à jour effectuée</string>
+    <string name="gallery_update_state_failed">Échec de la mise à jour</string>
+    <string name="gallery_update_preview">Aperçu de la mise à jour</string>
+    <string name="gallery_update_preview_loading">Récupération de l’aperçu</string>
+    <string name="gallery_update_preview_unavailable">Aperçu indisponible</string>
     <string name="gallery_list_downloaded_only">Voir la galerie téléchargée</string>
     <string name="gallery_list_downloaded_only_empty">Il n\'y a pas de galerie téléchargée sur la page chargée. Vous pouvez continuer à faire défiler vers le haut pour le trouver.</string>
     <string name="gallery_list_downloaded_only_not_found">Aucune nouvelle galerie téléchargée trouvée dans la prochaine page %1$d</string>
