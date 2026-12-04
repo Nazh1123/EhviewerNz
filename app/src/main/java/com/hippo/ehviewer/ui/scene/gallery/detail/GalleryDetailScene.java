@@ -2292,7 +2292,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (!TextUtils.isEmpty(uploader)) {
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setMode(ListUrlBuilder.MODE_NORMAL);
-            lub.setKeyword("upload:\"" + uploader.replace("\"", "\\\"") + "\"");
+            lub.setKeyword("uploader:\"" + uploader.replace("\"", "\\\"") + "\"");
             GalleryListScene.startScene(this, lub);
         }
     }
