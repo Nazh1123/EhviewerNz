@@ -40,6 +40,11 @@ public final class GalleryUpdatePreviewCheck {
         Result(GalleryUpdateRecord record, String error) { this(record, error, null, null); }
     }
 
+    /** Page-list progress of an online comparison: preview page {@code page} of {@code total}. */
+    public interface Progress {
+        void onProgress(long gid, int page, int total);
+    }
+
     private record Source(GalleryInfo gallery, GalleryPageRange range, boolean editing) {
         int totalPages() { return range != null ? range.totalPages : gallery.pages; }
     }
@@ -47,6 +52,8 @@ public final class GalleryUpdatePreviewCheck {
     private final Context context;
     private final GalleryInfo source;
     private final GalleryDetail target;
+    private final boolean online;
+    private Progress progress;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean cancelled;
     private volatile Call call;
@@ -54,9 +61,26 @@ public final class GalleryUpdatePreviewCheck {
     private Result result;
 
     public GalleryUpdatePreviewCheck(Context context, GalleryInfo source, GalleryDetail target) {
+        this(context, source, target, false);
+    }
+
+    private GalleryUpdatePreviewCheck(Context context, GalleryInfo source, GalleryDetail target, boolean online) {
         this.context = context.getApplicationContext();
         this.source = source;
         this.target = target;
+        this.online = online;
+    }
+
+    /**
+     * Compare the target with any one parent version using page identities only. Nothing local is
+     * required or reused; page identities fetched here are kept in the online reading cache.
+     */
+    public static GalleryUpdatePreviewCheck parent(Context context, GalleryInfo parent, GalleryDetail target) {
+        return new GalleryUpdatePreviewCheck(context, parent, target, true);
+    }
+
+    public void setProgress(Progress progress) {
+        this.progress = progress;
     }
 
     public void start(Consumer<Result> listener) {
@@ -64,7 +88,7 @@ public final class GalleryUpdatePreviewCheck {
         EhApplication.getExecutorService(context).execute(() -> {
             Result loaded;
             try {
-                loaded = compare();
+                loaded = online ? compareOnline() : compare();
             } catch (Exception e) {
                 if (cancelled) return;
                 loaded = new Result(null, context.getString(R.string.gallery_update_log_incomplete)
@@ -99,6 +123,7 @@ public final class GalleryUpdatePreviewCheck {
     public void cancel() {
         cancelled = true;
         listener = null;
+        progress = null;
         confirmed.remove(target.gid, this);
         Call active = call;
         if (active != null) active.cancel();
@@ -200,6 +225,36 @@ public final class GalleryUpdatePreviewCheck {
         return new Result(record, null, signature, old);
     }
 
+    private Result compareOnline() throws Exception {
+        GalleryUpdateRecordStore store = GalleryUpdateRecordStore.get(context);
+        GalleryUpdateRecord cached = store.findParentPreview(target.gid, target.token, source.gid, source.token);
+        if (cached != null && (target.pages <= 0 || target.pages == cached.newPages)) {
+            return new Result(cached, null);
+        }
+        SpiderInfo updated = load(target, 0, null, false);
+        if (!GalleryUpdateRecord.hasAllTokens(updated))
+            throw new IOException(context.getString(R.string.gallery_update_history_incomplete));
+        SpiderQueen.mergePageTokensIntoCache(context, updated);
+        if (cancelled) throw new CancellationException();
+        SpiderInfo old = load(source, 0, null, false);
+        if (!GalleryUpdateRecord.hasAllTokens(old))
+            throw new IOException(context.getString(R.string.gallery_update_history_incomplete));
+        SpiderQueen.mergePageTokensIntoCache(context, old);
+        GalleryUpdateRecord record = GalleryUpdateRecord.compareSources(target.gid, source.gid,
+                List.of(new GalleryUpdateRecord.Source(source.gid, old.pages, null, old)), updated)
+                .withFirstGid(family(target));
+        if (!cancelled) store.saveParentPreview(record, source.token);
+        return new Result(record, null);
+    }
+
+    private void report(long gid, int page, int total) {
+        if (progress == null || cancelled) return;
+        main.post(() -> {
+            Progress callback = progress;
+            if (callback != null && !cancelled) callback.onProgress(gid, page, total);
+        });
+    }
+
     private SpiderInfo load(GalleryInfo gallery, int expectedRangeTotal, GalleryPageRange range,
                             boolean allowPartial) throws Exception {
         if (cancelled) throw new CancellationException();
@@ -241,6 +296,7 @@ public final class GalleryUpdatePreviewCheck {
             if (cancelled) throw new CancellationException();
             if (next == 0 || !covered(info, next, selected)) {
                 try {
+                    report(gallery.gid, next + 1, Math.max(next + 1, info.previewPages));
                     fetch(info, next, expectedRangeTotal);
                 } catch (Exception e) {
                     if (cancelled || e instanceof CancellationException) throw new CancellationException();

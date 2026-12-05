@@ -95,4 +95,8 @@
     <string name="gallery_update_preview_deleted">删除（旧版页码）</string>
     <string name="gallery_update_preview_totals">旧版 %1$d 页 · 新版 %2$d 页</string>
     <string name="gallery_update_preview_source_changed">本地旧版本已变更，请重新检查更新。</string>
+    <string name="gallery_view_updates">查看更新</string>
+    <string name="gallery_view_updates_close">关闭</string>
+    <string name="gallery_view_updates_progress">正在获取页码信息：%1$d · 第 %2$d/%3$d 页</string>
+    <string name="gallery_view_updates_source">对比版本：%1$s</string>
 </resources>

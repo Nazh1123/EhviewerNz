@@ -87,4 +87,8 @@
     <string name="gallery_update_preview_deleted">Removed from the old version</string>
     <string name="gallery_update_preview_totals">Old version: %1$d pages · New version: %2$d pages</string>
     <string name="gallery_update_preview_source_changed">The local source version changed. Check for updates again.</string>
+    <string name="gallery_view_updates">View updates</string>
+    <string name="gallery_view_updates_close">Close</string>
+    <string name="gallery_view_updates_progress">Getting page list: %1$d · page %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">Compared with: %1$s</string>
 </resources>

@@ -143,9 +143,28 @@ final class GalleryUpdateLogDialog {
         private final TextView failureMessage;
         private final Button retryCheck;
         private final Button update;
+        private final boolean readMode;
+        private final TextView source;
+        private final TextView progress;
+        private final TextView notice;
 
         Preview(Context host, long gid, Runnable confirm, Runnable history, Runnable versions,
                 Runnable onDismiss) {
+            this(host, gid, false, confirm, history, versions, onDismiss);
+        }
+
+        /**
+         * Read mode: the main button reads the added pages online instead of confirming an update,
+         * and choosing another version keeps this window open for the next comparison.
+         */
+        static Preview forReading(Context host, long gid, Runnable read, Runnable history,
+                                  Runnable versions, Runnable onDismiss) {
+            return new Preview(host, gid, true, read, history, versions, onDismiss);
+        }
+
+        private Preview(Context host, long gid, boolean readMode, Runnable confirm, Runnable history,
+                        Runnable versions, Runnable onDismiss) {
+            this.readMode = readMode;
             AlertDialog.Builder builder = new AlertDialog.Builder(host);
             Context context = builder.getContext();
             LayoutInflater inflater = LayoutInflater.from(context);
@@ -161,6 +180,14 @@ final class GalleryUpdateLogDialog {
             TextView target = label(context, context.getString(R.string.gallery_update_log_target, gid), 12, secondary);
             target.setPadding(0, 0, 0, dp(context, 12));
             content.addView(target);
+            source = label(context, "", 12, secondary);
+            source.setTextIsSelectable(true);
+            source.setVisibility(View.GONE);
+            content.addView(source);
+            progress = label(context, "", 12, secondary);
+            progress.setPadding(0, 0, 0, dp(context, 12));
+            progress.setVisibility(View.GONE);
+            content.addView(progress);
             added = pageSection(context, content, R.string.gallery_update_log_added,
                     "+", context.getColor(R.color.deep_green_600));
             deleted = pageSection(context, content, R.string.gallery_update_log_deleted,
@@ -176,7 +203,8 @@ final class GalleryUpdateLogDialog {
             addCard(context, content, failureCard);
 
             update = root.findViewById(R.id.gallery_update_log_read_action);
-            update.setText(R.string.gallery_update_preview_confirm);
+            update.setText(readMode ? R.string.gallery_read_updates : R.string.gallery_update_preview_confirm);
+            notice = root.findViewById(R.id.gallery_update_log_read_notice);
             dialog = builder.setCustomTitle(title).setView(root).create();
             bindIconAction(title, R.id.gallery_update_preview_cancel_check, R.string.gallery_update_preview_cancel,
                     dialog::dismiss);
@@ -188,19 +216,52 @@ final class GalleryUpdateLogDialog {
                 confirm.run();
                 dialog.dismiss();
             });
-            bindFooter(root, dialog, () -> {
-                dialog.dismiss();
-                history.run();
-            }, versions, R.string.gallery_update_preview_later);
+            if (readMode) {
+                bindIconAction(root, R.id.gallery_update_log_history_action, R.string.gallery_update_log_history,
+                        () -> {
+                            dialog.dismiss();
+                            history.run();
+                        });
+                // The version list opens above this window: picking a version compares it here.
+                bindIconAction(root, R.id.gallery_update_log_versions_action, R.string.gallery_update_log_versions,
+                        versions);
+                bindIconAction(root, R.id.gallery_update_log_close_action, R.string.gallery_view_updates_close,
+                        dialog::dismiss);
+            } else {
+                bindFooter(root, dialog, () -> {
+                    dialog.dismiss();
+                    history.run();
+                }, versions, R.string.gallery_update_preview_later);
+            }
             dialog.setOnDismissListener(d -> onDismiss.run());
             checking();
             dialog.show();
         }
 
         void checking() {
-            update.setEnabled(true);
+            // Reading needs the finished comparison; confirming may wait for it in the service.
+            update.setEnabled(!readMode);
+            notice.setVisibility(View.GONE);
             checkStatus.setVisibility(View.VISIBLE);
             failureCard.setVisibility(View.GONE);
+            if (readMode) {
+                added.clear();
+                deleted.clear();
+                progress.setText(R.string.gallery_update_preview_checking);
+                progress.setVisibility(View.VISIBLE);
+            }
+        }
+
+        /** The version this window compares with, shown below the target. */
+        void source(CharSequence text) {
+            source.setText(text);
+            source.setVisibility(text == null || text.length() == 0 ? View.GONE : View.VISIBLE);
+        }
+
+        void progress(long gid, int page, int total) {
+            if (!readMode || checkStatus.getVisibility() != View.VISIBLE) return;
+            progress.setText(progress.getContext().getString(R.string.gallery_view_updates_progress,
+                    gid, page, total));
         }
 
         void ready(GalleryUpdateRecord record, String versionTime) {
@@ -209,12 +270,24 @@ final class GalleryUpdateLogDialog {
             deleted.bindDeletions(record);
             checkStatus.setVisibility(View.INVISIBLE);
             failureCard.setVisibility(View.GONE);
-            update.setEnabled(true);
+            progress.setVisibility(View.GONE);
+            if (!readMode) {
+                update.setEnabled(true);
+                return;
+            }
+            boolean readable = record.hasKnownAdditions() && record.addedPages.length > 0;
+            update.setEnabled(readable);
+            if (!readable) {
+                notice.setText(record.hasKnownAdditions() ? R.string.gallery_update_log_no_added
+                        : R.string.gallery_update_log_additions_unknown);
+                notice.setVisibility(View.VISIBLE);
+            }
         }
 
         void failed(String error, Runnable retry) {
             update.setEnabled(false);
             checkStatus.setVisibility(View.INVISIBLE);
+            progress.setVisibility(View.GONE);
             failureCard.setVisibility(View.VISIBLE);
             failureMessage.setText(error);
             retryCheck.setOnClickListener(v -> retry.run());
@@ -281,6 +354,14 @@ final class GalleryUpdateLogDialog {
     }
 
     private record PageFields(TextView title, TextView numbers, TextView count, String sign) {
+        void clear() {
+            title.setText(title.getContext().getString(sign.equals("+") ? R.string.gallery_update_log_added
+                    : R.string.gallery_update_log_deleted));
+            numbers.setText("");
+            count.setText("");
+            count.setVisibility(View.VISIBLE);
+        }
+
         void bind(int[] indexes) {
             count.setVisibility(View.VISIBLE);
             if (indexes.length == 0) numbers.setText(R.string.gallery_update_log_none);

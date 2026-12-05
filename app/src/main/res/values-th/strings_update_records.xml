@@ -94,4 +94,8 @@
     <string name="gallery_update_preview_deleted">หน้าที่ลบจากรุ่นเก่า</string>
     <string name="gallery_update_preview_totals">รุ่นเก่า %1$d หน้า · รุ่นใหม่ %2$d หน้า</string>
     <string name="gallery_update_preview_source_changed">รุ่นเดิมในเครื่องเปลี่ยนไปแล้ว โปรดตรวจสอบการอัปเดตอีกครั้ง</string>
+    <string name="gallery_view_updates">ดูการอัปเดต</string>
+    <string name="gallery_view_updates_close">ปิด</string>
+    <string name="gallery_view_updates_progress">กำลังดึงข้อมูลหน้า: %1$d · %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">เปรียบเทียบกับ: %1$s</string>
 </resources>

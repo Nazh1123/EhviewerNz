@@ -42,11 +42,12 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
     }
 
     GalleryUpdateRecordStore(Context context) {
-        super(context, "gallery_update_records.db", null, 6);
+        super(context, "gallery_update_records.db", null, 7);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         createPreviews(db);
+        createParentPreviews(db);
         for (String table : new String[]{"records", "pending"}) {
             db.execSQL("CREATE TABLE " + table + " (gid INTEGER PRIMARY KEY, source_gid INTEGER NOT NULL, "
                     + "completed_at INTEGER NOT NULL, reading_page INTEGER NOT NULL DEFAULT 0, "
@@ -65,6 +66,14 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE pending ADD COLUMN first_gid INTEGER NOT NULL DEFAULT 0");
             db.execSQL("CREATE INDEX records_family ON records(first_gid, completed_at)");
         }
+        if (oldVersion < 7) createParentPreviews(db);
+    }
+
+    /** Online comparisons with any parent version; kept apart from the download-update previews. */
+    private static void createParentPreviews(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS parent_previews (gid INTEGER NOT NULL, source_gid INTEGER NOT NULL, "
+                + "source_token TEXT NOT NULL, target_token TEXT NOT NULL, checked_at INTEGER NOT NULL, "
+                + "payload TEXT NOT NULL, PRIMARY KEY (gid, source_gid))");
     }
 
     private static void createPreviews(SQLiteDatabase db) {
@@ -91,6 +100,42 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
         } catch (JSONException | android.database.SQLException e) {
             Log.w("GalleryUpdateRecords", "Unable to read preview for " + gid, e);
             return null;
+        }
+    }
+
+    @Nullable public synchronized GalleryUpdateRecord findParentPreview(long gid, String token, long sourceGid,
+                                                                        String sourceToken) {
+        if (token == null || sourceToken == null) return null;
+        try (Cursor row = getReadableDatabase().query("parent_previews", new String[]{"checked_at", "payload"},
+                "gid=? AND source_gid=? AND source_token=? AND target_token=?", new String[]{Long.toString(gid),
+                        Long.toString(sourceGid), sourceToken, token}, null, null, null)) {
+            if (!row.moveToFirst()) return null;
+            GalleryUpdateRecord record = GalleryUpdateRecord.fromPayload(gid, sourceGid, row.getLong(0), 0,
+                    new JSONObject(row.getString(1)));
+            return record.complete && record.hasKnownAdditions() && record.hasTokenSnapshot()
+                    && record.targetToken.equals(token) ? record : null;
+        } catch (JSONException | android.database.SQLException e) {
+            Log.w("GalleryUpdateRecords", "Unable to read parent preview for " + gid, e);
+            return null;
+        }
+    }
+
+    synchronized void saveParentPreview(GalleryUpdateRecord record, String sourceToken) {
+        if (sourceToken == null || !record.complete || !record.hasKnownAdditions() || !record.hasTokenSnapshot()) return;
+        try {
+            ContentValues values = new ContentValues();
+            values.put("gid", record.targetGid);
+            values.put("source_gid", record.sourceGid);
+            values.put("source_token", sourceToken);
+            values.put("target_token", record.targetToken);
+            values.put("checked_at", System.currentTimeMillis());
+            values.put("payload", record.toPayload().toString());
+            SQLiteDatabase db = getWritableDatabase();
+            db.insertWithOnConflict("parent_previews", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            db.execSQL("DELETE FROM parent_previews WHERE rowid IN (SELECT rowid FROM parent_previews "
+                    + "ORDER BY checked_at DESC LIMIT -1 OFFSET 64)");
+        } catch (JSONException | android.database.SQLException e) {
+            Log.w("GalleryUpdateRecords", "Unable to cache parent preview for " + record.targetGid, e);
         }
     }
 

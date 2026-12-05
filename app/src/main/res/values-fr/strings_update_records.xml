@@ -94,4 +94,8 @@
     <string name="gallery_update_preview_deleted">Pages supprimées (ancienne version)</string>
     <string name="gallery_update_preview_totals">Ancienne version : %1$d pages · Nouvelle version : %2$d pages</string>
     <string name="gallery_update_preview_source_changed">La version locale a changé. Vérifiez à nouveau les modifications.</string>
+    <string name="gallery_view_updates">Voir les mises à jour</string>
+    <string name="gallery_view_updates_close">Fermer</string>
+    <string name="gallery_view_updates_progress">Récupération des pages : %1$d · page %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">Comparé avec : %1$s</string>
 </resources>

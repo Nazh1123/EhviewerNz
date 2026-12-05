@@ -80,6 +80,45 @@ public class GalleryUpdateRecordStoreTest {
         assertNull(store.findPreview(200, "target", 100, "source"));
     }
 
+    @Test public void parentPreviewsAreKeptPerParentAndApartFromUpdatePreviews() {
+        SpiderInfo target = new SpiderInfo();
+        target.gid = 300;
+        target.token = "target";
+        target.pages = 3;
+        target.pTokenMap = new android.util.SparseArray<>();
+        target.pTokenMap.put(0, "a");
+        target.pTokenMap.put(1, "b");
+        target.pTokenMap.put(2, "c");
+        SpiderInfo parent = new SpiderInfo();
+        parent.gid = 200;
+        parent.token = "parent";
+        parent.pages = 2;
+        parent.pTokenMap = new android.util.SparseArray<>();
+        parent.pTokenMap.put(0, "a");
+        parent.pTokenMap.put(1, "x");
+        SpiderInfo first = new SpiderInfo();
+        first.gid = 100;
+        first.token = "first";
+        first.pages = 1;
+        first.pTokenMap = new android.util.SparseArray<>();
+        first.pTokenMap.put(0, "a");
+        var sinceParent = GalleryUpdateRecord.compareSources(300, 200,
+                List.of(new GalleryUpdateRecord.Source(200, 2, null, parent)), target);
+        var sinceFirst = GalleryUpdateRecord.compareSources(300, 100,
+                List.of(new GalleryUpdateRecord.Source(100, 1, null, first)), target);
+        store.saveParentPreview(sinceParent, "parent");
+        store.saveParentPreview(sinceFirst, "first");
+        store.close();
+        store = new GalleryUpdateRecordStore(context);
+
+        assertArrayEquals(new int[]{1, 2}, store.findParentPreview(300, "target", 200, "parent").addedPages);
+        assertArrayEquals(new int[]{1}, store.findParentPreview(300, "target", 200, "parent").deletedPages);
+        assertArrayEquals(new int[]{1, 2}, store.findParentPreview(300, "target", 100, "first").addedPages);
+        assertNull(store.findParentPreview(300, "other", 200, "parent"));
+        assertNull(store.findParentPreview(300, "target", 200, "other"));
+        assertNull(store.findPreview(300, "target", 200, "parent"));
+    }
+
     @Test public void versionFiveUpgradeClearsOldPreviewsButKeepsHistoryAndConfirmedDrafts() throws Exception {
         SpiderInfo source = new SpiderInfo();
         source.gid = 100;
@@ -238,7 +277,7 @@ public class GalleryUpdateRecordStoreTest {
             db.setVersion(1);
         }
         store = new GalleryUpdateRecordStore(context);
-        assertEquals(6, store.getReadableDatabase().getVersion());
+        assertEquals(7, store.getReadableDatabase().getVersion());
         assertEquals(123, store.find(200).completedAt);
         assertEquals(2, store.find(200).readingPage);
         assertEquals(0, store.find(200).firstGid);

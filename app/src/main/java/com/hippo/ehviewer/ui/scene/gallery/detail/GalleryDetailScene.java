@@ -328,6 +328,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private TextView mSimilar;
     @Nullable
     private TextView mSearchCover;
+    private TextView mViewUpdates;
     @Nullable
     private TextView mOfflineNotice;
     // Tags
@@ -420,6 +421,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private boolean mPendingUpdateLog;
     private AlertDialog mUpdateLogDialog;
     private UpdatePreview updatePreview;
+    private ParentUpdatePreview mParentUpdatePreview;
     private long mGalleryUpdateSessionGid = -1L;
     private int mGalleryUpdateButtonState = GALLERY_UPDATE_BUTTON_AVAILABLE;
     /** Confirmed preview of the running update; it shares its time with the final record. */
@@ -857,6 +859,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArtist = (TextView) ViewUtils.$$(mActions, R.id.artist);
         mSimilar = (TextView) ViewUtils.$$(mActions, R.id.similar);
         mSearchCover = (TextView) ViewUtils.$$(mActions, R.id.search_cover);
+        mViewUpdates = (TextView) ViewUtils.$$(mActions, R.id.view_updates);
         Ripple.addRipple(mHeartGroup, isDarkTheme);
         Ripple.addRipple(mTorrent, isDarkTheme);
         Ripple.addRipple(mHaH, isDarkTheme);
@@ -867,6 +870,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Ripple.addRipple(mArtist, isDarkTheme);
         Ripple.addRipple(mSimilar, isDarkTheme);
         Ripple.addRipple(mSearchCover, isDarkTheme);
+        Ripple.addRipple(mViewUpdates, isDarkTheme);
         mHeartGroup.setOnClickListener(this);
         mHeartGroup.setOnLongClickListener(this);
         mTorrent.setOnClickListener(this);
@@ -879,6 +883,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArtist.setOnLongClickListener(this);
         mSimilar.setOnClickListener(this);
         mSearchCover.setOnClickListener(this);
+        mViewUpdates.setOnClickListener(this);
         ensureActionDrawable(context);
 
         mOfflineNotice = belowHeader.findViewById(R.id.offline_notice);
@@ -1043,6 +1048,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mUpdateRecordLookupToken = null;
         mPendingUpdateLog = false;
         if (updatePreview != null) updatePreview.close();
+        if (mParentUpdatePreview != null) mParentUpdatePreview.close();
         if (mUpdateLogDialog != null) {
             mUpdateLogDialog.dismiss();
             mUpdateLogDialog = null;
@@ -1088,6 +1094,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArtist = null;
         mSimilar = null;
         mSearchCover = null;
+        mViewUpdates = null;
 
         mOfflineNotice = null;
         mTags = null;
@@ -1234,6 +1241,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Drawable searchCover = DrawableManager.getVectorDrawable(context, R.drawable.v_file_find_primary_x48);
         if (mSearchCover != null) {
             setActionDrawable(mSearchCover, searchCover);
+        }
+        if (mViewUpdates != null) {
+            setActionDrawable(mViewUpdates,
+                    DrawableManager.getVectorDrawable(context, R.drawable.v_view_updates_primary_x48));
         }
     }
 
@@ -1479,7 +1490,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 
     private void setDetailActionsEnabled(boolean enabled) {
         for (View action : new View[]{mInfo, mHeartGroup, mRatingGroup, mTorrent, mHaH, mArchiver, mRangeDownload,
-                mArtist, mSimilar, mUpdateGallery, mGalleryHistory}) {
+                mArtist, mSimilar, mUpdateGallery, mGalleryHistory, mViewUpdates}) {
             if (action != null) action.setEnabled(enabled);
         }
     }
@@ -1768,8 +1779,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         GalleryInfo rangeInfo = getGalleryInfo();
         if (mRangeDownload != null) mRangeDownload.setVisibility(getGid() > 0
                 && rangeInfo != null && !TextUtils.isEmpty(rangeInfo.token) ? View.VISIBLE : View.GONE);
-        for (View action : new View[]{mHeartGroup, mShare, mTorrent, mArchiver, mHaH, mSearchCover}) {
-            action.setVisibility(offline ? View.GONE : View.VISIBLE);
+        for (View action : new View[]{mHeartGroup, mShare, mTorrent, mArchiver, mHaH, mSearchCover,
+                mViewUpdates}) {
+            if (action != null) action.setVisibility(offline ? View.GONE : View.VISIBLE);
         }
         updateLocalActionsVisibility();
         mRatingGroup.setVisibility(Settings.getShowGalleryRating() ? View.VISIBLE : View.INVISIBLE);
@@ -2748,7 +2760,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
         }
 
-        if ((v == mInfo || v == mHaH || v == mArchiver || v == mUpdateGallery || v == mGalleryHistory)
+        if ((v == mInfo || v == mHaH || v == mArchiver || v == mUpdateGallery || v == mGalleryHistory
+                || v == mViewUpdates)
                 && !mOffline && awaitDetail(v.getId(), () -> onClick(v))) {
             return;
         }
@@ -2792,6 +2805,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setCategory(category);
             GalleryListScene.startScene(this, lub);
+        } else if (mViewUpdates == v) {
+            showParentUpdatePreview();
         } else if (mRangeDownload == v) {
             GalleryInfo info = getGalleryInfo();
             if (info != null) com.hippo.ehviewer.ui.RangeDownloadDialog.show(mContext, info,
@@ -3967,6 +3982,105 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             if (task != null) task.cancel();
             task = null;
             if (updatePreview == this) updatePreview = null;
+        }
+    }
+
+    /** "View updates": compare this gallery with a parent version online, without any local files. */
+    private void showParentUpdatePreview() {
+        GalleryDetail detail = mGalleryDetail;
+        if (detail == null || getEHContext() == null) return;
+        GalleryDetailUrlParser.Result parent = TextUtils.isEmpty(detail.parent)
+                ? null : GalleryDetailUrlParser.parse(detail.parent, false);
+        if (parent == null || parent.gid <= 0 || TextUtils.isEmpty(parent.token)) {
+            showTip(R.string.gallery_history_empty, LENGTH_SHORT);
+            return;
+        }
+        if (mParentUpdatePreview != null) return;
+        GalleryInfo source = new GalleryInfo();
+        source.gid = parent.gid;
+        source.token = parent.token;
+        mParentUpdatePreview = new ParentUpdatePreview(detail);
+        mParentUpdatePreview.check(source, Long.toString(parent.gid));
+    }
+
+    private final class ParentUpdatePreview {
+        private final GalleryDetail target;
+        private final GalleryUpdateLogDialog.Preview window;
+        private GalleryParentChainDialog versions;
+        private GalleryUpdatePreviewCheck task;
+        private GalleryInfo source;
+        private GalleryUpdateRecord record;
+
+        ParentUpdatePreview(GalleryDetail target) {
+            this.target = target;
+            window = GalleryUpdateLogDialog.Preview.forReading(getEHContext(), target.gid, this::read,
+                    GalleryDetailScene.this::showGalleryUpdateHistory, this::chooseVersion, this::release);
+        }
+
+        void check(GalleryInfo next, String label) {
+            Context context = getEHContext();
+            if (context == null) return;
+            if (task != null) task.cancel();
+            source = next;
+            record = null;
+            window.source(getString(R.string.gallery_view_updates_source, label));
+            window.checking();
+            GalleryUpdatePreviewCheck check = GalleryUpdatePreviewCheck.parent(context, next, target);
+            task = check;
+            check.setProgress(window::progress);
+            check.start(result -> {
+                if (task != check || !window.dialog.isShowing()) return;
+                if (result.record() != null) {
+                    record = result.record();
+                    window.ready(record, GalleryTimeFormatter.format(target.posted));
+                } else {
+                    window.failed(result.error(), () -> check(next, label));
+                }
+            });
+        }
+
+        /** Tapping a version compares it here; a long press still opens it. */
+        private void chooseVersion() {
+            if (versions == null) {
+                versions = new GalleryParentChainDialog(GalleryDetailScene.this, mContext, target, item -> {
+                    GalleryInfo info = new GalleryInfo();
+                    info.gid = item.gid;
+                    info.token = item.token;
+                    info.pages = item.pages;
+                    check(info, TextUtils.isEmpty(item.posted)
+                            ? Long.toString(item.gid) : item.gid + " · " + item.posted);
+                });
+            }
+            versions.show();
+        }
+
+        private void read() {
+            GalleryUpdateRecord current = record;
+            GalleryInfo from = source;
+            if (current == null || from == null || getActivity2() == null) return;
+            GalleryInfo info = mGalleryInfo != null && mGalleryInfo.gid == target.gid ? mGalleryInfo : target;
+            Intent intent = new Intent(getActivity2(), GalleryActivity.class);
+            intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.DETAIL);
+            intent.setAction(GalleryActivity.ACTION_EH);
+            intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, info);
+            intent.putExtra(GalleryActivity.KEY_PARENT_PREVIEW_GID, from.gid);
+            intent.putExtra(GalleryActivity.KEY_PARENT_PREVIEW_TOKEN, from.token);
+            startActivity(intent);
+        }
+
+        void close() {
+            release();
+            window.dialog.dismiss();
+        }
+
+        private void release() {
+            if (task != null) task.cancel();
+            task = null;
+            if (versions != null) {
+                versions.destroy();
+                versions = null;
+            }
+            if (mParentUpdatePreview == this) mParentUpdatePreview = null;
         }
     }
 

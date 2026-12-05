@@ -94,4 +94,8 @@
     <string name="gallery_update_preview_deleted">Entfernt (alte Seitenzahlen)</string>
     <string name="gallery_update_preview_totals">Alte Version: %1$d Seiten · Neue Version: %2$d Seiten</string>
     <string name="gallery_update_preview_source_changed">Die lokale Ausgangsversion hat sich geändert. Bitte erneut prüfen.</string>
+    <string name="gallery_view_updates">Updates ansehen</string>
+    <string name="gallery_view_updates_close">Schließen</string>
+    <string name="gallery_view_updates_progress">Seitenliste wird geladen: %1$d · Seite %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">Verglichen mit: %1$s</string>
 </resources>

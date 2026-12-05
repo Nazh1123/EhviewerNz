@@ -94,4 +94,8 @@
     <string name="gallery_update_preview_deleted">Eliminadas de la versión anterior</string>
     <string name="gallery_update_preview_totals">Versión anterior: %1$d páginas · Nueva: %2$d páginas</string>
     <string name="gallery_update_preview_source_changed">La versión local ha cambiado. Vuelve a comprobar los cambios.</string>
+    <string name="gallery_view_updates">Ver actualizaciones</string>
+    <string name="gallery_view_updates_close">Cerrar</string>
+    <string name="gallery_view_updates_progress">Obteniendo lista de páginas: %1$d · página %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">Comparado con: %1$s</string>
 </resources>

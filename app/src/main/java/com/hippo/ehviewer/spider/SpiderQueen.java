@@ -120,6 +120,7 @@ public final class SpiderQueen implements Runnable {
             "/509s.gif"
     };
     private static final SparseJLArray<SpiderQueen> sQueenMap = new SparseJLArray<>();
+    private static final Object sCacheMergeLock = new Object();
     @NonNull
     private final OkHttpClient mHttpClient;
     @NonNull
@@ -343,6 +344,69 @@ public final class SpiderQueen implements Runnable {
         } finally {
             pipe.close();
             pipe.release();
+        }
+    }
+
+    /**
+     * Merge page tokens found elsewhere (such as an update comparison) into the online reading cache,
+     * keeping the cached reading progress. A cache entry for another token or page count is left alone.
+     */
+    public static void mergePageTokensIntoCache(@NonNull Context context, @Nullable SpiderInfo found) {
+        if (found == null || found.gid <= 0 || found.token == null || found.pages <= 0
+                || found.pTokenMap == null) {
+            return;
+        }
+        synchronized (sCacheMergeLock) {
+            SpiderInfo cached = readSpiderInfoFromCache(context, found.gid);
+            SpiderInfo merged;
+            if (cached == null) {
+                merged = new SpiderInfo();
+                merged.gid = found.gid;
+                merged.token = found.token;
+                merged.pages = found.pages;
+                merged.pTokenMap = new SparseArray<>(found.pages);
+            } else if (cached.gid == found.gid && found.token.equals(cached.token)
+                    && cached.pages == found.pages && cached.pTokenMap != null) {
+                merged = cached;
+            } else {
+                return;
+            }
+            boolean changed = cached == null;
+            for (int i = 0; i < found.pTokenMap.size(); i++) {
+                int page = found.pTokenMap.keyAt(i);
+                String token = found.pTokenMap.valueAt(i);
+                if (page < 0 || page >= found.pages || token == null || token.isEmpty()
+                        || SpiderInfo.TOKEN_FAILED.equals(token)) {
+                    continue;
+                }
+                String known = merged.pTokenMap.get(page);
+                if (known == null || known.isEmpty() || SpiderInfo.TOKEN_FAILED.equals(known)) {
+                    merged.pTokenMap.put(page, token);
+                    changed = true;
+                }
+            }
+            if (merged.previewPages <= 0 && found.previewPages > 0) {
+                merged.previewPages = found.previewPages;
+                changed = true;
+            }
+            if (merged.previewPerPage <= 0 && found.previewPerPage > 0) {
+                merged.previewPerPage = found.previewPerPage;
+                changed = true;
+            }
+            if (!changed) {
+                return;
+            }
+            OutputStreamPipe pipe = EhApplication.getSpiderInfoCache(context.getApplicationContext())
+                    .getOutputStreamPipe(Long.toString(found.gid));
+            try {
+                pipe.obtain();
+                merged.write(pipe.open());
+            } catch (IOException e) {
+                // Ignore: the cache only saves requests.
+            } finally {
+                pipe.close();
+                pipe.release();
+            }
         }
     }
 
