@@ -100,6 +100,7 @@ import com.hippo.ehviewer.ui.scene.GalleryInfoScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.GalleryListScene;
 import com.hippo.ehviewer.ui.scene.GalleryPreviewsScene;
 import com.hippo.ehviewer.widget.EhDrawerView;
+import com.hippo.ehviewer.ui.scene.gallery.list.SubscriptionListScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.SubscriptionsScene;
 import com.hippo.ehviewer.ui.scene.sign.GetProfileScene;
 import com.hippo.ehviewer.ui.scene.topList.EhTopListScene;
@@ -272,6 +273,7 @@ public final class MainActivity extends StageActivity
         registerLaunchMode(EhTopListScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
         registerLaunchMode(QuickSearchScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
         registerLaunchMode(SubscriptionsScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
+        registerLaunchMode(SubscriptionListScene.class, SceneFragment.LAUNCH_MODE_SHARED);
         registerLaunchMode(GalleryDetailScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
         registerLaunchMode(GalleryInfoScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
         registerLaunchMode(GalleryCommentsScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
@@ -710,7 +712,7 @@ public final class MainActivity extends StageActivity
                     : GalleryListScene.SUBSCRIPTION_REUSE_AVAILABLE;
         }
         args.putInt(GalleryListScene.KEY_SUBSCRIPTION_REUSE_POLICY, reusePolicy);
-        startSceneFirstly(new Announcer(GalleryListScene.class).setArgs(args));
+        startScene(new Announcer(SubscriptionListScene.class).setArgs(args));
     }
 
     private boolean isHistoryNavigationGrouped() {
@@ -1592,7 +1594,8 @@ public final class MainActivity extends StageActivity
             case R.id.nav_subscription:
                 Bundle nav_subscription = new Bundle();
                 nav_subscription.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_SUBSCRIPTION);
-                startSceneFirstly(new Announcer(GalleryListScene.class)
+                // Subscription lists are usually glanced at, so keep the page they were opened from.
+                startScene(new Announcer(SubscriptionListScene.class)
                         .setArgs(nav_subscription));
                 break;
             case R.id.nav_bookmark_subscription:

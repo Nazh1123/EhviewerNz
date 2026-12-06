@@ -14,6 +14,7 @@ import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.scene.download.DownloadsScene;
+import com.hippo.ehviewer.ui.scene.gallery.list.SubscriptionListScene;
 
 import org.junit.After;
 import org.junit.Before;
@@ -75,6 +76,7 @@ public class StageActivityNavigationTest {
     public static class DetailScene extends TestScene {}
     public static class ListScene extends TestScene {}
     public static class SingleTaskScene extends TestScene {}
+    public static class SubscriptionScene extends ListScene {}
 
     @Before public void setUp() {
         StageActivity.registerLaunchMode(RootScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
@@ -83,6 +85,7 @@ public class StageActivityNavigationTest {
         StageActivity.registerLaunchMode(DetailScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
         StageActivity.registerLaunchMode(ListScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
         StageActivity.registerLaunchMode(SingleTaskScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
+        StageActivity.registerLaunchMode(SubscriptionScene.class, SceneFragment.LAUNCH_MODE_SHARED);
         controller = Robolectric.buildActivity(TestStage.class).setup();
         activity = controller.get();
     }
@@ -93,6 +96,43 @@ public class StageActivityNavigationTest {
         Class.forName(MainActivity.class.getName());
         assertEquals(SceneFragment.LAUNCH_MODE_SHARED,
                 activity.getSceneLaunchMode(DownloadsScene.class));
+    }
+
+    @Test public void subscriptionListsUseSharedModeInProduction() throws Exception {
+        Class.forName(MainActivity.class.getName());
+        assertEquals(SceneFragment.LAUNCH_MODE_SHARED,
+                activity.getSceneLaunchMode(SubscriptionListScene.class));
+    }
+
+    @Test public void subscriptionListIsPushedAboveTheSingleTopListAndReturnsToIt() {
+        activity.startSceneFirstly(new Announcer(ListScene.class));
+        settle();
+        SceneFragment list = activity.getTopScene();
+        SceneFragment subscription = open(SubscriptionScene.class);
+        assertNotSame(list, subscription);
+        assertEquals(2, activity.getSceneCount());
+        // Switching between subscription kinds reuses the top instance in place.
+        assertSame(subscription, open(SubscriptionScene.class));
+        assertEquals(2, activity.getSceneCount());
+        backTo(list);
+    }
+
+    @Test public void resettingTheRootDoesNotReuseAPushedSubclassAsTheParentType() {
+        activity.startSceneFirstly(new Announcer(ListScene.class));
+        settle();
+        SceneFragment subscription = open(SubscriptionScene.class);
+        activity.startSceneFirstly(new Announcer(ListScene.class));
+        settle();
+        SceneFragment root = activity.getTopScene();
+        assertEquals(ListScene.class, root.getClass());
+        assertEquals(1, activity.getSceneCount());
+        assertNull(subscription.getActivity());
+
+        // The next subscription visit can still return to the new root.
+        SceneFragment nextSubscription = open(SubscriptionScene.class);
+        assertNotSame(root, nextSubscription);
+        assertEquals(2, activity.getSceneCount());
+        backTo(root);
     }
 
     @Test public void revisitingDownloadsPreservesIntermediatePagesAndReusesTheSameInstance() {
