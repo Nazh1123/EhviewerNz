@@ -3,7 +3,7 @@
   "note": "Reader image models. The embedded file sizes and SHA-256 digests verify both downloads and local imports. Weights are unchanged from the previously supported local bundle.",
   "bundle": {
     "version": "manga-models-v1",
-    "url": "https://github.com/Nazh1123/EhviewerNz/releases/download/manga-models-v1/ehviewer-manga-models-v1.zip"
+    "url": "https://github.com/Nzh1123/EhviewerNz/releases/download/manga-models-v1/ehviewer-manga-models-v1.zip"
   },
   "models": [
     {

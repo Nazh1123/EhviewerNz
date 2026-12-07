@@ -117,7 +117,7 @@ public class AboutFragment extends BasePreferenceFragmentCompat
             Settings.resetGuides();
             Toast.makeText(activity, R.string.settings_about_reset_guides_done, Toast.LENGTH_SHORT).show();
         } else if (KEY_FEATURE_GUIDE.equals(key)&&activity!=null) {
-            UrlOpener.openUrl(activity, "https://github.com/Nazh1123/EhviewerNz", false);
+            UrlOpener.openUrl(activity, "https://github.com/Nzh1123/EhviewerNz", false);
         } else if (KEY_CHECK_FOR_UPDATES.equals(key)&&activity!=null) {
 //            Settings.setCheckUpdate(false);
 //            Distribute.checkForUpdate();

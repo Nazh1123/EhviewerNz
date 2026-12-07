@@ -27,7 +27,7 @@ class AppUpdater private constructor() {
 
     companion object {
         private const val GITHUB_RELEASES_API =
-            "https://api.github.com/repos/Nazh1123/Ehviewer_CN_SXJ/releases"
+            "https://api.github.com/repos/Nzh1123/EhviewerNz/releases"
         private const val MAX_RELEASE_NOTES = 10
 
         const val VERSION: String = "version"

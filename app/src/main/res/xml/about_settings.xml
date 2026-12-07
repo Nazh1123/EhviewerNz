@@ -75,7 +75,7 @@
         <com.hippo.preference.UrlPreference
             android:key="fork_latest_release"
             android:title="@string/settings_about_latest_release"
-            app:url="https://github.com/Nazh1123/Ehviewer_CN_SXJ/releases" />
+            app:url="https://github.com/Nzh1123/EhviewerNz/releases" />
 
         <com.hippo.ehviewer.preference.VersionPreference
             android:key="fork_version" />

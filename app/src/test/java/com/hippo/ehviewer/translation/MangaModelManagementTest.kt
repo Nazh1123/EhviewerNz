@@ -174,7 +174,7 @@ class MangaModelManagementTest {
     @Test fun shippedImageBundleDownloadsOnlyFromThisProjectAndPinsEachFile() {
         val descriptor = RuntimeEnvironment.getApplication().assets.open("translation-models.json")
             .bufferedReader().use { JSONObject(it.readText()) }
-        assertEquals("https://github.com/Nazh1123/EhviewerNz/releases/download/manga-models-v1/ehviewer-manga-models-v1.zip",
+        assertEquals("https://github.com/Nzh1123/EhviewerNz/releases/download/manga-models-v1/ehviewer-manga-models-v1.zip",
             descriptor.getJSONObject("bundle").getString("url"))
         val manifest = descriptor.getJSONArray("models")
         assertEquals(7, manifest.length())
