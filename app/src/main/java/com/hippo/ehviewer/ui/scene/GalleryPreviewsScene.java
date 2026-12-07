@@ -463,7 +463,6 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
             super(itemView);
 
             image = (LoadImageView) itemView.findViewById(R.id.image);
-            image.setFadeInFromDisk(false);
             text = (TextView) itemView.findViewById(R.id.text);
         }
     }

@@ -76,7 +76,6 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
     private boolean mHardware;
     private final Rect mVisibleImageRect = new Rect();
     private boolean mKeepImageWhileLoading;
-    private boolean mFadeInFromDisk = true;
     private String mImageKey;
     private String mImageUrl;
     private int mOffsetX = Integer.MIN_VALUE;
@@ -349,9 +348,6 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
 
     protected boolean animateImageChanges() { return true; }
 
-    /** Cached images can appear at once; only network downloads then keep the fade-in. */
-    public void setFadeInFromDisk(boolean fadeInFromDisk) { mFadeInFromDisk = fadeInFromDisk; }
-
     public void load(Drawable drawable) {
         unload();
         mLoadFromDrawable = true;
@@ -429,8 +425,7 @@ public class LoadImageView extends FixedAspectImageView implements Unikery<Image
         mImageUrl = mUrl;
         onPreSetImageDrawable(drawable, true);
         if (!(mKeepImageWhileLoading && previous != null) && animateImageChanges()
-                && ((source == Conaco.SOURCE_DISK && mFadeInFromDisk)
-                || source == Conaco.SOURCE_NETWORK)
+                && (source == Conaco.SOURCE_DISK || source == Conaco.SOURCE_NETWORK)
                 && isShown() && getGlobalVisibleRect(mVisibleImageRect)) {
             // isShown() also includes thumbnails below a ScrollView's viewport. Their first
             // display list can record the transparent start of a transition while subsequent
