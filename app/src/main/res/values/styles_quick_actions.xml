@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Quick action icons share the opaque action row color, whatever color their vector uses. -->
+    <!--
+    Quick action icons are inflated with an opaque mask color and then tinted (SRC_IN) with the
+    theme's action color, so the tint alone decides the final alpha (opaque, or 80% in the black
+    theme) instead of stacking with the alpha of whatever color the vector uses.
+    -->
     <style name="ThemeOverlay.GalleryDetailQuickActionIcon" parent="">
-        <item name="drawableColorPrimary">?attr/drawableColorThemePrimary</item>
-        <item name="iconColor">?attr/drawableColorThemePrimary</item>
+        <item name="drawableColorThemePrimary">@android:color/white</item>
+        <item name="drawableColorPrimary">@android:color/white</item>
+        <item name="iconColor">@android:color/white</item>
     </style>
 </resources>

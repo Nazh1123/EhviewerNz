@@ -188,14 +188,31 @@ public class GalleryDetailQuickActionsDrawerTest {
         assertEquals(centered, scroll.getScrollY());
     }
 
-    @Test public void allIconsUseTheOpaqueActionColor() {
+    @Test public void allIconsUseTheActionColor() {
         Object quickActions = ReflectionHelpers.getField(scene, "mQuickActions");
         Context iconContext = ReflectionHelpers.getField(quickActions, "mIconContext");
-        int action = com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(iconContext, R.attr.drawableColorThemePrimary);
-        // Download, read and other drawableColorPrimary vectors no longer inherit a 54% alpha.
-        assertEquals(action, com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(iconContext, R.attr.drawableColorPrimary));
-        assertEquals(action, com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(iconContext, R.attr.iconColor));
-        assertEquals(0xff, android.graphics.Color.alpha(action));
+        assertOpaqueIconMask(iconContext);
+        android.content.res.ColorStateList tint = ReflectionHelpers.getField(quickActions, "mTint");
+        assertEquals(com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(host, R.attr.drawableColorThemePrimary),
+                tint.getDefaultColor());
+        assertEquals(0xff, android.graphics.Color.alpha(tint.getDefaultColor()));
+    }
+
+    @Test public void blackThemeIconsKeepOnlyTheTintAlpha() {
+        Context black = new android.view.ContextThemeWrapper(host.getApplicationContext(), R.style.AppTheme_Main_Black);
+        // The tint carries the black theme's 80% white; the mask under it stays opaque, so the
+        // icons end at 80% instead of 80% of 80%.
+        assertEquals(0xcc, android.graphics.Color.alpha(
+                com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(black, R.attr.drawableColorThemePrimary)));
+        assertOpaqueIconMask(new android.view.ContextThemeWrapper(black, R.style.ThemeOverlay_GalleryDetailQuickActionIcon));
+    }
+
+    /** Every attr the icon vectors fill with is opaque, so the SRC_IN tint keeps its own alpha. */
+    private static void assertOpaqueIconMask(Context iconContext) {
+        for (int attr : new int[]{R.attr.drawableColorThemePrimary, R.attr.drawableColorPrimary, R.attr.iconColor}) {
+            assertEquals(0xff, android.graphics.Color.alpha(
+                    com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(iconContext, attr)));
+        }
     }
 
     @Test public void openingTheBarNeverNavigates() {

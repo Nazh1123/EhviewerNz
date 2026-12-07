@@ -125,6 +125,7 @@ final class GalleryDetailQuickActions {
         scrollView.addView(grid, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // The theme's action color, alpha included: opaque, or 80% white in the black theme.
         mTint = ColorStateList.valueOf(
                 ResourcesUtils.getAttrColor(context, R.attr.drawableColorThemePrimary));
         int padding = dp(context, CELL_PADDING_DP);
@@ -225,7 +226,7 @@ final class GalleryDetailQuickActions {
     }
 
     private void setIcon(TextView button, int action, boolean favorited) {
-        // Inflate every vector with the opaque action color, so the tint keeps one alpha.
+        // Inflate every vector with an opaque mask, so the tint alone decides color and alpha.
         Context iconContext = mIconContext != null ? mIconContext : button.getContext();
         Drawable drawable = AppCompatResources.getDrawable(iconContext, getIconRes(action, favorited));
         if (drawable == null) return;
