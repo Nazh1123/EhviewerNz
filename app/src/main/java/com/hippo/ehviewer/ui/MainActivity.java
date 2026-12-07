@@ -119,6 +119,8 @@ import com.hippo.ehviewer.ui.splash.SplashActivity;
 import com.hippo.ehviewer.updater.AppUpdater;
 import com.hippo.ehviewer.widget.EhDrawerLayout;
 import com.hippo.ehviewer.widget.LimitsCountView;
+import com.hippo.ehviewer.widget.NavigationReachHelper;
+import com.hippo.ehviewer.widget.RecyclerBlankTapAligner;
 import com.hippo.ehviewer.widget.ShowcaseGuide;
 import com.hippo.io.UniFileInputStreamPipe;
 import com.hippo.network.Network;
@@ -164,6 +166,8 @@ public final class MainActivity extends StageActivity
     private EhDrawerLayout mDrawerLayout;
     @Nullable
     private NavigationView mNavView;
+    @Nullable
+    private NavigationReachHelper mNavigationReach;
     @Nullable
     private ShowcaseGuide mPopularGuide;
     @Nullable
@@ -576,6 +580,11 @@ public final class MainActivity extends StageActivity
                         parent.getHeight() - targetTop - view.getMeasuredHeight());
             }
         });
+        // Pulling past the top separates the rows from the header card and brings the first
+        // row down to the middle of the drawer, within thumb reach.
+        mNavigationReach = NavigationReachHelper.attach(menuView);
+        // A tap on the blank space past the last row brings that row to the finger.
+        RecyclerBlankTapAligner.attach(menuView);
     }
 
     @Nullable
@@ -1751,6 +1760,9 @@ public final class MainActivity extends StageActivity
             if (mHistorySidebarExpanded) {
                 mHistorySidebarExpanded = false;
                 updateHistoryNavigationItems();
+            }
+            if (mNavigationReach != null) {
+                mNavigationReach.reset();
             }
             RecyclerView menuView = findRecyclerView(mNavView);
             if (menuView != null) {

@@ -4,9 +4,12 @@ import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.TypedArray;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.ContextThemeWrapper;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -243,15 +246,70 @@ final class GalleryDetailQuickActions {
      * It opens with the grid centered, but never with the first row above the top edge.
      */
     private static final class ColumnScrollView extends NestedScrollView {
+        /** A down this soon after a scroll step is taken as stopping a fling, not as a tap. */
+        private static final long FLING_STOP_WINDOW_MS = 48L;
+
         private final ViewGroup mColumn;
         private final int mEdge;
+        private final GestureDetector mTapDetector;
         private boolean mCenterPending = true;
         private int mPendingScroll = -1;
+        private long mLastScrollTime;
+        private boolean mDownStoppedFling;
 
         ColumnScrollView(Context context, ViewGroup column, int edge) {
             super(context);
             mColumn = column;
             mEdge = edge;
+            mTapDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onSingleTapUp(@NonNull MotionEvent e) {
+                    if (!mDownStoppedFling) alignNearestRow(e.getY());
+                    return false;
+                }
+            });
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                mDownStoppedFling =
+                        SystemClock.uptimeMillis() - mLastScrollTime < FLING_STOP_WINDOW_MS;
+            }
+            boolean handled = super.dispatchTouchEvent(ev);
+            // Only observes, and after the scroll view: its up springs the scroller back, which
+            // would stop a scroll started before it.
+            mTapDetector.onTouchEvent(ev);
+            return handled;
+        }
+
+        @Override
+        protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+            super.onScrollChanged(l, t, oldl, oldt);
+            mLastScrollTime = SystemClock.uptimeMillis();
+        }
+
+        /**
+         * A tap on the blank space above the first row or below the last one scrolls that row
+         * until its center sits under the finger.
+         */
+        private void alignNearestRow(float y) {
+            int count = mColumn.getChildCount();
+            if (count == 0) return;
+            float contentY = y + getScrollY() - mColumn.getTop();
+            View first = mColumn.getChildAt(0);
+            View last = mColumn.getChildAt(count - 1);
+            View target;
+            if (contentY < first.getTop()) {
+                target = first;
+            } else if (contentY >= last.getBottom()) {
+                target = last;
+            } else {
+                return;
+            }
+            float center = mColumn.getTop() + target.getTop() + target.getHeight() / 2f;
+            // smoothScrollTo clamps to the scroll range, which the centering padding extends.
+            smoothScrollTo(0, Math.round(center - y));
         }
 
         void requestCenter() {
