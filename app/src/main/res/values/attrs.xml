@@ -79,6 +79,9 @@
 
         <attr name="limits_shape_color" format="color"/>
         <attr name="home_shadow" format="color"/>
+
+        <!-- Inner edge line of the side drawers; left undefined where no line is drawn. -->
+        <attr name="drawerOutlineColor" format="color" />
     </declare-styleable>
 
     <declare-styleable name="ProgressView">
