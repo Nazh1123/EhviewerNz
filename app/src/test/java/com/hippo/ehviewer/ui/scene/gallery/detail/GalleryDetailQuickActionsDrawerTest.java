@@ -140,6 +140,23 @@ public class GalleryDetailQuickActionsDrawerTest {
         assertFalse(buttons.get(1).isEnabled());
     }
 
+    @Test public void torrentButtonShowsPlainLabelWithoutCount() {
+        TextView torrent = new TextView(host);
+        torrent.setText(host.getString(R.string.torrent_count, 5));
+        ReflectionHelpers.setField(scene, "mTorrent", torrent);
+        scene.onRightDrawerSlide(1f);
+        Object quickActions = ReflectionHelpers.getField(scene, "mQuickActions");
+        int[] actions = ReflectionHelpers.getStaticField(GalleryDetailQuickActions.class, "ACTIONS");
+        TextView[] buttons = ReflectionHelpers.getField(quickActions, "mButtons");
+        TextView button = null;
+        for (int i = 0; i < actions.length; i++) {
+            if (actions[i] == GalleryDetailQuickActions.TORRENT) button = buttons[i];
+        }
+        assertNotNull(button);
+        assertTrue(gridButtons().contains(button));
+        assertEquals(host.getString(R.string.torrents), button.getText().toString());
+    }
+
     @Test public void shortGridOpensCenteredAndBothEndsReachTheMiddle() {
         openBar();
         androidx.core.widget.NestedScrollView scroll =

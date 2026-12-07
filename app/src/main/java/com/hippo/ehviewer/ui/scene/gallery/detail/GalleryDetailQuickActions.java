@@ -176,7 +176,8 @@ final class GalleryDetailQuickActions {
                 button.setEnabled(enabled);
                 button.setAlpha(enabled ? 1f : DISABLED_ALPHA);
             }
-            CharSequence text = mHost.getQuickActionText(action);
+            // The torrent button keeps its plain label rather than the page's torrent count.
+            CharSequence text = action == TORRENT ? null : mHost.getQuickActionText(action);
             if (TextUtils.isEmpty(text)) text = button.getContext().getText(getLabel(action));
             if (!TextUtils.equals(button.getText(), text)) button.setText(text);
             button.setContentDescription(text);
