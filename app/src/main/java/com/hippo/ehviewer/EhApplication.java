@@ -684,6 +684,11 @@ public class EhApplication extends RecordingApplication {
         return "xiaojieonly$foxmail.com".replace('$', '@');
     }
 
+    @NonNull
+    public static String getForkDeveloperEmail() {
+        return "nzh11237$gmail.com".replace('$', '@');
+    }
+
     public void registerActivity(Activity activity) {
         mActivityList.add(activity);
     }

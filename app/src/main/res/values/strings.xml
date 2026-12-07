@@ -965,7 +965,7 @@
     <string name="settings_about_fork_title" translatable="false">Fork: EhViewerNz</string>
     <string name="settings_about_fork_name" translatable="false">EhViewerNz</string>
     <string name="settings_about_fork_declaration_summary">EhViewerNz is not affiliated with E-Hentai.org in any way</string>
-    <string name="settings_about_fork_author_summary" translatable="false">Nz</string>
+    <string name="settings_about_fork_author_summary" translatable="false">Nz &lt;nzh11237$gmail.com&gt;</string>
 
     <string name="proxy_enable">Enable</string>
     <string name="proxy_enabled">Enabled</string>

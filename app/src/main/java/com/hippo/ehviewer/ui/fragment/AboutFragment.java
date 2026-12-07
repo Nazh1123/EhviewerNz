@@ -58,6 +58,7 @@ public class AboutFragment extends BasePreferenceFragmentCompat
         implements Preference.OnPreferenceClickListener {
 
     private static final String KEY_AUTHOR = "author";
+    private static final String KEY_FORK_AUTHOR = "fork_author";
     private static final String KEY_DONATE = "donate";
     private static final String KEY_CHECK_FOR_UPDATES = "fork_check_for_updates";
     private static final String KEY_RESET_GUIDES = "reset_guides";
@@ -71,6 +72,12 @@ public class AboutFragment extends BasePreferenceFragmentCompat
         if (author != null) {
             author.setSummary(getString(R.string.settings_about_author_summary).replace('$', '@'));
             author.setOnPreferenceClickListener(this);
+        }
+
+        Preference forkAuthor = findPreference(KEY_FORK_AUTHOR);
+        if (forkAuthor != null) {
+            forkAuthor.setSummary(getString(R.string.settings_about_fork_author_summary).replace('$', '@'));
+            forkAuthor.setOnPreferenceClickListener(this);
         }
 
         Preference donate = findPreference(KEY_DONATE);
@@ -100,6 +107,9 @@ public class AboutFragment extends BasePreferenceFragmentCompat
         Activity activity =getActivity();
         if (KEY_AUTHOR.equals(key)&&activity!=null) {
             AppHelper.sendEmail(activity, EhApplication.getDeveloperEmail(),
+                    "About EhViewer", null);
+        } else if (KEY_FORK_AUTHOR.equals(key) && activity != null) {
+            AppHelper.sendEmail(activity, EhApplication.getForkDeveloperEmail(),
                     "About EhViewer", null);
         } else if (KEY_DONATE.equals(key)) {
             showDonationDialog();
