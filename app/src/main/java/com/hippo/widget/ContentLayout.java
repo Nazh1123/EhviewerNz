@@ -1230,6 +1230,24 @@ public class ContentLayout extends FrameLayout {
             return bundle;
         }
 
+        /**
+         * Drops the data snapshot parked by {@link #saveInstanceState} when no restore will claim
+         * it. The application keeps the snapshot until a restore takes it back, so an owner that
+         * goes away for good must call this, or the list stays in memory until the process dies.
+         */
+        public void releaseSavedData() {
+            if (mSavedDataId == IntIdGenerator.INVALID_ID) {
+                return;
+            }
+            Context context = getContext();
+            EhApplication app = context != null
+                    ? (EhApplication) context.getApplicationContext() : EhApplication.getInstance();
+            if (app != null) {
+                app.removeGlobalStuff(mSavedDataId);
+            }
+            mSavedDataId = IntIdGenerator.INVALID_ID;
+        }
+
         protected Parcelable restoreInstanceState(Parcelable state) {
             if (state instanceof Bundle) {
                 Bundle bundle = (Bundle) state;

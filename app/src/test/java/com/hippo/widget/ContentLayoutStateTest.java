@@ -3,22 +3,33 @@ package com.hippo.widget;
 import android.content.Context;
 import android.os.Bundle;
 import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+
+import androidx.annotation.NonNull;
+import androidx.fragment.app.FragmentActivity;
+import androidx.fragment.app.FragmentManager;
 
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.parser.GalleryListParser;
+import com.hippo.scene.SceneFragment;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -83,6 +94,124 @@ public class ContentLayoutStateTest {
         restored.deliverPage(33, 1, -1, null);
         assertEquals(3, restored.getData().size());
         assertFalse(restored.hasNextPage());
+    }
+
+    @Test
+    public void releasingTheSavedStateDropsTheParkedSnapshotAndRestoreRefreshes() {
+        TestHelper original = createHelper();
+        original.load(11, 1);
+        Bundle state = (Bundle) original.saveInstanceState(null);
+        assertEquals(1, globalStuffCount());
+
+        original.releaseSavedData();
+        assertEquals(0, globalStuffCount());
+        original.releaseSavedData();
+
+        TestHelper restored = createHelper();
+        restored.restoreInstanceState(state);
+        assertTrue(restored.getData().isEmpty());
+        assertEquals(1, restored.requests);
+    }
+
+    @Test
+    public void sceneReleasesItsParkedListOnlyWhenItLeavesForGood() {
+        ActivityController<FragmentActivity> controller =
+                Robolectric.buildActivity(FragmentActivity.class).setup();
+        FragmentManager fm = controller.get().getSupportFragmentManager();
+
+        // Without a release, removing a scene leaves its list in the application.
+        fm.beginTransaction().add(android.R.id.content, ListScene.create(false), "leaky").commitNow();
+        fm.beginTransaction().remove(fm.findFragmentByTag("leaky")).commitNow();
+        assertEquals(1, globalStuffCount());
+        clearGlobalStuff();
+
+        fm.beginTransaction().add(android.R.id.content, ListScene.create(true), "scene").commitNow();
+        ListScene scene = (ListScene) fm.findFragmentByTag("scene");
+        fm.beginTransaction().detach(scene).commitNow();
+        assertEquals(1, globalStuffCount());
+        fm.beginTransaction().attach(scene).commitNow();
+        assertEquals(0, globalStuffCount());
+        assertEquals(11L, scene.helper.getData().get(0).gid);
+
+        // A recreated activity still restores the list parked by the destroyed one.
+        fm.beginTransaction().detach(scene).commitNow();
+        controller.recreate();
+        fm = controller.get().getSupportFragmentManager();
+        scene = (ListScene) fm.findFragmentByTag("scene");
+        fm.beginTransaction().attach(scene).commitNow();
+        assertEquals(0, globalStuffCount());
+        assertEquals(11L, scene.helper.getData().get(0).gid);
+
+        fm.beginTransaction().detach(scene).commitNow();
+        fm.beginTransaction().remove(scene).commitNow();
+        assertEquals(0, globalStuffCount());
+
+        fm.beginTransaction().add(android.R.id.content, ListScene.create(true), "last").commitNow();
+        fm.beginTransaction().detach(fm.findFragmentByTag("last")).commitNow();
+        controller.get().finish();
+        controller.pause().stop().destroy();
+        assertEquals(0, globalStuffCount());
+    }
+
+    private static Map<?, ?> globalStuff() {
+        return ReflectionHelpers.getField(RuntimeEnvironment.getApplication(), "mGlobalStuffMap");
+    }
+
+    private static int globalStuffCount() {
+        return globalStuff().size();
+    }
+
+    private static void clearGlobalStuff() {
+        globalStuff().clear();
+    }
+
+    public static class ListScene extends SceneFragment {
+        private static final String KEY_RELEASE = "release";
+        private static final String KEY_LOADED = "loaded";
+        TestHelper helper;
+        private boolean loaded;
+
+        static ListScene create(boolean release) {
+            ListScene scene = new ListScene();
+            Bundle args = new Bundle();
+            args.putBoolean(KEY_RELEASE, release);
+            scene.setArguments(args);
+            return scene;
+        }
+
+        @Override
+        public void onCreate(Bundle savedInstanceState) {
+            super.onCreate(savedInstanceState);
+            loaded = savedInstanceState != null && savedInstanceState.getBoolean(KEY_LOADED);
+        }
+
+        @Override
+        public void onSaveInstanceState(@NonNull Bundle outState) {
+            super.onSaveInstanceState(outState);
+            outState.putBoolean(KEY_LOADED, loaded);
+        }
+
+        @Override
+        public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container,
+                                 Bundle savedInstanceState) {
+            Context context = new ContextThemeWrapper(requireContext(), R.style.AppTheme);
+            ContentLayout layout = new ContentLayout(context);
+            layout.setId(R.id.content_layout);
+            helper = new TestHelper(context);
+            layout.setHelper(helper);
+            // Later views get other data, so the first list can only come back through a restore.
+            helper.load(loaded ? 99 : 11, 1);
+            loaded = true;
+            return layout;
+        }
+
+        @Override
+        public void onDestroy() {
+            if (requireArguments().getBoolean(KEY_RELEASE) && isLeavingForGood()) {
+                helper.releaseSavedData();
+            }
+            super.onDestroy();
+        }
     }
 
     private static TestHelper createHelper() {

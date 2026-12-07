@@ -242,6 +242,10 @@ class FavoritesScene : BaseScene(), EasyRecyclerView.OnItemClickListener,
     }
 
     override fun onDestroy() {
+        if (isLeavingForGood()) {
+            // Saving the view state parks the list in the application until a restore claims it.
+            mHelper?.releaseSavedData()
+        }
         super.onDestroy()
 
         mClient = null

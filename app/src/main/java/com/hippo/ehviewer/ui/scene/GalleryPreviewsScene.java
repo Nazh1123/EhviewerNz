@@ -99,6 +99,9 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private GalleryPreviewAdapter mAdapter;
     @Nullable
     private GalleryPreviewHelper mHelper;
+    // The helper of the destroyed view, kept so its parked data can be released with the scene.
+    @Nullable
+    private GalleryPreviewHelper mSavedStateHelper;
     @Nullable
     private AutoGridLayoutManager mLayoutManager;
     @Nullable
@@ -262,6 +265,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
 
         mHelper = new GalleryPreviewHelper();
         contentLayout.setHelper(mHelper);
+        // The new view restores the parked data, so the old helper no longer owns any.
+        mSavedStateHelper = null;
 
         // Only refresh for the first time
         if (!mHasFirstRefresh) {
@@ -278,6 +283,16 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     }
 
     @Override
+    public void onDestroy() {
+        if (mSavedStateHelper != null && isLeavingForGood()) {
+            // Saving the view state parks the previews in the application until a restore claims them.
+            mSavedStateHelper.releaseSavedData();
+        }
+        mSavedStateHelper = null;
+        super.onDestroy();
+    }
+
+    @Override
     public void onDestroyView() {
         mThumbnailPreview.dispose();
         super.onDestroyView();
@@ -287,6 +302,7 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 mHasFirstRefresh = false;
             }
         }
+        mSavedStateHelper = mHelper;
         mHelper = null;
         if (mLocalDirectory != null) mHasFirstRefresh = false;
         if (null != mRecyclerView) {

@@ -744,6 +744,10 @@ public class GalleryListScene extends BaseScene
 
     @Override
     public void onDestroy() {
+        if (mHelper != null && isLeavingForGood()) {
+            // Saving the view state parks the list in the application until a restore claims it.
+            mHelper.releaseSavedData();
+        }
         super.onDestroy();
         if (mBookmarkSubscriptionCoordinator != null) {
             mBookmarkSubscriptionCoordinator.cancel();
