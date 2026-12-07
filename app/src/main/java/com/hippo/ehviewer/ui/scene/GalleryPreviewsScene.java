@@ -47,6 +47,7 @@ import com.hippo.ehviewer.gallery.ReadingHistory;
 import com.hippo.ehviewer.client.EhClient;
 import com.hippo.ehviewer.client.EhRequest;
 import com.hippo.ehviewer.client.EhUrl;
+import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.GalleryPreview;
 import com.hippo.ehviewer.client.data.PreviewSet;
@@ -118,6 +119,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private boolean mCompactPreviewGrid;
 
     private boolean mHasFirstRefresh = false;
+    // The detail scene already parsed page 0; the first load shows it instead of fetching it again.
+    private boolean mDetailFirstPageAvailable = true;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -276,6 +279,10 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                         ContentLayout.ContentHelper.REFRESH_TYPE_PROGRESS_VIEW);
             } else {
                 mHelper.firstRefresh();
+                if (mHelper.size() > 0) {
+                    // Page 0 came from the detail scene in the same call: skip the progress fade.
+                    mHelper.showContent(false);
+                }
             }
         }
 
@@ -456,6 +463,7 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
             super(itemView);
 
             image = (LoadImageView) itemView.findViewById(R.id.image);
+            image.setFadeInFromDisk(false);
             text = (TextView) itemView.findViewById(R.id.text);
         }
     }
@@ -517,6 +525,9 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                         });
                     }
                 });
+                return;
+            }
+            if (consumeDetailFirstPage(taskId, page)) {
                 return;
             }
             MainActivity activity = getActivity2();
@@ -596,16 +607,39 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         }
     }
 
+    /**
+     * Only the first load of page 0 may use the detail scene's copy; later refreshes still fetch
+     * the page so the user can pull for fresh data.
+     */
+    private boolean consumeDetailFirstPage(int taskId, int page) {
+        if (!mDetailFirstPageAvailable) {
+            return false;
+        }
+        mDetailFirstPageAvailable = false;
+        if (page != 0 || mHelper == null || !(mGalleryInfo instanceof GalleryDetail detail)) {
+            return false;
+        }
+        PreviewSet previewSet = detail.previewSet;
+        if (previewSet == null || previewSet.size() == 0 || detail.previewPages <= 0) {
+            return false;
+        }
+        mHelper.onGetPageData(taskId, detail.previewPages, 0, toPreviewList(previewSet));
+        return true;
+    }
+
+    @NonNull
+    private ArrayList<GalleryPreview> toPreviewList(@NonNull PreviewSet previewSet) {
+        int size = previewSet.size();
+        ArrayList<GalleryPreview> list = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            list.add(previewSet.getGalleryPreview(mGalleryInfo.gid, i));
+        }
+        return list;
+    }
+
     private void onGetPreviewSetSuccess(Pair<PreviewSet, Integer> result, int taskId) {
         if (null != mHelper && mHelper.isCurrentTask(taskId) && null != mGalleryInfo) {
-            PreviewSet previewSet = result.first;
-            int size = previewSet.size();
-            ArrayList<GalleryPreview> list = new ArrayList<>(size);
-            for (int i = 0; i < size; i++) {
-                list.add(previewSet.getGalleryPreview(mGalleryInfo.gid, i));
-            }
-
-            mHelper.onGetPageData(taskId, result.second, 0, list);
+            mHelper.onGetPageData(taskId, result.second, 0, toPreviewList(result.first));
         }
     }
 
