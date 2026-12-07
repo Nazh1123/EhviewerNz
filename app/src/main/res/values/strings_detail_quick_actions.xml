@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_detail_quick_actions_title">Quick Actions</string>
+    <string name="guide_detail_quick_actions_text">Swipe left to open the quick actions bar\nSwipe left again while the bar is open to open gallery previews</string>
+</resources>

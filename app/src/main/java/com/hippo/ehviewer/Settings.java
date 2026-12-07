@@ -2016,6 +2016,16 @@ public class Settings {
         putBoolean(KEY_GUIDE_GALLERY, value);
     }
 
+    private static final String KEY_GUIDE_DETAIL_QUICK_ACTIONS = "guide_detail_quick_actions";
+
+    public static boolean getGuideDetailQuickActions() {
+        return getBoolean(KEY_GUIDE_DETAIL_QUICK_ACTIONS, true);
+    }
+
+    public static void putGuideDetailQuickActions(boolean value) {
+        putBoolean(KEY_GUIDE_DETAIL_QUICK_ACTIONS, value);
+    }
+
     private static final String KEY_GUIDE_DRAWER_LONG_PRESS = "guide_drawer_long_press";
     private static final String KEY_GUIDE_TOP_LIST_YESTERDAY = "guide_top_list_yesterday";
 
@@ -2042,6 +2052,7 @@ public class Settings {
                 .remove(KEY_GUIDE_DOWNLOAD_THUMB)
                 .remove(KEY_GUIDE_DOWNLOAD_LABELS)
                 .remove(KEY_GUIDE_GALLERY)
+                .remove(KEY_GUIDE_DETAIL_QUICK_ACTIONS)
                 .remove(KEY_GUIDE_DRAWER_LONG_PRESS)
                 .remove(KEY_GUIDE_TOP_LIST_YESTERDAY)
                 .apply();

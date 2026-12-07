@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Quick action icons share the opaque action row color, whatever color their vector uses. -->
+    <style name="ThemeOverlay.GalleryDetailQuickActionIcon" parent="">
+        <item name="drawableColorPrimary">?attr/drawableColorThemePrimary</item>
+        <item name="iconColor">?attr/drawableColorThemePrimary</item>
+    </style>
+</resources>

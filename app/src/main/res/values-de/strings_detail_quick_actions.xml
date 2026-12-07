@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_detail_quick_actions_title">Schnellaktionen</string>
+    <string name="guide_detail_quick_actions_text">Nach links wischen, um die Schnellaktionsleiste zu öffnen.\nBei geöffneter Leiste erneut nach links wischen, um die Vorschauen der Galerie zu öffnen.</string>
+</resources>

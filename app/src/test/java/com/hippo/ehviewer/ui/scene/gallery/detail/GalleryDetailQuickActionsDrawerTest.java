@@ -1,0 +1,351 @@
+package com.hippo.ehviewer.ui.scene.gallery.detail;
+
+import android.app.Activity;
+import android.content.Context;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.appcompat.widget.Toolbar;
+
+import com.hippo.drawerlayout.DrawerLayout;
+import com.hippo.ehviewer.EhApplication;
+import com.hippo.ehviewer.R;
+import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.client.data.GalleryDetail;
+import com.hippo.ehviewer.ui.MainActivity;
+import com.hippo.ehviewer.ui.scene.BaseScene;
+import com.hippo.ehviewer.ui.scene.GalleryPreviewsScene;
+import com.hippo.ehviewer.widget.EhDrawerLayout;
+import com.hippo.ehviewer.widget.EhDrawerView;
+import com.hippo.scene.Announcer;
+import com.hippo.scene.SceneFragment;
+import com.hippo.scene.StageActivity;
+
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Implements;
+import org.robolectric.shadows.ShadowLooper;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(application = GalleryDetailQuickActionsDrawerTest.TestApplication.class, sdk = 28, qualifiers = "w480dp-h800dp-mdpi",
+        shadows = GalleryDetailQuickActionsDrawerTest.StageShadow.class, instrumentedPackages = "com.hippo.scene")
+public class GalleryDetailQuickActionsDrawerTest {
+    private MainActivity host;
+    private Activity window;
+    private EhDrawerLayout layout;
+    private EhDrawerView right;
+    private TestScene scene;
+    private View root;
+
+    @Before public void setUp() throws Exception {
+        host = Robolectric.buildActivity(MainActivity.class).get();
+        host.setTheme(R.style.AppTheme_Main);
+        window = Robolectric.buildActivity(Activity.class).setup().get();
+        root = LayoutInflater.from(host).inflate(R.layout.activity_main, null);
+        layout = root.findViewById(R.id.draw_view);
+        right = root.findViewById(R.id.right_drawer);
+        ReflectionHelpers.setField(host, "mDrawerLayout", layout);
+        ReflectionHelpers.setField(host, "mRightDrawer", right);
+        layout.setDrawerListener(host);
+        layout.setRightDrawerPushCallback(host);
+        scene = new TestScene(host);
+        StageShadow.top = scene;
+        GalleryDetail detail = new GalleryDetail();
+        detail.gid = 123;
+        detail.token = "token";
+        detail.previewPages = 3;
+        ReflectionHelpers.setField(scene, "mGalleryDetail", detail);
+        // The scene is current and resumed; its heavy detail data binding is outside this test.
+        java.lang.reflect.Field fragmentState = androidx.fragment.app.Fragment.class.getDeclaredField("mState");
+        fragmentState.setAccessible(true);
+        fragmentState.setInt(scene, 7);
+        right.setFullWidth(scene.isDrawerFullWidth());
+        right.setFixedWidth(scene.getDrawerFixedWidth());
+        right.addView(scene.onCreateDrawerView(LayoutInflater.from(host), right, null));
+        window.setContentView(root);
+        measure();
+        assertSame(scene, host.getTopScene());
+        assertTrue(scene.isResumed());
+        assertTrue(right.isAttachedToWindow());
+    }
+
+    @Test public void drawerIsTwoColumnGridWithLabelsBelowIcons() {
+        assertEquals(GalleryDetailQuickActions.getWidth(host), right.getMeasuredWidth());
+        List<TextView> buttons = gridButtons();
+        assertFalse(buttons.isEmpty());
+        for (TextView button : buttons) {
+            assertNotNull("icon above the label", button.getCompoundDrawables()[1]);
+            assertNull(button.getCompoundDrawables()[0]);
+            assertNull("no tooltip text", button.getTooltipText());
+            assertFalse("no long press of its own", button.performLongClick());
+        }
+        assertEquals(host.getString(R.string.gallery_detail_back_to_top), buttons.get(0).getText());
+        assertEquals(host.getString(R.string.refresh), buttons.get(1).getText());
+        assertEquals(host.getString(R.string.gallery_previews), buttons.get(buttons.size() - 1).getText());
+        // Left to right, then top to bottom.
+        ViewGroup firstRow = (ViewGroup) grid().getChildAt(0);
+        assertEquals(2, firstRow.getChildCount());
+        assertTrue(firstRow.getChildAt(0).getLeft() < firstRow.getChildAt(1).getLeft());
+        assertEquals(firstRow.getChildAt(0).getTop(), firstRow.getChildAt(1).getTop());
+    }
+
+    @Test public void gridMirrorsDetailButtonsIncludingUpdateActions() {
+        TextView download = new TextView(host);
+        download.setText(R.string.download_state_downloaded);
+        TextView read = new TextView(host);
+        read.setText(R.string.read);
+        View updateGroup = new View(host);
+        TextView update = new TextView(host);
+        update.setText(R.string.gallery_read_updates);
+        TextView history = new TextView(host);
+        history.setText(R.string.gallery_update_log);
+        ReflectionHelpers.setField(scene, "mDownload", download);
+        ReflectionHelpers.setField(scene, "mRead", read);
+        ReflectionHelpers.setField(scene, "mUpdateActionGroup", updateGroup);
+        ReflectionHelpers.setField(scene, "mUpdateGallery", update);
+        ReflectionHelpers.setField(scene, "mGalleryHistory", history);
+        scene.onRightDrawerSlide(1f);
+        List<TextView> buttons = gridButtons();
+        assertEquals(host.getString(R.string.download_state_downloaded), buttons.get(0).getText());
+        assertEquals(host.getString(R.string.read), buttons.get(1).getText());
+        assertEquals(host.getString(R.string.gallery_read_updates), buttons.get(2).getText());
+        assertEquals(host.getString(R.string.gallery_update_log), buttons.get(3).getText());
+
+        updateGroup.setVisibility(View.GONE);
+        read.setEnabled(false);
+        // The grid refreshes each time the drawer starts to open.
+        scene.onRightDrawerSlide(0f);
+        scene.onRightDrawerSlide(0.1f);
+        buttons = gridButtons();
+        assertEquals(host.getString(R.string.gallery_detail_back_to_top), buttons.get(2).getText());
+        assertFalse(buttons.get(1).isEnabled());
+    }
+
+    @Test public void shortGridOpensCenteredAndBothEndsReachTheMiddle() {
+        openBar();
+        androidx.core.widget.NestedScrollView scroll =
+                (androidx.core.widget.NestedScrollView) right.getChildAt(0);
+        ViewGroup grid = grid();
+        View firstRow = grid.getChildAt(0);
+        View lastRow = grid.getChildAt(grid.getChildCount() - 1);
+        int middle = scroll.getHeight() / 2;
+        // Centered on opening.
+        int center = (firstRow.getTop() + lastRow.getBottom()) / 2 - scroll.getScrollY();
+        assertTrue(Math.abs(center - middle) <= 1);
+        // The first row can scroll down to the middle, the last row up to it.
+        scroll.scrollTo(0, 0);
+        assertTrue(Math.abs(firstRow.getTop() + firstRow.getHeight() / 2 - middle) <= 1);
+        scroll.scrollTo(0, 100_000);
+        assertTrue(Math.abs(lastRow.getTop() + lastRow.getHeight() / 2 - scroll.getScrollY() - middle) <= 1);
+    }
+
+    @Test public void tallGridOpensWithFirstRowAtTheTop() {
+        ViewGroup grid = grid();
+        // Many rows: centering would push the first row above the screen.
+        int rows = grid.getChildCount();
+        for (int i = 0; i < 12; i++) {
+            View filler = new View(host);
+            grid.addView(filler, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, grid.getChildAt(0).getHeight() > 0
+                            ? grid.getChildAt(0).getHeight() : 100));
+        }
+        openBar();
+        androidx.core.widget.NestedScrollView scroll =
+                (androidx.core.widget.NestedScrollView) right.getChildAt(0);
+        int edge = Math.round(8 * host.getResources().getDisplayMetrics().density);
+        assertTrue(grid.getChildCount() > rows);
+        assertEquals(edge, grid.getChildAt(0).getTop() - scroll.getScrollY());
+    }
+
+    @Test public void reopeningCentersTheGridAgain() {
+        openBar();
+        androidx.core.widget.NestedScrollView scroll =
+                (androidx.core.widget.NestedScrollView) right.getChildAt(0);
+        int centered = scroll.getScrollY();
+        scroll.scrollTo(0, 0);
+        layout.closeDrawer(right);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400));
+        openBar();
+        assertEquals(centered, scroll.getScrollY());
+    }
+
+    @Test public void allIconsUseTheOpaqueActionColor() {
+        Object quickActions = ReflectionHelpers.getField(scene, "mQuickActions");
+        Context iconContext = ReflectionHelpers.getField(quickActions, "mIconContext");
+        int action = com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(iconContext, R.attr.drawableColorThemePrimary);
+        // Download, read and other drawableColorPrimary vectors no longer inherit a 54% alpha.
+        assertEquals(action, com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(iconContext, R.attr.drawableColorPrimary));
+        assertEquals(action, com.hippo.lib.yorozuya.ResourcesUtils.getAttrColor(iconContext, R.attr.iconColor));
+        assertEquals(0xff, android.graphics.Color.alpha(action));
+    }
+
+    @Test public void openingTheBarNeverNavigates() {
+        layout.openDrawer(right);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400));
+        assertTrue(layout.isDrawerOpen(right));
+        assertEquals(0, scene.launches);
+        assertFalse(layout.hasRightDrawerPushPanel());
+    }
+
+    @Test public void leftSwipeOnOpenBarPullsPreviewsPanelAndOpensPreviewsOnce() {
+        openBar();
+        touch(MotionEvent.ACTION_DOWN, 300, 400);
+        touch(MotionEvent.ACTION_MOVE, 280, 400);
+        touch(MotionEvent.ACTION_MOVE, 100, 400);
+        assertTrue(layout.hasRightDrawerPushPanel());
+        assertEquals(0, scene.launches);
+        touch(MotionEvent.ACTION_UP, 100, 400);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400));
+        assertEquals(1, scene.launches);
+        assertEquals(GalleryPreviewsScene.class, scene.launched.getClazz());
+        assertNotNull(ReflectionHelpers.getField(scene.launched, "tranHelper"));
+        assertTrue("open bar stays while the destination loads", layout.isDrawerOpen(right));
+
+        EmptyScene destination = new EmptyScene(host);
+        StageShadow.top = destination;
+        host.onSceneViewCreated(destination, null);
+        assertFalse(layout.hasRightDrawerPushPanel());
+        assertFalse(layout.isDrawerOpen(right));
+        assertFalse(layout.isDrawersVisible());
+        assertNull(right.findViewById(R.id.toolbar));
+        assertEquals(DrawerLayout.LOCK_MODE_UNLOCKED, layout.getDrawerLockMode(Gravity.RIGHT));
+    }
+
+    @Test public void shortOrRetreatedSwipeSlidesPanelBackWithoutNavigating() {
+        openBar();
+        touch(MotionEvent.ACTION_DOWN, 300, 400);
+        touch(MotionEvent.ACTION_MOVE, 280, 400);
+        touch(MotionEvent.ACTION_MOVE, 200, 400);
+        assertTrue(layout.hasRightDrawerPushPanel());
+        touch(MotionEvent.ACTION_MOVE, 230, 400);
+        touch(MotionEvent.ACTION_MOVE, 260, 400);
+        touch(MotionEvent.ACTION_MOVE, 280, 400);
+        touch(MotionEvent.ACTION_MOVE, 290, 400);
+        touch(MotionEvent.ACTION_UP, 290, 400);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400));
+        assertEquals(0, scene.launches);
+        assertFalse(layout.hasRightDrawerPushPanel());
+        assertTrue(layout.isDrawerOpen(right));
+    }
+
+    @Test public void swipeWithoutOpenBarOnlyOpensTheBar() {
+        touch(MotionEvent.ACTION_DOWN, 470, 400);
+        touch(MotionEvent.ACTION_MOVE, 450, 400);
+        touch(MotionEvent.ACTION_MOVE, 100, 400);
+        touch(MotionEvent.ACTION_UP, 100, 400);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400));
+        assertEquals(0, scene.launches);
+        assertFalse(layout.hasRightDrawerPushPanel());
+    }
+
+    @Test public void replacedSceneCannotNavigateFromCommittedPanel() {
+        openBar();
+        StageShadow.top = new EmptyScene(host);
+        touch(MotionEvent.ACTION_DOWN, 300, 400);
+        touch(MotionEvent.ACTION_MOVE, 280, 400);
+        touch(MotionEvent.ACTION_MOVE, 50, 400);
+        touch(MotionEvent.ACTION_UP, 50, 400);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(800));
+        assertEquals(0, scene.launches);
+        assertFalse(layout.hasRightDrawerPushPanel());
+    }
+
+    @Test public void pushPanelShowsPreviewsTitle() {
+        View panel = scene.onCreateDrawerPushPanel(LayoutInflater.from(host), layout);
+        assertNotNull(panel);
+        assertEquals(host.getString(R.string.gallery_previews),
+                ((Toolbar) panel.findViewById(R.id.toolbar)).getTitle());
+    }
+
+    private void openBar() {
+        layout.openDrawer(right);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400));
+        assertTrue(layout.isDrawerOpen(right));
+        measure();
+        assertEquals(480 - right.getWidth(), right.getLeft());
+    }
+
+    private ViewGroup grid() {
+        return (ViewGroup) ((ViewGroup) right.getChildAt(0)).getChildAt(0);
+    }
+
+    private List<TextView> gridButtons() {
+        measure();
+        List<TextView> out = new ArrayList<>();
+        ViewGroup grid = grid();
+        for (int i = 0; i < grid.getChildCount(); i++) {
+            ViewGroup row = (ViewGroup) grid.getChildAt(i);
+            assertTrue(row.getChildCount() <= 2);
+            for (int j = 0; j < row.getChildCount(); j++) {
+                if (row.getChildAt(j) instanceof TextView button) out.add(button);
+            }
+        }
+        return out;
+    }
+
+    private void measure() {
+        root.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 480, 800);
+    }
+
+    private void touch(int action, float x, float y) {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(now, now, action, x, y, 0);
+        layout.dispatchTouchEvent(event);
+        event.recycle();
+        // Give the velocity tracker real time between samples.
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(16));
+    }
+
+    @Implements(StageActivity.class)
+    public static class StageShadow extends org.robolectric.shadows.ShadowActivity {
+        static SceneFragment top;
+        @Implementation protected SceneFragment getTopScene() { return top; }
+    }
+
+    private static class TestScene extends GalleryDetailScene {
+        final MainActivity host;
+        int launches;
+        Announcer launched;
+        TestScene(MainActivity host) { this.host = host; }
+        @Override public Context getContext() { return host; }
+        @Override public Context getEHContext() { return host; }
+        @Override public MainActivity getActivity2() { return host; }
+        @Override public LayoutInflater getLayoutInflater2() { return LayoutInflater.from(host); }
+        @Override public void startScene(Announcer announcer) { launched = announcer; launches++; }
+    }
+
+    private static class EmptyScene extends BaseScene {
+        final Context context;
+        EmptyScene(Context context) { this.context = context; }
+        @Override public Context getContext() { return context; }
+        @Override public Context getEHContext() { return context; }
+        @Override public View onCreateDrawerView(LayoutInflater inflater, ViewGroup parent, Bundle state) {
+            return new View(context);
+        }
+    }
+
+    public static class TestApplication extends EhApplication {
+        @Override public void onCreate() { Settings.initialize(this); }
+    }
+}

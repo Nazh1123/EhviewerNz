@@ -147,7 +147,8 @@ import okhttp3.Cookie;
 import okhttp3.HttpUrl;
 
 public final class MainActivity extends StageActivity
-        implements NavigationView.OnNavigationItemSelectedListener, ImageChangeCallBack, DrawerLayout.DrawerListener {
+        implements NavigationView.OnNavigationItemSelectedListener, ImageChangeCallBack, DrawerLayout.DrawerListener,
+        EhDrawerLayout.RightDrawerPushCallback {
 
     private static final int PERMISSION_REQUEST_WRITE_EXTERNAL_STORAGE = 0;
 
@@ -485,6 +486,7 @@ public final class MainActivity extends StageActivity
 
         mDrawerLayout = (EhDrawerLayout) ViewUtils.$$(this, R.id.draw_view);
         mDrawerLayout.setDrawerListener(this);
+        mDrawerLayout.setRightDrawerPushCallback(this);
         mNavView = (NavigationView) ViewUtils.$$(this, R.id.nav_view);
         mSubscriptionUpdateManager =
                 EhApplication.getSubscriptionUpdateManager(this);
@@ -1093,8 +1095,11 @@ public final class MainActivity extends StageActivity
         if (scene instanceof BaseScene && mRightDrawer != null && mDrawerLayout != null) {
             BaseScene baseScene = (BaseScene) scene;
             EhDrawerView rightDrawer = (EhDrawerView) mRightDrawer;
-            if (rightDrawer.isFullWidth()) mDrawerLayout.closeRightDrawerImmediately();
+            if (rightDrawer.isFullWidth() || mDrawerLayout.hasRightDrawerPushPanel()) {
+                mDrawerLayout.closeRightDrawerImmediately();
+            }
             rightDrawer.setFullWidth(baseScene.isDrawerFullWidth());
+            rightDrawer.setFixedWidth(baseScene.getDrawerFixedWidth());
             mRightDrawer.removeAllViews();
             View drawerView = baseScene.createDrawerView(
                     baseScene.getLayoutInflater2(), mRightDrawer, savedInstanceState);
@@ -1690,8 +1695,23 @@ public final class MainActivity extends StageActivity
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    @Nullable
+    @Override
+    public View onCreateRightDrawerPushPanel(ViewGroup parent) {
+        return getTopScene() instanceof BaseScene scene
+                ? scene.onCreateDrawerPushPanel(scene.getLayoutInflater2(), parent) : null;
+    }
+
+    @Override
+    public boolean onRightDrawerPushCommitted() {
+        return getTopScene() instanceof BaseScene scene && scene.onDrawerPushCommitted();
+    }
+
     @Override
     public void onDrawerSlide(View drawerView, float percent) {
+        if (drawerView == mRightDrawer && getTopScene() instanceof BaseScene scene) {
+            scene.onRightDrawerSlide(percent);
+        }
         if (percent > 0f && isSubscriptionDrawer(drawerView)
                 && !mSubscriptionCountdownRunning) {
             startSubscriptionUpdateCountdown();
@@ -1716,6 +1736,9 @@ public final class MainActivity extends StageActivity
 
     @Override
     public void onDrawerClosed(View drawerView) {
+        if (drawerView == mRightDrawer && getTopScene() instanceof BaseScene scene) {
+            scene.onRightDrawerSlide(0f);
+        }
         if (isSubscriptionDrawer(drawerView)) {
             dismissPopularGuide();
             stopSubscriptionUpdateCountdown();

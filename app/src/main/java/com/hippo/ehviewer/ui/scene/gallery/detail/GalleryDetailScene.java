@@ -27,6 +27,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Color;
+import android.graphics.Point;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -41,6 +42,8 @@ import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.util.Pair;
+import android.content.res.TypedArray;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -150,6 +153,9 @@ import com.hippo.lib.yorozuya.IntIdGenerator;
 import com.hippo.lib.yorozuya.LayoutUtils;
 import com.hippo.lib.yorozuya.SimpleHandler;
 import com.hippo.lib.yorozuya.ViewUtils;
+import com.github.amlcurran.showcaseview.ShowcaseView;
+import com.github.amlcurran.showcaseview.SimpleShowcaseEventListener;
+import com.github.amlcurran.showcaseview.targets.PointTarget;
 import com.hippo.reveal.ViewAnimationUtils;
 import com.hippo.refreshlayout.RefreshLayout;
 import com.hippo.ripple.Ripple;
@@ -349,8 +355,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Nullable
     private View mBackToTop;
     @Nullable
-    private View mPreviewDrawer;
-    private boolean mPreviewDrawerCommitted;
+    private GalleryDetailQuickActions mQuickActions;
+    @Nullable
+    private ShowcaseView mShowcaseView;
     @Nullable
     private View mPreviews;
     @Nullable
@@ -954,7 +961,38 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (myUpdateDialog == null) {
             myUpdateDialog = new GalleryUpdateDialog(this, context);
         }
+        guideQuickActions();
         return view;
+    }
+
+    private void guideQuickActions() {
+        Activity activity = getActivity2();
+        if (null == activity || mShowcaseView != null || !Settings.getGuideDetailQuickActions()) {
+            return;
+        }
+
+        Display display = activity.getWindowManager().getDefaultDisplay();
+        Point point = new Point();
+        display.getSize(point);
+
+        mShowcaseView = new ShowcaseView.Builder(activity)
+                .withMaterialShowcase()
+                .setStyle(R.style.Guide)
+                .setTarget(new PointTarget(point.x, point.y / 3))
+                .blockAllTouches()
+                .setContentTitle(R.string.guide_detail_quick_actions_title)
+                .setContentText(R.string.guide_detail_quick_actions_text)
+                .replaceEndButton(R.layout.button_guide)
+                .setShowcaseEventListener(new SimpleShowcaseEventListener() {
+                    @SuppressLint("RtlHardcoded")
+                    @Override
+                    public void onShowcaseViewDidHide(ShowcaseView showcaseView) {
+                        mShowcaseView = null;
+                        ViewUtils.removeFromParent(showcaseView);
+                        Settings.putGuideDetailQuickActions(false);
+                        if (isResumed()) openDrawer(Gravity.RIGHT);
+                    }
+                }).build();
     }
 
     @Override
@@ -1008,6 +1046,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         GalleryUpdateManager.removeUpdateStateListener(this);
 
         setDrawerGestureBlocker(null);
+        if (null != mShowcaseView) {
+            ViewUtils.removeFromParent(mShowcaseView);
+            mShowcaseView = null;
+        }
         if (mPreviewPullLayout != null) {
             mPreviewPullLayout.setOnRefreshListener(null);
             mPreviewPullLayout.setFooterRefreshing(false);
@@ -2641,48 +2683,171 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Override
     public View onCreateDrawerView(LayoutInflater inflater, @Nullable ViewGroup container,
                                    @Nullable Bundle savedInstanceState) {
-        // No preview grid, adapter, or image request exists during the drawer gesture.
-        mPreviewDrawer = inflater.inflate(R.layout.scene_toolbar, container, false);
-        Toolbar toolbar = mPreviewDrawer.findViewById(R.id.toolbar);
-        toolbar.setTitle(R.string.gallery_previews);
-        toolbar.setNavigationIcon(R.drawable.v_arrow_left_dark_x24);
-        toolbar.setNavigationOnClickListener(v -> closeDrawer(Gravity.RIGHT));
-        mPreviewDrawerCommitted = false;
-        return mPreviewDrawer;
-    }
-
-    @Override
-    public boolean isDrawerFullWidth() {
-        return true;
-    }
-
-    @Override
-    public void onDrawerOpened() {
-        View drawer = mPreviewDrawer;
-        if (drawer == null || mPreviewDrawerCommitted) return;
-        // Leave the drawer's completion callback before changing the scene hierarchy.
-        drawer.post(() -> {
-            MainActivity activity = getActivity2();
-            if (mPreviewDrawer != drawer || mPreviewDrawerCommitted || activity == null
-                    || activity.getTopScene() != this || !isResumed()) return;
-            if (mOffline && mOfflineDetail != null ? mOfflineDetail.previews.isEmpty()
-                    : mGalleryDetail == null) {
-                closeDrawer(Gravity.RIGHT);
-                return;
+        mQuickActions = new GalleryDetailQuickActions(new GalleryDetailQuickActions.Host() {
+            @Override
+            public void onQuickAction(int action) {
+                onDetailQuickAction(action);
             }
-            mPreviewDrawerCommitted = true;
-            boolean jumpToNewContent = mDetailScrollView != null
-                    && mDetailScrollView.canJumpToNewContent()
-                    && Settings.getGalleryPreviewImmediateJump();
-            openGalleryPreviews(jumpToNewContent, true);
+
+            @Override
+            public boolean onQuickActionLongClick(int action) {
+                View source = getQuickActionSource(action);
+                if (source == null || !source.isEnabled() || !source.isLongClickable()) return false;
+                closeDrawer(Gravity.RIGHT);
+                onLongClick(source);
+                return true;
+            }
+
+            @Override
+            public boolean isQuickActionVisible(int action) {
+                return isDetailQuickActionVisible(action);
+            }
+
+            @Nullable
+            @Override
+            public CharSequence getQuickActionText(int action) {
+                View source = action == GalleryDetailQuickActions.FAVORITE
+                        ? (mHeart != null && mHeart.getVisibility() == View.VISIBLE ? mHeart : mHeartOutline)
+                        : getQuickActionSource(action);
+                return source instanceof TextView text ? text.getText() : null;
+            }
+
+            @Override
+            public boolean isQuickActionEnabled(int action) {
+                View source = getQuickActionSource(action);
+                return source == null || source.isEnabled();
+            }
+
+            @Override
+            public boolean isFavorited() {
+                return mHeart != null && mHeart.getVisibility() == View.VISIBLE;
+            }
         });
+        return mQuickActions.create(inflater.getContext());
+    }
+
+    @Override
+    public int getDrawerFixedWidth() {
+        Context context = getEHContext();
+        return context != null ? GalleryDetailQuickActions.getWidth(context) : 0;
+    }
+
+    @Override
+    public void onRightDrawerSlide(float percent) {
+        if (mQuickActions != null) mQuickActions.onDrawerSlide(percent);
     }
 
     @Override
     public void onDestroyDrawerView() {
-        mPreviewDrawer = null;
-        mPreviewDrawerCommitted = false;
+        mQuickActions = null;
         super.onDestroyDrawerView();
+    }
+
+    @Nullable
+    private View getQuickActionSource(int action) {
+        return switch (action) {
+            case GalleryDetailQuickActions.DOWNLOAD -> mDownload;
+            case GalleryDetailQuickActions.READ -> mRead;
+            case GalleryDetailQuickActions.UPDATE -> mUpdateGallery;
+            case GalleryDetailQuickActions.UPDATE_HISTORY -> mGalleryHistory;
+            case GalleryDetailQuickActions.FAVORITE -> mHeartGroup;
+            case GalleryDetailQuickActions.RATE -> mRatingGroup;
+            case GalleryDetailQuickActions.SHARE -> mShare;
+            case GalleryDetailQuickActions.SIMILAR -> mSimilar;
+            case GalleryDetailQuickActions.ARTIST -> mArtist;
+            case GalleryDetailQuickActions.TORRENT -> mTorrent;
+            case GalleryDetailQuickActions.ARCHIVER -> mArchiver;
+            case GalleryDetailQuickActions.RANGE_DOWNLOAD -> mRangeDownload;
+            case GalleryDetailQuickActions.VIEW_UPDATES -> mViewUpdates;
+            case GalleryDetailQuickActions.HAH -> mHaH;
+            case GalleryDetailQuickActions.SEARCH_COVER -> mSearchCover;
+            default -> null;
+        };
+    }
+
+    private boolean isDetailQuickActionVisible(int action) {
+        switch (action) {
+            case GalleryDetailQuickActions.BACK_TO_TOP:
+            case GalleryDetailQuickActions.REFRESH:
+                return true;
+            case GalleryDetailQuickActions.SUPER_RESOLUTION:
+            case GalleryDetailQuickActions.TRANSLATE:
+                return hasLocalDownloadState();
+            case GalleryDetailQuickActions.PREVIEWS:
+                return canOpenGalleryPreviews();
+            case GalleryDetailQuickActions.UPDATE:
+            case GalleryDetailQuickActions.UPDATE_HISTORY:
+                if (mUpdateActionGroup == null || mUpdateActionGroup.getVisibility() != View.VISIBLE) {
+                    return false;
+                }
+                // Fall through to the button itself.
+            default:
+                View source = getQuickActionSource(action);
+                return source != null && source.getVisibility() == View.VISIBLE;
+        }
+    }
+
+    private void onDetailQuickAction(int action) {
+        closeDrawer(Gravity.RIGHT);
+        switch (action) {
+            case GalleryDetailQuickActions.BACK_TO_TOP:
+                if (mDetailScrollView != null) mDetailScrollView.smoothScrollTo(0, 0);
+                break;
+            case GalleryDetailQuickActions.REFRESH:
+                refreshDetail();
+                break;
+            case GalleryDetailQuickActions.SUPER_RESOLUTION:
+                processLocalGallery(true);
+                break;
+            case GalleryDetailQuickActions.TRANSLATE:
+                processLocalGallery(false);
+                break;
+            case GalleryDetailQuickActions.PREVIEWS:
+                openGalleryPreviews(Settings.getGalleryPreviewImmediateJump());
+                break;
+            default:
+                View source = getQuickActionSource(action);
+                if (source != null && source.isEnabled()) onClick(source);
+                break;
+        }
+    }
+
+    private boolean canOpenGalleryPreviews() {
+        return mOffline && mOfflineDetail != null ? !mOfflineDetail.previews.isEmpty()
+                : mGalleryDetail != null;
+    }
+
+    @Nullable
+    @Override
+    public View onCreateDrawerPushPanel(LayoutInflater inflater, ViewGroup parent) {
+        if (!canOpenGalleryPreviews()) return null;
+        // Only the destination's toolbar follows the drag; no preview grid or image request yet.
+        View panel = inflater.inflate(R.layout.scene_toolbar, parent, false);
+        TypedArray a = panel.getContext().obtainStyledAttributes(
+                new int[]{android.R.attr.windowBackground});
+        try {
+            panel.setBackground(a.getDrawable(0));
+        } finally {
+            a.recycle();
+        }
+        Toolbar toolbar = panel.findViewById(R.id.toolbar);
+        toolbar.setTitle(R.string.gallery_previews);
+        toolbar.setNavigationIcon(R.drawable.v_arrow_left_dark_x24);
+        return panel;
+    }
+
+    @Override
+    public boolean onDrawerPushCommitted() {
+        MainActivity activity = getActivity2();
+        if (activity == null || activity.getTopScene() != this || !isResumed()
+                || !canOpenGalleryPreviews()) {
+            return false;
+        }
+        boolean jumpToNewContent = mDetailScrollView != null
+                && mDetailScrollView.canJumpToNewContent()
+                && Settings.getGalleryPreviewImmediateJump();
+        openGalleryPreviews(jumpToNewContent, true);
+        return true;
     }
 
     private void initPreviewPull(RefreshLayout refreshLayout) {

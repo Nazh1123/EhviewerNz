@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_detail_quick_actions_title">빠른 작업</string>
+    <string name="guide_detail_quick_actions_text">오른쪽에서 스와이프하면 빠른 작업 막대가 열립니다.\n막대가 열린 상태에서 다시 왼쪽으로 스와이프하면 갤러리 미리 보기가 열립니다.</string>
+</resources>

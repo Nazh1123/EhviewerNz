@@ -1,0 +1,384 @@
+package com.hippo.ehviewer.ui.scene.gallery.detail;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.content.res.TypedArray;
+import android.graphics.drawable.Drawable;
+import android.text.TextUtils;
+import android.view.ContextThemeWrapper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.annotation.DrawableRes;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
+import androidx.appcompat.content.res.AppCompatResources;
+import androidx.core.widget.NestedScrollView;
+
+import com.hippo.ehviewer.R;
+import com.hippo.lib.yorozuya.ResourcesUtils;
+
+import java.util.Arrays;
+
+/**
+ * Two-column grid of the detail actions, shown in the right drawer of a gallery detail page.
+ * Each button matches the detail action row: a 42dp icon with its label below.
+ */
+final class GalleryDetailQuickActions {
+
+    static final int DOWNLOAD = 0;
+    static final int READ = 1;
+    static final int UPDATE = 2;
+    static final int UPDATE_HISTORY = 3;
+    static final int BACK_TO_TOP = 4;
+    static final int REFRESH = 5;
+    static final int FAVORITE = 6;
+    static final int RATE = 7;
+    static final int SHARE = 8;
+    static final int SIMILAR = 9;
+    static final int ARTIST = 10;
+    static final int TORRENT = 11;
+    static final int ARCHIVER = 12;
+    static final int RANGE_DOWNLOAD = 13;
+    static final int VIEW_UPDATES = 14;
+    static final int HAH = 15;
+    static final int SEARCH_COVER = 16;
+    static final int SUPER_RESOLUTION = 17;
+    static final int TRANSLATE = 18;
+    static final int PREVIEWS = 19;
+
+    private static final int COLUMNS = 2;
+    /** Leaves 30dp between the icons of the two columns. */
+    private static final int CELL_WIDTH_DP = 72;
+    /** Same as the detail action row. */
+    private static final int ICON_SIZE_DP = 42;
+    private static final int ICON_TEXT_GAP_DP = 6;
+    private static final int CELL_PADDING_DP = 8;
+    private static final int EDGE_PADDING_DP = 8;
+    private static final float DISABLED_ALPHA = 0.38f;
+
+    private static final int[] ACTIONS = {
+            DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, BACK_TO_TOP, REFRESH, FAVORITE, RATE, SHARE,
+            SIMILAR, ARTIST, TORRENT, ARCHIVER, RANGE_DOWNLOAD, VIEW_UPDATES, HAH, SEARCH_COVER,
+            SUPER_RESOLUTION, TRANSLATE, PREVIEWS
+    };
+
+    interface Host {
+        void onQuickAction(int action);
+
+        /** Runs the long press of the matching detail button; false when it has none. */
+        boolean onQuickActionLongClick(int action);
+
+        /** Hidden actions are left out of the grid. */
+        boolean isQuickActionVisible(int action);
+
+        boolean isQuickActionEnabled(int action);
+
+        /** The text the matching detail button shows now, or null for the fixed label. */
+        @Nullable
+        CharSequence getQuickActionText(int action);
+
+        boolean isFavorited();
+    }
+
+    private final Host mHost;
+    private final TextView[] mButtons = new TextView[ACTIONS.length];
+    private final boolean[] mPlaced = new boolean[ACTIONS.length];
+    @Nullable
+    private LinearLayout mGrid;
+    @Nullable
+    private ColumnScrollView mScrollView;
+    @Nullable
+    private Context mIconContext;
+    private boolean mOpening;
+    @Nullable
+    private ColorStateList mTint;
+    @Nullable
+    private Boolean mShownFavorited;
+
+    GalleryDetailQuickActions(@NonNull Host host) {
+        mHost = host;
+    }
+
+    static int getWidth(@NonNull Context context) {
+        return dp(context, CELL_WIDTH_DP * COLUMNS + EDGE_PADDING_DP * 2);
+    }
+
+    @NonNull
+    View create(@NonNull Context context) {
+        int edge = dp(context, EDGE_PADDING_DP);
+        LinearLayout grid = new LinearLayout(context);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(edge, edge, edge, edge);
+        mGrid = grid;
+        ColumnScrollView scrollView = new ColumnScrollView(context, grid, edge);
+        mScrollView = scrollView;
+        mIconContext = new ContextThemeWrapper(context, R.style.ThemeOverlay_GalleryDetailQuickActionIcon);
+        scrollView.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrollView.setVerticalScrollBarEnabled(false);
+        scrollView.setClipToPadding(false);
+        scrollView.addView(grid, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        mTint = ColorStateList.valueOf(
+                ResourcesUtils.getAttrColor(context, R.attr.drawableColorThemePrimary));
+        int padding = dp(context, CELL_PADDING_DP);
+        ColorStateList textColor = resolveTextColor(context);
+        for (int i = 0; i < ACTIONS.length; i++) {
+            int action = ACTIONS[i];
+            TextView button = new TextView(context);
+            button.setGravity(Gravity.CENTER_HORIZONTAL);
+            if (textColor != null) button.setTextColor(textColor);
+            button.setMaxLines(2);
+            button.setEllipsize(TextUtils.TruncateAt.END);
+            button.setCompoundDrawablePadding(dp(context, ICON_TEXT_GAP_DP));
+            button.setPadding(0, padding, 0, padding);
+            button.setBackground(resolveItemBackground(context));
+            setIcon(button, action, false);
+            button.setText(getLabel(action));
+            button.setOnClickListener(v -> {
+                if (v.isEnabled()) mHost.onQuickAction(action);
+            });
+            button.setOnLongClickListener(v -> v.isEnabled() && mHost.onQuickActionLongClick(action));
+            mButtons[i] = button;
+        }
+        sync();
+        return scrollView;
+    }
+
+    /** Each time the drawer starts to open, refresh the buttons and center the grid again. */
+    void onDrawerSlide(float percent) {
+        if (percent <= 0f) {
+            mOpening = false;
+        } else if (!mOpening) {
+            mOpening = true;
+            sync();
+            if (mScrollView != null) mScrollView.requestCenter();
+        }
+    }
+
+    /** Mirrors the detail page actions: visibility, enabled state, text and favorite icon. */
+    void sync() {
+        boolean[] visible = new boolean[ACTIONS.length];
+        for (int i = 0; i < ACTIONS.length; i++) {
+            TextView button = mButtons[i];
+            if (button == null) continue;
+            int action = ACTIONS[i];
+            visible[i] = mHost.isQuickActionVisible(action);
+            boolean enabled = mHost.isQuickActionEnabled(action);
+            if (button.isEnabled() != enabled) {
+                button.setEnabled(enabled);
+                button.setAlpha(enabled ? 1f : DISABLED_ALPHA);
+            }
+            CharSequence text = mHost.getQuickActionText(action);
+            if (TextUtils.isEmpty(text)) text = button.getContext().getText(getLabel(action));
+            if (!TextUtils.equals(button.getText(), text)) button.setText(text);
+            button.setContentDescription(text);
+            if (action == FAVORITE) {
+                boolean favorited = mHost.isFavorited();
+                if (mShownFavorited == null || mShownFavorited != favorited) {
+                    mShownFavorited = favorited;
+                    setIcon(button, action, favorited);
+                }
+            }
+        }
+        if (!Arrays.equals(visible, mPlaced)) placeButtons(visible);
+    }
+
+    /** Lays the visible buttons out left to right, then top to bottom. */
+    private void placeButtons(boolean[] visible) {
+        LinearLayout grid = mGrid;
+        if (grid == null) return;
+        for (TextView button : mButtons) {
+            if (button != null && button.getParent() instanceof ViewGroup parent) {
+                parent.removeView(button);
+            }
+        }
+        grid.removeAllViews();
+        LinearLayout row = null;
+        int inRow = 0;
+        for (int i = 0; i < ACTIONS.length; i++) {
+            mPlaced[i] = visible[i];
+            if (!visible[i] || mButtons[i] == null) continue;
+            if (row == null || inRow == COLUMNS) {
+                row = new LinearLayout(grid.getContext());
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setBaselineAligned(false);
+                grid.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                inRow = 0;
+            }
+            row.addView(mButtons[i], new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            inRow++;
+        }
+        if (row != null && inRow < COLUMNS) {
+            // Keep a lone last button in the left column.
+            row.addView(new View(grid.getContext()), new LinearLayout.LayoutParams(
+                    0, 0, COLUMNS - inRow));
+        }
+    }
+
+    private void setIcon(TextView button, int action, boolean favorited) {
+        // Inflate every vector with the opaque action color, so the tint keeps one alpha.
+        Context iconContext = mIconContext != null ? mIconContext : button.getContext();
+        Drawable drawable = AppCompatResources.getDrawable(iconContext, getIconRes(action, favorited));
+        if (drawable == null) return;
+        drawable = drawable.mutate();
+        drawable.setTintList(mTint);
+        int size = dp(button.getContext(), ICON_SIZE_DP);
+        drawable.setBounds(0, 0, size, size);
+        button.setCompoundDrawables(null, drawable, null, null);
+    }
+
+    /**
+     * Pads the grid so the first and the last row can scroll to the middle of the screen.
+     * It opens with the grid centered, but never with the first row above the top edge.
+     */
+    private static final class ColumnScrollView extends NestedScrollView {
+        private final ViewGroup mColumn;
+        private final int mEdge;
+        private boolean mCenterPending = true;
+        private int mPendingScroll = -1;
+
+        ColumnScrollView(Context context, ViewGroup column, int edge) {
+            super(context);
+            mColumn = column;
+            mEdge = edge;
+        }
+
+        void requestCenter() {
+            mCenterPending = true;
+            mPendingScroll = -1;
+            requestLayout();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            int height = MeasureSpec.getSize(heightMeasureSpec);
+            if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED || height <= 0) {
+                return;
+            }
+            int oldTop = mColumn.getPaddingTop();
+            int count = mColumn.getChildCount();
+            int firstRow = count > 0 ? mColumn.getChildAt(0).getMeasuredHeight() : 0;
+            int lastRow = count > 0 ? mColumn.getChildAt(count - 1).getMeasuredHeight() : 0;
+            int top = Math.max(mEdge, (height - firstRow) / 2);
+            int bottom = Math.max(mEdge, (height - lastRow) / 2);
+            if (top == oldTop && bottom == mColumn.getPaddingBottom()) return;
+            if (!mCenterPending) {
+                // Keep the visible rows in place when the padding changes.
+                int base = mPendingScroll >= 0 ? mPendingScroll : getScrollY();
+                mPendingScroll = Math.max(0, base + top - oldTop);
+            }
+            mColumn.setPadding(mColumn.getPaddingLeft(), top, mColumn.getPaddingRight(), bottom);
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            super.onLayout(changed, l, t, r, b);
+            if (mCenterPending) {
+                if (getHeight() <= 0 || mColumn.getChildCount() == 0) return;
+                mCenterPending = false;
+                mPendingScroll = -1;
+                int top = mColumn.getPaddingTop();
+                int content = mColumn.getHeight() - top - mColumn.getPaddingBottom();
+                int centered = top + content / 2 - getHeight() / 2;
+                // A tall grid would push its first row above the screen; start with it at the top.
+                int firstRowAtTop = top - mEdge;
+                scrollTo(0, Math.max(0, Math.min(centered, firstRowAtTop)));
+            } else if (mPendingScroll >= 0) {
+                int target = mPendingScroll;
+                mPendingScroll = -1;
+                scrollTo(0, target);
+            }
+        }
+    }
+
+    @DrawableRes
+    private static int getIconRes(int action, boolean favorited) {
+        return switch (action) {
+            case DOWNLOAD -> R.drawable.v_download_x24;
+            case READ -> R.drawable.v_book_open_x24;
+            case UPDATE -> R.drawable.v_updatable_x24;
+            case UPDATE_HISTORY -> R.drawable.v_update_records_x24;
+            case BACK_TO_TOP -> R.drawable.v_back_to_top_dark_x24;
+            case REFRESH -> R.drawable.v_refresh_dark_x24;
+            case FAVORITE -> favorited ? R.drawable.v_heart_primary_x48
+                    : R.drawable.v_heart_outline_primary_x48;
+            case RATE -> R.drawable.v_star_x16;
+            case SHARE -> R.drawable.v_share_primary_x48;
+            case SIMILAR -> R.drawable.v_similar_primary_x48;
+            case ARTIST -> R.drawable.v_artist_primary_x48;
+            case TORRENT -> R.drawable.v_utorrent_primary_x48;
+            case ARCHIVER -> R.drawable.v_archiver_primary_x48;
+            case RANGE_DOWNLOAD -> R.drawable.v_range_download_primary_x48;
+            case VIEW_UPDATES -> R.drawable.v_view_updates_primary_x48;
+            case HAH -> R.drawable.v_archive_hh_primary_x48;
+            case SEARCH_COVER -> R.drawable.v_file_find_primary_x48;
+            case SUPER_RESOLUTION -> R.drawable.v_super_resolution_x24;
+            case TRANSLATE -> R.drawable.v_translate_x24;
+            case PREVIEWS -> R.drawable.v_gallery_previews_x24;
+            default -> throw new IllegalArgumentException("Unknown quick action " + action);
+        };
+    }
+
+    @StringRes
+    static int getLabel(int action) {
+        return switch (action) {
+            case DOWNLOAD -> R.string.download;
+            case READ -> R.string.read;
+            case UPDATE -> R.string.update;
+            case UPDATE_HISTORY -> R.string.gallery_update_log;
+            case BACK_TO_TOP -> R.string.gallery_detail_back_to_top;
+            case REFRESH -> R.string.refresh;
+            case FAVORITE -> R.string.favorites;
+            case RATE -> R.string.rate;
+            case SHARE -> R.string.share;
+            case SIMILAR -> R.string.similar_gallery;
+            case ARTIST -> R.string.gallery_artist;
+            case TORRENT -> R.string.torrents;
+            case ARCHIVER -> R.string.archiver;
+            case RANGE_DOWNLOAD -> R.string.range_download;
+            case VIEW_UPDATES -> R.string.gallery_view_updates;
+            case HAH -> R.string.h_h;
+            case SEARCH_COVER -> R.string.search_cover;
+            case SUPER_RESOLUTION -> R.string.sr_gallery;
+            case TRANSLATE -> R.string.translation_gallery;
+            case PREVIEWS -> R.string.gallery_previews;
+            default -> throw new IllegalArgumentException("Unknown quick action " + action);
+        };
+    }
+
+    @Nullable
+    private static ColorStateList resolveTextColor(Context context) {
+        TypedArray a = context.obtainStyledAttributes(new int[]{android.R.attr.textColorPrimary});
+        try {
+            return a.getColorStateList(0);
+        } finally {
+            a.recycle();
+        }
+    }
+
+    @Nullable
+    private static Drawable resolveItemBackground(Context context) {
+        TypedArray a = context.obtainStyledAttributes(
+                new int[]{android.R.attr.selectableItemBackground});
+        try {
+            return a.getDrawable(0);
+        } finally {
+            a.recycle();
+        }
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+}

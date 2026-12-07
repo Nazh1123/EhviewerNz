@@ -27,6 +27,7 @@ public class EhDrawerView extends DrawerView implements DrawerLayoutChild {
     private int mWindowPaddingTop;
     private int mWindowPaddingBottom;
     private boolean mFullWidth;
+    private int mFixedWidth;
 
     public void setFullWidth(boolean fullWidth) {
         mFullWidth = fullWidth;
@@ -37,10 +38,23 @@ public class EhDrawerView extends DrawerView implements DrawerLayoutChild {
         return mFullWidth;
     }
 
+    /** @param width a width in pixels the drawer keeps, or 0 to use the default drawer width. */
+    public void setFixedWidth(int width) {
+        if (mFixedWidth == width) return;
+        mFixedWidth = Math.max(0, width);
+        requestLayout();
+    }
+
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         if (mFullWidth && getParent() instanceof android.view.View parent) {
             widthSpec = MeasureSpec.makeMeasureSpec(parent.getMeasuredWidth(), MeasureSpec.EXACTLY);
+        } else if (mFixedWidth > 0) {
+            int width = mFixedWidth;
+            if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+                width = Math.min(width, MeasureSpec.getSize(widthSpec));
+            }
+            widthSpec = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
         }
         super.onMeasure(widthSpec, heightSpec);
     }
