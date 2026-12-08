@@ -67,7 +67,9 @@ public final class BookmarkSubscriptionPlanner {
             }
             return matches;
         }
-        private boolean add(Entry entry) {
+        /** Every rejection happens before any field changes, so a failed add leaves the source intact.
+         * With exact attribution a merge into a tag union is rejected: it would need verification. */
+        private boolean add(Entry entry, boolean exact) {
             if (!queryKey(builder, false).equals(queryKey(entry.builder, false))) return false;
             boolean sameQuery = Objects.equals(builder.getKeyword(), entry.builder.getKeyword());
             if (axis == Axis.NONE && sameQuery && builder.getCategory() == entry.builder.getCategory()) {
@@ -97,6 +99,7 @@ public final class BookmarkSubscriptionPlanner {
                 Term old = oldDifference.get(0);
                 newAxis = old.axis();
                 if (newAxis == Axis.NONE || difference.get(0).axis() != newAxis) return false;
+                if (exact && newAxis == Axis.TAG) return false;
                 newAlternatives.add(old);
             } else {
                 if (!entry.terms.containsAll(common)) return false;
@@ -154,11 +157,7 @@ public final class BookmarkSubscriptionPlanner {
         for (Entry entry : entries) {
             boolean added = false;
             for (Source source : sources) {
-                // Try on a copy: a failed exact-attribution merge must not mutate the old plan.
-                Source candidate = new Source(source.entries.get(0));
-                for (int i = 1; i < source.entries.size(); i++) candidate.add(source.entries.get(i));
-                if (candidate.add(entry) && (!exact || !candidate.requiresVerification())) {
-                    sources.set(sources.indexOf(source), candidate);
+                if (source.add(entry, exact)) {
                     added = true;
                     break;
                 }
