@@ -495,9 +495,13 @@ public final class SubscriptionUpdateManager {
         mClient = EhApplication.getEhClient(applicationContext);
         Set<Long> legacyEh = parseGids(Settings.getString(KEY_UNREAD_EH_GIDS, ""));
         Set<Long> legacyBookmarks = parseGids(Settings.getString(KEY_UNREAD_BOOKMARK_GIDS, ""));
-        String scope = SubscriptionSearchContext.key();
+        String scope = SubscriptionSearchContext.scope();
         String owner = Settings.getString("search_updates_legacy_owner", "");
-        if (owner.isEmpty()) { Settings.putString("search_updates_legacy_owner", scope); owner = scope; }
+        // Older versions recorded the single-layer context; the same account now owns its durable scope.
+        if (owner.isEmpty() || !owner.equals(scope) && isLegacyOwner(owner)) {
+            Settings.putString("search_updates_legacy_owner", scope);
+            owner = scope;
+        }
         if (owner.equals(scope)) {
             SearchUpdateStore.saveBrowsingInBackground(() -> {
                 try (SearchUpdateStore store = SearchUpdateStore.open()) {
@@ -513,6 +517,14 @@ public final class SubscriptionUpdateManager {
         syncRatingPolicy();
     }
 
+    private static boolean isLegacyOwner(String owner) {
+        try {
+            return owner.equals(SubscriptionSearchContext.legacyKey());
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
     private void syncRatingPolicy() {
         String policy = Settings.getEnablePreciseRatingFilter() + ":" + Settings.getPersistentMinRatingHundredths();
         if (policy.equals(mRatingPolicy)) return;
@@ -521,11 +533,10 @@ public final class SubscriptionUpdateManager {
         // Unmigrated legacy IDs were recorded under the previous rating policy.
         persistGids(KEY_UNREAD_EH_GIDS, Set.of());
         persistGids(KEY_UNREAD_BOOKMARK_GIDS, Set.of());
-        mUnread = Unread.EMPTY;
-        mUnreadScope = null;
         Settings.putString(KEY_UNREAD_RATING_POLICY, policy);
         cancelCheck();
-        // Completed display snapshots deliberately survive changed browsing conditions.
+        // Unread state belongs to the durable scope and, like completed display snapshots, survives
+        // changed browsing conditions; the next check rebases it under the new rating policy.
         notifyStateChanged();
     }
 
@@ -710,8 +721,10 @@ public final class SubscriptionUpdateManager {
                 && Settings.getAutoSubscriptionUpdatesBookmark());
     }
 
+    /** Unread rows belong to the durable scope, so changed filters or settings keep the badge. */
     private Unread cachedUnread() {
-        return mUnreadScope != null && mUnreadScope.equals(SubscriptionSearchContext.key()) ? mUnread : Unread.EMPTY;
+        return mUnreadScope != null && SubscriptionSearchContext.scopeOf(mUnreadScope)
+                .equals(SubscriptionSearchContext.scope()) ? mUnread : Unread.EMPTY;
     }
 
     /** Returns false when another check is active or no source is enabled. */
@@ -817,7 +830,8 @@ public final class SubscriptionUpdateManager {
             try {
                 Unread unread = readUnread(scope);
                 onMain(() -> {
-                    if (generation != mUnreadGeneration || !scope.equals(SubscriptionSearchContext.key())) return;
+                    if (generation != mUnreadGeneration || !SubscriptionSearchContext.scopeOf(scope)
+                            .equals(SubscriptionSearchContext.scope())) return;
                     applyUnread(generation, scope, unread);
                     notifyStateChanged();
                     dispatchPendingCheckResult(getCachedSnapshot());

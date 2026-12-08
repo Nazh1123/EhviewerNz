@@ -941,6 +941,32 @@ public class SubscriptionCheckReuseTest {
                 manager.getUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION));
     }
 
+    @Test public void changedFiltersKeepUnreadAndOnlyLaterArrivalsCountAsNew() {
+        contextKey = "account-a|filters-1";
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_EH, true);
+        seedEh(datedPage(100, "2026-09-20 00:00", null).galleryInfoList);
+        start(true);
+        GalleryListParser.Result first = datedPage(110, "2026-09-20 00:10", null);
+        first.galleryInfoList.addAll(datedPage(100, "2026-09-20 00:00", null).galleryInfoList);
+        first.rawResultCount = 2; first.rawTailPosted = "2026-09-20 00:00"; first.rawTailGid = 100;
+        succeed(0, first);
+        assertFalse(manager.isChecking());
+        assertEquals(java.util.Set.of(110L), manager.getUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION));
+
+        contextKey = "account-a|filters-2"; // A filter was added or removed.
+        assertEquals(java.util.Set.of(110L), manager.getUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION));
+        start(true);
+        // 105 was published before the last check but only passes the new filters; 120 really arrived later.
+        GalleryListParser.Result second = datedPage(120, "2026-09-20 00:20", null);
+        second.galleryInfoList.addAll(datedPage(110, "2026-09-20 00:10", null).galleryInfoList);
+        second.galleryInfoList.addAll(datedPage(105, "2026-09-20 00:05", null).galleryInfoList);
+        second.galleryInfoList.addAll(datedPage(100, "2026-09-20 00:00", null).galleryInfoList);
+        second.rawResultCount = 4; second.rawTailPosted = "2026-09-20 00:00"; second.rawTailGid = 100;
+        succeed(requests.size() - 1, second);
+        assertFalse(manager.isChecking());
+        assertEquals(java.util.Set.of(110L, 120L), manager.getUnreadGalleryGids(ListUrlBuilder.MODE_SUBSCRIPTION));
+    }
+
     @Test public void failedSourceDoesNotSeedPublicationProgress() {
         start(true);
         requests.get(0).getCallback().onFailure(new IllegalArgumentException("invalid query"));

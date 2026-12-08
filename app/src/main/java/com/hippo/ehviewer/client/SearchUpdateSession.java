@@ -72,7 +72,7 @@ public final class SearchUpdateSession {
     }
 
     SearchUpdateSession(SearchUpdateStore.Snapshot baseline) {
-        scope = baseline.scope;
+        scope = baseline.context;
         plan = null;
         subscription = false;
         passes.put(baseline.query, new SearchUpdateStore.Pass(baseline));
