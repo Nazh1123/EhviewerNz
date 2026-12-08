@@ -24,6 +24,7 @@ import android.content.Intent;
 import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.Pair;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.MotionEvent;
@@ -55,6 +56,7 @@ import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
+import com.hippo.ehviewer.ui.scene.gallery.detail.GalleryPreviewsQuickActions;
 import com.hippo.ehviewer.widget.HoldThumbnailPreview;
 import com.hippo.scene.SceneFragment;
 import com.hippo.widget.ContentLayout;
@@ -110,6 +112,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     @Nullable
     private RecyclerView.OnItemTouchListener mScaleTouchListener;
     private final HoldThumbnailPreview mThumbnailPreview = new HoldThumbnailPreview();
+    @Nullable
+    private GalleryPreviewsQuickActions mQuickActions;
 
     private int mPreviewColumnWidth = COLUMN_WIDTH_UNSET;
     private float mPreviewColumnWidthExact = COLUMN_WIDTH_UNSET;
@@ -430,6 +434,50 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     @Override
     public void onNavigationClick(View view) {
         onBackPressed();
+    }
+
+    /** The quick actions of the detail page that opened the previews. */
+    @Override
+    public View onCreateDrawerView(LayoutInflater inflater, @Nullable ViewGroup container,
+                                   @Nullable Bundle savedInstanceState) {
+        mQuickActions = GalleryPreviewsQuickActions.from(getArguments(),
+                new GalleryPreviewsQuickActions.Callback() {
+                    @Override
+                    public void onBackToTop() {
+                        closeDrawer(Gravity.RIGHT);
+                        if (mRecyclerView != null) {
+                            mRecyclerView.stopScroll();
+                            mRecyclerView.scrollToPosition(0);
+                        }
+                    }
+
+                    @Override
+                    public void onDetailAction(int action, boolean longClick) {
+                        closeDrawer(Gravity.RIGHT);
+                        setResult(RESULT_OK, GalleryPreviewsQuickActions.result(action, longClick));
+                        finish();
+                    }
+                });
+        return mQuickActions != null ? mQuickActions.create(inflater.getContext()) : null;
+    }
+
+    /** Asked before the drawer view is created. */
+    @Override
+    public int getDrawerFixedWidth() {
+        Context context = getEHContext();
+        return context != null && GalleryPreviewsQuickActions.isAvailable(getArguments())
+                ? GalleryPreviewsQuickActions.getWidth(context) : 0;
+    }
+
+    @Override
+    public void onRightDrawerSlide(float percent) {
+        if (mQuickActions != null) mQuickActions.onDrawerSlide(percent);
+    }
+
+    @Override
+    public void onDestroyDrawerView() {
+        mQuickActions = null;
+        super.onDestroyDrawerView();
     }
 
     @Override

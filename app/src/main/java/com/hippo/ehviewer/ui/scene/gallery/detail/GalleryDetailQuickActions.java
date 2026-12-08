@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.TypedValue;
@@ -60,6 +61,15 @@ final class GalleryDetailQuickActions {
     static final int SUPER_RESOLUTION = 17;
     static final int TRANSLATE = 18;
     static final int PREVIEWS = 19;
+    private static final int ACTION_COUNT = PREVIEWS + 1;
+
+    /** The keys of {@link #snapshot}. */
+    static final String KEY_VISIBLE = "visible";
+    static final String KEY_ENABLED = "enabled";
+    static final String KEY_LONG_CLICKABLE = "long_clickable";
+    static final String KEY_TEXT = "text";
+    static final String KEY_FAVORITED = "favorited";
+    static final String KEY_READ_PROGRESS = "read_progress";
 
     private static final int COLUMNS = 2;
     /** Leaves 30dp between the icons of the two columns. */
@@ -93,6 +103,11 @@ final class GalleryDetailQuickActions {
 
         /** Runs the long press of the matching detail button; false when it has none. */
         boolean onQuickActionLongClick(int action);
+
+        /** Whether the matching detail button has a long press. */
+        default boolean isQuickActionLongClickable(int action) {
+            return false;
+        }
 
         /** Hidden actions are left out of the grid. */
         boolean isQuickActionVisible(int action);
@@ -135,6 +150,38 @@ final class GalleryDetailQuickActions {
 
     GalleryDetailQuickActions(@NonNull Host host) {
         mHost = host;
+    }
+
+    /**
+     * Records what the drawer of the host shows now, indexed by action, so a scene opened over
+     * the detail page can show the same drawer after the detail views are gone.
+     */
+    @NonNull
+    static Bundle snapshot(@NonNull Host host) {
+        boolean[] visible = new boolean[ACTION_COUNT];
+        boolean[] enabled = new boolean[ACTION_COUNT];
+        boolean[] longClickable = new boolean[ACTION_COUNT];
+        String[] text = new String[ACTION_COUNT];
+        for (int action : ACTIONS) {
+            visible[action] = host.isQuickActionVisible(action);
+            enabled[action] = host.isQuickActionEnabled(action);
+            longClickable[action] = host.isQuickActionLongClickable(action);
+            CharSequence label = host.getQuickActionText(action);
+            text[action] = label != null ? label.toString() : null;
+        }
+        Bundle snapshot = new Bundle();
+        snapshot.putBooleanArray(KEY_VISIBLE, visible);
+        snapshot.putBooleanArray(KEY_ENABLED, enabled);
+        snapshot.putBooleanArray(KEY_LONG_CLICKABLE, longClickable);
+        snapshot.putStringArray(KEY_TEXT, text);
+        snapshot.putBoolean(KEY_FAVORITED, host.isFavorited());
+        CharSequence progress = host.getReadProgressText();
+        snapshot.putString(KEY_READ_PROGRESS, progress != null ? progress.toString() : null);
+        return snapshot;
+    }
+
+    static boolean isAction(int action) {
+        return action >= 0 && action < ACTION_COUNT;
     }
 
     static int getWidth(@NonNull Context context) {

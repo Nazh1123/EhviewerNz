@@ -410,6 +410,93 @@ public class GalleryDetailQuickActionsDrawerTest {
         assertEquals(0, scene.launches);
     }
 
+    @Test public void previewsShowTheDetailDrawerAndHandGridActionsBack() {
+        TextView download = new TextView(host);
+        download.setText(R.string.download_state_downloaded);
+        download.setOnLongClickListener(v -> true);
+        ReflectionHelpers.setField(scene, "mDownload", download);
+        ReflectionHelpers.setField(scene, "mHeartOutline", new TextView(host));
+        setPages("12/108P");
+        ReflectionHelpers.callInstanceMethod(scene, "openGalleryPreviews",
+                ReflectionHelpers.ClassParameter.from(boolean.class, false));
+        assertEquals(1, scene.launches);
+        assertEquals(GalleryPreviewsScene.class, scene.launched.getClazz());
+        // The previews report back to this page.
+        assertSame(scene, ReflectionHelpers.getField(scene.launched, "requestFrom"));
+        Bundle args = scene.launched.getArgs();
+        assertTrue(GalleryPreviewsQuickActions.isAvailable(args));
+        assertFalse(GalleryPreviewsQuickActions.isAvailable(new Bundle()));
+
+        // The detail views are gone while the previews show; the drawer keeps their record.
+        ReflectionHelpers.setField(scene, "mDownload", null);
+        ReflectionHelpers.setField(scene, "mPages", null);
+        List<String> calls = new ArrayList<>();
+        GalleryPreviewsQuickActions previews = GalleryPreviewsQuickActions.from(args,
+                new GalleryPreviewsQuickActions.Callback() {
+                    @Override public void onBackToTop() { calls.add("top"); }
+                    @Override public void onDetailAction(int action, boolean longClick) {
+                        calls.add(action + (longClick ? "L" : ""));
+                    }
+                });
+        assertNotNull(previews);
+        ViewGroup drawer = (ViewGroup) previews.create(host);
+        drawer.measure(View.MeasureSpec.makeMeasureSpec(GalleryPreviewsQuickActions.getWidth(host),
+                View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
+        drawer.layout(0, 0, drawer.getMeasuredWidth(), 800);
+        ViewGroup grid = (ViewGroup) ((ViewGroup) drawer.getChildAt(0)).getChildAt(0);
+        TextView first = (TextView) ((ViewGroup) grid.getChildAt(0)).getChildAt(0);
+        assertEquals(host.getString(R.string.download_state_downloaded), first.getText().toString());
+        assertTrue(first.performClick());
+        assertTrue(first.performLongClick());
+        assertEquals(List.of(GalleryDetailQuickActions.DOWNLOAD + "",
+                GalleryDetailQuickActions.DOWNLOAD + "L"), calls);
+        // A button without a long press keeps it to itself.
+        TextView second = (TextView) ((ViewGroup) grid.getChildAt(0)).getChildAt(1);
+        assertEquals(host.getString(R.string.refresh), second.getText().toString());
+        assertFalse(second.performLongClick());
+
+        calls.clear();
+        ViewGroup topRow = (ViewGroup) ((ViewGroup) drawer.getChildAt(1)).getChildAt(0);
+        assertTrue(topRow.performClick());
+        assertEquals(List.of("top"), calls);
+        // Already in the previews: the bottom bar only shows the count.
+        ViewGroup progressBar = (ViewGroup) drawer.getChildAt(2);
+        ViewGroup progressRow = (ViewGroup) progressBar.getChildAt(0);
+        assertEquals(View.VISIBLE, progressBar.getVisibility());
+        assertEquals("12/108P", ((TextView) progressRow.getChildAt(1)).getText().toString());
+        assertEquals(View.GONE, progressRow.getChildAt(0).getVisibility());
+        assertEquals(View.GONE, progressRow.getChildAt(2).getVisibility());
+        calls.clear();
+        progressBar.performClick();
+        progressRow.performClick();
+        assertTrue(calls.isEmpty());
+    }
+
+    @Test public void actionPickedInPreviewsRunsOnceThisPageShows() {
+        GalleryDetailScrollView detail = new GalleryDetailScrollView(host);
+        View content = new View(host);
+        content.setMinimumHeight(5000);
+        detail.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 5000));
+        window.addContentView(detail, new ViewGroup.LayoutParams(480, 800));
+        ShadowLooper.getShadowMainLooper().idle();
+        ReflectionHelpers.setField(scene, "mDetailScrollView", detail);
+        scene.view = detail;
+
+        // Backing out of the previews runs nothing.
+        scene.onSceneResult(1, SceneFragment.RESULT_CANCELED, null);
+        assertEquals(-1, (int) ReflectionHelpers.getField(scene, "mPendingQuickAction"));
+
+        scene.onSceneResult(1, SceneFragment.RESULT_OK,
+                GalleryPreviewsQuickActions.result(GalleryDetailQuickActions.BACK_TO_TOP, false));
+        detail.scrollTo(0, 1200);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(300));
+        ReflectionHelpers.callInstanceMethod(scene, "runPendingQuickActionWhenShown");
+        assertEquals("waits for the page to be laid out", 1200, detail.getScrollY());
+        ShadowLooper.getShadowMainLooper().idle();
+        assertScrollingToTop(detail);
+        assertEquals(-1, (int) ReflectionHelpers.getField(scene, "mPendingQuickAction"));
+    }
+
     @Test public void pushPanelShowsPreviewsTitle() {
         View panel = scene.onCreateDrawerPushPanel(LayoutInflater.from(host), layout);
         assertNotNull(panel);
@@ -494,7 +581,12 @@ public class GalleryDetailQuickActionsDrawerTest {
         final MainActivity host;
         int launches;
         Announcer launched;
+        View view;
         TestScene(MainActivity host) { this.host = host; }
+        @Override public View getView() { return view; }
+        @Override protected void onSceneResult(int requestCode, int resultCode, Bundle data) {
+            super.onSceneResult(requestCode, resultCode, data);
+        }
         @Override public Context getContext() { return host; }
         @Override public Context getEHContext() { return host; }
         @Override public MainActivity getActivity2() { return host; }

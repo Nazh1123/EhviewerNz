@@ -208,6 +208,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     }
 
     private static final int REQUEST_CODE_COMMENT_GALLERY = 0;
+    private static final int REQUEST_CODE_PREVIEWS = 1;
 
     private static final int STATE_INIT = -1;
     private static final int STATE_NORMAL = 0;
@@ -355,6 +356,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private View mBackToTop;
     @Nullable
     private GalleryDetailQuickActions mQuickActions;
+    private final GalleryDetailQuickActions.Host mQuickActionsHost = new QuickActionsHost();
+    /** A grid action picked in the previews' drawer, run once this page is shown again. */
+    private int mPendingQuickAction = -1;
+    private boolean mPendingQuickActionLongClick;
     @Nullable
     private ShowcaseView mShowcaseView;
     @Nullable
@@ -1003,6 +1008,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Override
     public void onResume() {
         super.onResume();
+        runPendingQuickActionWhenShown();
         GalleryInfo postedInfo = getGalleryInfo();
         if (mPosted != null && postedInfo != null) {
             mPosted.setText(GalleryTimeFormatter.format(postedInfo.posted));
@@ -1021,6 +1027,24 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mVersionProgressGeneration++;
         updateGalleryVersionActionsVisibility();
         maybeRefreshCachedDetail();
+    }
+
+    private void runPendingQuickActionWhenShown() {
+        View view = getView();
+        if (mPendingQuickAction < 0 || view == null) return;
+        // After the return transition has laid the page out.
+        view.post(() -> {
+            int action = mPendingQuickAction;
+            boolean longClick = mPendingQuickActionLongClick;
+            if (action < 0 || !isResumed() || getView() == null) return;
+            mPendingQuickAction = -1;
+            mPendingQuickActionLongClick = false;
+            if (longClick) {
+                mQuickActionsHost.onQuickActionLongClick(action);
+            } else {
+                onDetailQuickAction(action);
+            }
+        });
     }
 
     @Override public void onPause() {
@@ -2689,55 +2713,63 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
     }
 
+    /** The detail buttons, as the quick actions drawer shows them. */
+    private final class QuickActionsHost implements GalleryDetailQuickActions.Host {
+        @Override
+        public void onQuickAction(int action) {
+            onDetailQuickAction(action);
+        }
+
+        @Override
+        public boolean isQuickActionLongClickable(int action) {
+            View source = getQuickActionSource(action);
+            return source != null && source.isEnabled() && source.isLongClickable();
+        }
+
+        @Override
+        public boolean onQuickActionLongClick(int action) {
+            if (!isQuickActionLongClickable(action)) return false;
+            closeDrawer(Gravity.RIGHT);
+            onLongClick(getQuickActionSource(action));
+            return true;
+        }
+
+        @Override
+        public boolean isQuickActionVisible(int action) {
+            return isDetailQuickActionVisible(action);
+        }
+
+        @Nullable
+        @Override
+        public CharSequence getQuickActionText(int action) {
+            View source = action == GalleryDetailQuickActions.FAVORITE
+                    ? (mHeart != null && mHeart.getVisibility() == View.VISIBLE ? mHeart : mHeartOutline)
+                    : getQuickActionSource(action);
+            return source instanceof TextView text ? text.getText() : null;
+        }
+
+        @Override
+        public boolean isQuickActionEnabled(int action) {
+            View source = getQuickActionSource(action);
+            return source == null || source.isEnabled();
+        }
+
+        @Override
+        public boolean isFavorited() {
+            return mHeart != null && mHeart.getVisibility() == View.VISIBLE;
+        }
+
+        @Nullable
+        @Override
+        public CharSequence getReadProgressText() {
+            return mPages != null ? mPages.getText() : null;
+        }
+    }
+
     @Override
     public View onCreateDrawerView(LayoutInflater inflater, @Nullable ViewGroup container,
                                    @Nullable Bundle savedInstanceState) {
-        mQuickActions = new GalleryDetailQuickActions(new GalleryDetailQuickActions.Host() {
-            @Override
-            public void onQuickAction(int action) {
-                onDetailQuickAction(action);
-            }
-
-            @Override
-            public boolean onQuickActionLongClick(int action) {
-                View source = getQuickActionSource(action);
-                if (source == null || !source.isEnabled() || !source.isLongClickable()) return false;
-                closeDrawer(Gravity.RIGHT);
-                onLongClick(source);
-                return true;
-            }
-
-            @Override
-            public boolean isQuickActionVisible(int action) {
-                return isDetailQuickActionVisible(action);
-            }
-
-            @Nullable
-            @Override
-            public CharSequence getQuickActionText(int action) {
-                View source = action == GalleryDetailQuickActions.FAVORITE
-                        ? (mHeart != null && mHeart.getVisibility() == View.VISIBLE ? mHeart : mHeartOutline)
-                        : getQuickActionSource(action);
-                return source instanceof TextView text ? text.getText() : null;
-            }
-
-            @Override
-            public boolean isQuickActionEnabled(int action) {
-                View source = getQuickActionSource(action);
-                return source == null || source.isEnabled();
-            }
-
-            @Override
-            public boolean isFavorited() {
-                return mHeart != null && mHeart.getVisibility() == View.VISIBLE;
-            }
-
-            @Nullable
-            @Override
-            public CharSequence getReadProgressText() {
-                return mPages != null ? mPages.getText() : null;
-            }
-        });
+        mQuickActions = new GalleryDetailQuickActions(mQuickActionsHost);
         return mQuickActions.create(inflater.getContext());
     }
 
@@ -2886,9 +2918,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             Bundle args = new Bundle();
             args.putParcelable(GalleryPreviewsScene.KEY_GALLERY_INFO, mOfflineDetail.info);
             args.putString(GalleryPreviewsScene.KEY_LOCAL_DIRECTORY, mOfflineDetail.directory.getUri().toString());
-            Announcer announcer = new Announcer(GalleryPreviewsScene.class).setArgs(args);
-            if (fromDrawer) announcer.setTranHelper(new OpenGalleryPreviewsFromDrawer());
-            startScene(announcer);
+            startGalleryPreviews(args, fromDrawer);
             return;
         }
         if (mGalleryDetail == null) {
@@ -2900,7 +2930,15 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (jumpToNewContent && mGalleryDetail.previewPages > 1) {
             args.putInt(GalleryPreviewsScene.KEY_INITIAL_PAGE, 1);
         }
-        Announcer announcer = new Announcer(GalleryPreviewsScene.class).setArgs(args);
+        startGalleryPreviews(args, fromDrawer);
+    }
+
+    /** The previews show this page's quick actions and may return one of them to run here. */
+    private void startGalleryPreviews(Bundle args, boolean fromDrawer) {
+        args.putBundle(GalleryPreviewsQuickActions.KEY_SNAPSHOT,
+                GalleryDetailQuickActions.snapshot(mQuickActionsHost));
+        Announcer announcer = new Announcer(GalleryPreviewsScene.class).setArgs(args)
+                .setRequestCode(this, REQUEST_CODE_PREVIEWS);
         if (fromDrawer) {
             announcer.setTranHelper(new OpenGalleryPreviewsFromDrawer());
         }
@@ -3662,6 +3700,13 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
             mGalleryDetail.comments = comments;
             bindComments(comments.comments);
+        } else if (requestCode == REQUEST_CODE_PREVIEWS) {
+            // This page is not shown yet; run the action once it is.
+            int action = resultCode == RESULT_OK && data != null
+                    ? data.getInt(GalleryPreviewsQuickActions.KEY_ACTION, -1) : -1;
+            mPendingQuickAction = GalleryDetailQuickActions.isAction(action) ? action : -1;
+            mPendingQuickActionLongClick = mPendingQuickAction >= 0
+                    && data.getBoolean(GalleryPreviewsQuickActions.KEY_LONG_CLICK);
         } else {
             super.onSceneResult(requestCode, resultCode, data);
         }
