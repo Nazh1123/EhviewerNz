@@ -6,17 +6,39 @@ import com.hippo.ehviewer.dao.Filter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.regex.Pattern;
 import okhttp3.Cookie;
 import okhttp3.HttpUrl;
 
 /** Invalidate reuse when account, site or effective local configuration changes. */
 public final class SubscriptionSearchContext {
+    private static final Pattern SEARCH_CONFIG = Pattern.compile("(?:cats|xns|xl)_.*");
+    private static final char[] HEX = "0123456789abcdef".toCharArray();
+    // The key is recomputed on every check page and sidebar refresh, but its inputs rarely change.
+    // Reusing the digest when the collected inputs are equal keeps the result exact without having
+    // to observe every setting, cookie and filter mutation.
+    private static List<String> sLastParts;
+    private static String sLastKey;
+
     private SubscriptionSearchContext() {}
+
     public static String key() {
+        List<String> parts = parts();
+        synchronized (SubscriptionSearchContext.class) {
+            if (parts.equals(sLastParts)) return sLastKey;
+        }
+        String key = digest(parts);
+        synchronized (SubscriptionSearchContext.class) {
+            sLastParts = parts;
+            sLastKey = key;
+        }
+        return key;
+    }
+
+    private static List<String> parts() {
         List<String> parts = new ArrayList<>();
         parts.add(EhUrl.getHost());
-        // Keep existing ordinary-search checkpoint keys compatible with the disabled mode.
-        // parts.add("homepage-scan:" + Settings.getSubscriptionHomepageScan());
+        // Homepage scanning was removed; the constant keeps existing checkpoint scopes valid.
         parts.add("homepage-scan:false");
         parts.add(searchConfig(Settings.getEhConfig().uconfig()));
         parts.add("default-rating:" + Settings.getPersistentMinRatingHundredths());
@@ -44,6 +66,10 @@ public final class SubscriptionSearchContext {
             }
         }
         Collections.sort(parts);
+        return parts;
+    }
+
+    private static String digest(List<String> parts) {
         try {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
             for (String part : parts) {
@@ -51,16 +77,20 @@ public final class SubscriptionSearchContext {
                 hash.update(Integer.toString(bytes.length).getBytes(StandardCharsets.UTF_8));
                 hash.update((byte) ':'); hash.update(bytes);
             }
-            StringBuilder result = new StringBuilder();
-            for (byte b : hash.digest()) result.append(String.format(Locale.ROOT, "%02x", b & 255));
-            return result.toString();
+            byte[] digest = hash.digest();
+            char[] result = new char[digest.length * 2];
+            for (int i = 0; i < digest.length; i++) {
+                result[i * 2] = HEX[(digest[i] >> 4) & 15];
+                result[i * 2 + 1] = HEX[digest[i] & 15];
+            }
+            return new String(result);
         } catch (Exception error) { throw new IllegalStateException(error); }
     }
 
     private static String searchConfig(String config) {
         List<String> parts = new ArrayList<>();
         for (String part : config.split("-")) {
-            if (part.matches("(?:cats|xns|xl)_.*")) parts.add(part);
+            if (SEARCH_CONFIG.matcher(part).matches()) parts.add(part);
         }
         Collections.sort(parts);
         return String.join("-", parts);
