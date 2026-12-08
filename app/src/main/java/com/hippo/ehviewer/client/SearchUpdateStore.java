@@ -8,6 +8,8 @@ import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.util.Log;
 
+import androidx.annotation.VisibleForTesting;
+
 import com.hippo.ehviewer.EhApplication;
 
 import com.hippo.ehviewer.Settings;
@@ -28,15 +30,46 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     public static final String DATABASE = "search-updates.db";
     public static final int HISTORY_LIMIT = 1000;
     private static Context defaultContext;
+    private static SearchUpdateStore shared;
+    private final Context appContext;
 
-    public static void initialize(Context context) { defaultContext = context.getApplicationContext(); }
+    public static synchronized void initialize(Context context) { defaultContext = context.getApplicationContext(); }
 
     public SearchUpdateStore(Context context) {
         super(context.getApplicationContext(), DATABASE, null, 2);
+        appContext = context.getApplicationContext();
     }
 
-    public static SearchUpdateStore open() {
-        return new SearchUpdateStore(defaultContext != null ? defaultContext : Settings.getApplicationContext());
+    /** One helper per process: its synchronized ledger methods only exclude each other when callers
+     * share the instance, and reopening the database for every page check is wasted work. */
+    public static synchronized SearchUpdateStore open() {
+        Context context = (defaultContext != null ? defaultContext : Settings.getApplicationContext())
+                .getApplicationContext();
+        if (shared == null || shared.appContext != context) {
+            if (shared != null) shared.release();
+            shared = new SearchUpdateStore(context);
+        }
+        return shared;
+    }
+
+    /** The shared instance stays open for the life of the process; try-with-resources callers are no-ops. */
+    @Override public void close() {
+        synchronized (SearchUpdateStore.class) {
+            if (this == shared) return;
+        }
+        super.close();
+    }
+
+    private void release() { super.close(); }
+
+    /** Closes the shared connection first: an open database file cannot be deleted on every platform. */
+    @VisibleForTesting
+    public static synchronized boolean deleteDatabase(Context context) {
+        if (shared != null) {
+            shared.release();
+            shared = null;
+        }
+        return context.deleteDatabase(DATABASE);
     }
 
     public static void saveBrowsingInBackground(Runnable save) {

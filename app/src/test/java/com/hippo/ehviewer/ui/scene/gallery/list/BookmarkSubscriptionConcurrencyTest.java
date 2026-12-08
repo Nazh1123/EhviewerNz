@@ -36,7 +36,7 @@ public class BookmarkSubscriptionConcurrencyTest {
         requests.clear();
         historyExecutor = Runnable::run;
         Application app = RuntimeEnvironment.getApplication();
-        app.deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(app);
         SearchUpdateStore.initialize(app);
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre",
                 app.getSharedPreferences("concurrency-test", Context.MODE_PRIVATE));

@@ -25,7 +25,7 @@ public class SearchUpdateStoreTest {
     private SearchUpdateStore store;
     @Before public void setUp() {
         Context context = RuntimeEnvironment.getApplication();
-        context.deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(context);
         SearchUpdateStore.initialize(context);
         store = new SearchUpdateStore(context);
     }

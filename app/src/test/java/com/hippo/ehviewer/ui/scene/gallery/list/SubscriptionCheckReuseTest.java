@@ -71,7 +71,7 @@ public class SubscriptionCheckReuseTest {
         contextKey = "account-a";
         Context context = RuntimeEnvironment.getApplication();
         context.deleteFile("subscription-results-v1.json");
-        context.deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(context);
         ReflectionHelpers.setStaticField(Settings.class,"sEhConfig",new com.hippo.ehviewer.client.EhConfig());
         context.getSharedPreferences("reuse-test", Context.MODE_PRIVATE).edit().clear().commit();
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre",
