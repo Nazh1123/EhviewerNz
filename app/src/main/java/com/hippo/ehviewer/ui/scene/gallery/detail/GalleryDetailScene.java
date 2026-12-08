@@ -157,7 +157,6 @@ import com.github.amlcurran.showcaseview.ShowcaseView;
 import com.github.amlcurran.showcaseview.SimpleShowcaseEventListener;
 import com.github.amlcurran.showcaseview.targets.PointTarget;
 import com.hippo.reveal.ViewAnimationUtils;
-import com.hippo.refreshlayout.RefreshLayout;
 import com.hippo.ripple.Ripple;
 import com.hippo.scene.Announcer;
 import com.hippo.scene.SceneFragment;
@@ -351,7 +350,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Nullable
     private GalleryDetailScrollView mDetailScrollView;
     @Nullable
-    private RefreshLayout mPreviewPullLayout;
+    private GalleryDetailPullToPreviewLayout mPreviewPullLayout;
     @Nullable
     private View mBackToTop;
     @Nullable
@@ -751,7 +750,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         });
         mDetailScrollView.setOnScrollChangeListener(
                 (v, scrollX, scrollY, oldScrollX, oldScrollY) -> updateBackToTopVisibility());
-        RefreshLayout previewPullLayout = (RefreshLayout) ViewUtils.$$(main, R.id.preview_pull_layout);
+        GalleryDetailPullToPreviewLayout previewPullLayout =
+                (GalleryDetailPullToPreviewLayout) ViewUtils.$$(main, R.id.preview_pull_layout);
         initPreviewPull(previewPullLayout);
         View mainView = previewPullLayout;
         View progressView = ViewUtils.$$(main, R.id.progress_view);
@@ -1051,8 +1051,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             mShowcaseView = null;
         }
         if (mPreviewPullLayout != null) {
-            mPreviewPullLayout.setOnRefreshListener(null);
-            mPreviewPullLayout.setFooterRefreshing(false);
+            mPreviewPullLayout.setOnPullToPreviewListener(null);
+            mPreviewPullLayout.setCanPullSupplier(null);
+            mPreviewPullLayout.setAllPreviewsDisplayedSupplier(null);
+            mPreviewPullLayout.reset();
             mPreviewPullLayout = null;
         }
         if (mDetailScrollView != null) {
@@ -2863,31 +2865,15 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         return true;
     }
 
-    private void initPreviewPull(RefreshLayout refreshLayout) {
-        mPreviewPullLayout = refreshLayout;
-        if (refreshLayout instanceof GalleryDetailRefreshLayout detailRefreshLayout) {
-            detailRefreshLayout.setAllPreviewsDisplayedSupplier(() ->
-                    mOffline && mOfflineDetail != null
-                            ? !mOfflineDetail.previews.isEmpty() && mOfflineDetail.previews.size() <= 27
-                            : mGalleryDetail != null && mGalleryDetail.previewPages == 1);
-        }
-        refreshLayout.setFooterColorSchemeResources(
-                R.color.loading_indicator_red,
-                R.color.loading_indicator_blue,
-                R.color.loading_indicator_green,
-                R.color.loading_indicator_orange);
-        refreshLayout.setOnRefreshListener(new RefreshLayout.OnRefreshListener() {
-            @Override
-            public void onHeaderRefresh() {
-                refreshLayout.setHeaderRefreshing(false);
-            }
-
-            @Override
-            public void onFooterRefresh() {
-                refreshLayout.setFooterRefreshing(false);
-                openGalleryPreviews(Settings.getGalleryPreviewImmediateJump());
-            }
-        });
+    private void initPreviewPull(GalleryDetailPullToPreviewLayout pullLayout) {
+        mPreviewPullLayout = pullLayout;
+        pullLayout.setCanPullSupplier(this::canOpenGalleryPreviews);
+        pullLayout.setAllPreviewsDisplayedSupplier(() ->
+                mOffline && mOfflineDetail != null
+                        ? !mOfflineDetail.previews.isEmpty() && mOfflineDetail.previews.size() <= 27
+                        : mGalleryDetail != null && mGalleryDetail.previewPages == 1);
+        pullLayout.setOnPullToPreviewListener(() ->
+                openGalleryPreviews(Settings.getGalleryPreviewImmediateJump()));
     }
 
     private void openGalleryPreviews(boolean jumpToNewContent) {

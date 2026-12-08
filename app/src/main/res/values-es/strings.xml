@@ -1240,6 +1240,8 @@
     <string name="animated_webp_progress">Progreso de la imagen animada</string>
     <string name="animated_webp_play_pause">Reproducir o pausar la imagen animada</string>
     <string name="gallery_detail_back_to_top">Volver arriba</string>
+    <string name="gallery_detail_pull_to_preview">Desliza hacia arriba para abrir las vistas previas</string>
+    <string name="gallery_detail_release_to_preview">Suelta para abrir las vistas previas</string>
     <string name="sync_local_folder">Sincronizar</string>
     <string name="sync_folder_processing">Analizando carpeta local…</string>
     <string name="sync_folder_success">Sincronización completa: %1$d añadidas, %2$d actualizadas</string>

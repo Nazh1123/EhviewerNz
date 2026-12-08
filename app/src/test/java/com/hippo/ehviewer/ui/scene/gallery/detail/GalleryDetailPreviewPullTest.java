@@ -1,66 +1,76 @@
 package com.hippo.ehviewer.ui.scene.gallery.detail;
 
+import android.app.Activity;
 import android.content.Context;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 
-import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.EhApplication;
+import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.ui.scene.GalleryPreviewsScene;
-import com.hippo.refreshlayout.RefreshLayout;
 import com.hippo.scene.Announcer;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
-import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
+import java.time.Duration;
+
 import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(application = GalleryDetailPreviewPullTest.TestApplication.class, sdk = 28)
 public class GalleryDetailPreviewPullTest {
+    private static final int WIDTH = 480;
+    private static final int HEIGHT = 800;
+
     private Context context;
-    private GalleryDetailRefreshLayout pullLayout;
+    private FrameLayout root;
+    private GalleryDetailPullToPreviewLayout pullLayout;
     private GalleryDetailScrollView scrollView;
+    private View content;
     private TestScene scene;
     private long downTime;
     private long eventTime;
+    private float fingerY;
 
     @Before public void setUp() {
-        context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.AppTheme);
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        context = new ContextThemeWrapper(activity, R.style.AppTheme);
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre",
                 context.getSharedPreferences("detail-preview-pull-test", Context.MODE_PRIVATE));
         context.getSharedPreferences("detail-preview-pull-test", Context.MODE_PRIVATE).edit().clear().commit();
-        FrameLayout root = new FrameLayout(context);
-        pullLayout = new GalleryDetailRefreshLayout(context, null);
+        root = new FrameLayout(context);
+        pullLayout = new GalleryDetailPullToPreviewLayout(context);
         scrollView = new GalleryDetailScrollView(context);
-        View content = new View(context);
-        scrollView.addView(content, new ScrollView.LayoutParams(480, 1600));
+        content = new View(context);
+        // ScrollView measures its child unbounded, so the height has to come from the child.
+        content.setMinimumHeight(1600);
+        scrollView.addView(content, new ScrollView.LayoutParams(WIDTH, 1600));
         pullLayout.addView(scrollView, new FrameLayout.LayoutParams(-1, -1));
         root.addView(pullLayout, new FrameLayout.LayoutParams(-1, -1));
-        root.measure(View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY));
-        root.layout(0, 0, 480, 800);
-        pullLayout.layout(0, 0, 480, 800);
-        scrollView.layout(0, 0, 480, 800);
-        content.layout(0, 0, 480, 1600);
-        assertEquals(1600, content.getHeight());
-        assertEquals(800, scrollView.getHeight());
+        // Attached, so the scroll view can tell how far the pull moved it within the window.
+        activity.setContentView(root, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        layout();
         scrollView.scrollTo(0, 800);
         assertEquals(800, scrollView.getScrollY());
-        assertFalse(pullLayout.canChildScrollDown());
+        assertFalse(scrollView.canScrollVertically(1));
 
         scene = new TestScene(context);
         GalleryDetail detail = new GalleryDetail();
@@ -69,36 +79,47 @@ public class GalleryDetailPreviewPullTest {
         detail.previewPages = 3;
         ReflectionHelpers.setField(scene, "mGalleryDetail", detail);
         ReflectionHelpers.callInstanceMethod(scene, "initPreviewPull",
-                ReflectionHelpers.ClassParameter.from(RefreshLayout.class, pullLayout));
+                ReflectionHelpers.ClassParameter.from(GalleryDetailPullToPreviewLayout.class, pullLayout));
     }
 
     @After public void tearDown() {
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre", null);
     }
 
-    @Test public void detailLayoutWrapsScrollViewWithFooterGesture() {
-        View root = LayoutInflater.from(context).inflate(R.layout.scene_gallery_detail, null);
-        assertTrue(root.findViewById(R.id.preview_pull_layout) instanceof GalleryDetailRefreshLayout);
-        assertSame(root.findViewById(R.id.preview_pull_layout),
-                root.findViewById(R.id.scroll_view).getParent());
+    @Test public void detailLayoutWrapsScrollViewWithPullLayout() {
+        View inflated = LayoutInflater.from(context).inflate(R.layout.scene_gallery_detail, null);
+        View pull = inflated.findViewById(R.id.preview_pull_layout);
+        assertTrue(pull instanceof GalleryDetailPullToPreviewLayout);
+        assertSame(pull, inflated.findViewById(R.id.scroll_view).getParent());
+        assertTrue(inflated.findViewById(R.id.scroll_view).isNestedScrollingEnabled());
+        assertEquals(View.INVISIBLE, hint().getVisibility());
     }
 
-    @Test public void progressFollowsPullDistanceAndReleaseOpensPreviewsOnce() {
+    @Test public void contentFollowsPullWithResistanceAndReleaseOpensPreviewsOnce() {
         Settings.putGalleryPreviewImmediateJump(false);
-        float threshold = beginPull();
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 0.4f);
-        float partial = progress();
-        assertTrue(partial > 0f && partial < 1f);
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 0.75f);
-        assertTrue(progress() > partial);
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 1.25f);
-        assertEquals(1f, progress(), 0.001f);
+        down(600);
+        dragBy(-60);
+        float offset = pullLayout.getPullOffset();
+        assertTrue(offset > 0f && offset < 60f);
+        assertEquals(-offset, scrollView.getTranslationY(), 0.5f);
+        assertEquals(800, scrollView.getScrollY());
+        assertEquals(View.VISIBLE, hint().getVisibility());
+        assertEquals(context.getString(R.string.gallery_detail_pull_to_preview), hintText());
+
+        dragUntilArmed();
+        assertEquals(context.getString(R.string.gallery_detail_release_to_preview), hintText());
         assertEquals(0, scene.launches);
-        touch(MotionEvent.ACTION_UP, 240, 700 - threshold * 1.25f);
+
+        up();
         assertEquals(1, scene.launches);
         assertEquals(GalleryPreviewsScene.class, scene.launched.getClazz());
         assertFalse(scene.launched.getArgs().containsKey(GalleryPreviewsScene.KEY_INITIAL_PAGE));
-        assertFalse(pullLayout.isRefreshing());
+        // The hint keeps its armed text while the content bounces back.
+        assertTrue(pullLayout.getPullOffset() > 0f);
+        assertEquals(context.getString(R.string.gallery_detail_release_to_preview), hintText());
+        finishBounce();
+        assertBouncedBack();
+        assertEquals(1, scene.launches);
     }
 
     @Test public void completedPullHonorsSecondPageSetting() {
@@ -108,24 +129,50 @@ public class GalleryDetailPreviewPullTest {
         assertEquals(1, scene.launched.getArgs().getInt(GalleryPreviewsScene.KEY_INITIAL_PAGE, -1));
     }
 
-    @Test public void oldThresholdNoLongerOpensPreviews() {
-        float threshold = beginPull();
-        float distance = threshold * 0.9f;
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - distance);
-        assertTrue(progress() > 0f && progress() < 1f);
-        touch(MotionEvent.ACTION_UP, 240, 700 - distance);
+    @Test public void shortPullBouncesBackWithoutNavigating() {
+        down(600);
+        dragBy(-80);
+        assertTrue(pullLayout.getPullOffset() > 0f);
+        assertFalse(pullLayout.isPullArmed());
+        up();
+        assertEquals(0, scene.launches);
+        finishBounce();
+        assertBouncedBack();
+    }
+
+    @Test public void retreatBelowThresholdDoesNotNavigate() {
+        down(600);
+        dragUntilArmed();
+        dragBy(80);
+        assertFalse(pullLayout.isPullArmed());
+        assertEquals(context.getString(R.string.gallery_detail_pull_to_preview), hintText());
+        up();
         assertEquals(0, scene.launches);
     }
 
-    @Test public void singlePreviewPageRequiresTwiceTheNormalPull() {
-        float normalThreshold = ReflectionHelpers.<Float>getField(pullLayout,
-                "mFooterDistanceToTriggerSync") * 4f / 3f;
-        ReflectionHelpers.<GalleryDetail>getField(scene, "mGalleryDetail").previewPages = 1;
-        beginPull();
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - normalThreshold * 1.5f);
-        assertTrue(progress() > 0f && progress() < 1f);
-        touch(MotionEvent.ACTION_UP, 240, 700 - normalThreshold * 1.5f);
+    @Test public void cancelledPullDoesNotNavigate() {
+        down(600);
+        dragUntilArmed();
+        touch(MotionEvent.ACTION_CANCEL, 240, fingerY);
         assertEquals(0, scene.launches);
+        finishBounce();
+        assertBouncedBack();
+    }
+
+    @Test public void singlePreviewPageNeedsALongerPull() {
+        down(600);
+        float normalTravel = dragUntilArmed();
+        float normalThreshold = pullLayout.getPullThreshold();
+        up();
+        finishBounce();
+
+        ReflectionHelpers.<GalleryDetail>getField(scene, "mGalleryDetail").previewPages = 1;
+        down(600);
+        dragBy(-normalTravel - 10);
+        assertFalse(pullLayout.isPullArmed());
+        assertTrue(dragUntilArmed() > 0f);
+        assertEquals(GalleryDetailPullToPreviewLayout.ALL_PREVIEWS_DISPLAYED_SCALE * normalThreshold,
+                pullLayout.getPullThreshold(), 0.01f);
     }
 
     @Test public void singlePreviewPageStartsOnFirstPageEvenWithSettingEnabled() {
@@ -136,79 +183,167 @@ public class GalleryDetailPreviewPullTest {
         assertFalse(scene.launched.getArgs().containsKey(GalleryPreviewsScene.KEY_INITIAL_PAGE));
     }
 
-    @Test public void shortPullDoesNotNavigate() {
-        float threshold = beginPull();
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 0.6f);
-        touch(MotionEvent.ACTION_UP, 240, 700 - threshold * 0.6f);
-        assertEquals(0, scene.launches);
-        assertFalse(pullLayout.isRefreshing());
+    @Test public void oneGestureScrollsToTheBottomAndCarriesOnIntoThePull() {
+        scrollView.scrollTo(0, 700);
+        down(700);
+        dragBy(-180);
+        assertEquals(800, scrollView.getScrollY());
+        assertTrue(pullLayout.getPullOffset() > 0f);
+        dragUntilArmed();
+        up();
+        assertEquals(1, scene.launches);
     }
 
-    @Test public void retreatBelowThresholdDoesNotNavigate() {
-        float threshold = beginPull();
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 1.25f);
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 0.6f);
-        assertTrue(progress() < 1f);
-        touch(MotionEvent.ACTION_UP, 240, 700 - threshold * 0.6f);
+    @Test public void draggingBackGivesUpThePullBeforeScrolling() {
+        down(600);
+        dragBy(-100);
+        assertTrue(pullLayout.getPullOffset() > 0f);
+        dragBy(60);
+        assertTrue(pullLayout.getPullOffset() > 0f);
+        assertEquals(800, scrollView.getScrollY());
+        dragBy(200);
+        assertEquals(0f, pullLayout.getPullOffset(), 0f);
+        assertEquals(0f, scrollView.getTranslationY(), 0f);
+        assertTrue(scrollView.getScrollY() < 800);
+        up();
         assertEquals(0, scene.launches);
     }
 
-    @Test public void cancelledPullDoesNotNavigate() {
-        float threshold = beginPull();
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 1.25f);
-        touch(MotionEvent.ACTION_CANCEL, 240, 700 - threshold * 1.25f);
-        assertEquals(0, scene.launches);
-        assertFalse(pullLayout.isRefreshing());
-    }
-
-    @Test public void regularScrollAboveBottomDoesNotNavigate() {
+    @Test public void regularScrollAboveBottomDoesNotPull() {
         scrollView.scrollTo(0, 0);
-        assertTrue(pullLayout.canChildScrollDown());
-        touch(MotionEvent.ACTION_DOWN, 240, 700);
-        touch(MotionEvent.ACTION_MOVE, 240, 680);
-        touch(MotionEvent.ACTION_MOVE, 240, 200);
-        touch(MotionEvent.ACTION_UP, 240, 200);
-        assertEquals(0, scene.launches);
-        assertEquals(0f, progress(), 0.001f);
+        down(700);
+        dragBy(-400);
+        assertEquals(0f, pullLayout.getPullOffset(), 0f);
         assertTrue(scrollView.getScrollY() > 0);
-    }
-
-    @Test public void horizontalSwipeDoesNotTriggerIndependentNavigationOrFooterPull() {
-        touch(MotionEvent.ACTION_DOWN, 400, 700);
-        touch(MotionEvent.ACTION_MOVE, 380, 690);
-        touch(MotionEvent.ACTION_MOVE, 160, 675);
-        touch(MotionEvent.ACTION_UP, 160, 675);
+        up();
         assertEquals(0, scene.launches);
-        assertEquals(0f, progress(), 0.001f);
     }
 
-    @Test public void pullDownAtTopDoesNotStartHeaderRefresh() {
+    @Test public void horizontalSwipeDoesNotPull() {
+        touch(MotionEvent.ACTION_DOWN, 400, 600);
+        touch(MotionEvent.ACTION_MOVE, 380, 599);
+        touch(MotionEvent.ACTION_MOVE, 160, 597);
+        touch(MotionEvent.ACTION_UP, 160, 597);
+        assertEquals(0, scene.launches);
+        assertEquals(0f, pullLayout.getPullOffset(), 0f);
+    }
+
+    @Test public void pullDownAtTopDoesNothing() {
         scrollView.scrollTo(0, 0);
-        touch(MotionEvent.ACTION_DOWN, 240, 200);
-        touch(MotionEvent.ACTION_MOVE, 240, 500);
-        touch(MotionEvent.ACTION_UP, 240, 500);
-        assertFalse(pullLayout.isRefreshing());
+        down(200);
+        dragBy(300);
+        assertEquals(0f, pullLayout.getPullOffset(), 0f);
+        up();
         assertEquals(0, scene.launches);
     }
 
-    private float beginPull() {
-        touch(MotionEvent.ACTION_DOWN, 240, 700);
-        float threshold = ReflectionHelpers.getField(pullLayout, "mFooterDistanceToTriggerSync");
-        assertTrue(threshold > 0);
-        float multiplier = ReflectionHelpers.<GalleryDetail>getField(scene, "mGalleryDetail").previewPages == 1
-                ? 8f / 3f : 4f / 3f;
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - 20 * multiplier);
-        return threshold * multiplier;
+    @Test public void noPullBeforeTheDetailLoads() {
+        ReflectionHelpers.setField(scene, "mGalleryDetail", null);
+        down(600);
+        dragBy(-400);
+        assertEquals(0f, pullLayout.getPullOffset(), 0f);
+        up();
+        assertEquals(0, scene.launches);
+    }
+
+    @Test public void contentTooShortToScrollStillPullsFromAClickableChild() {
+        scrollView.removeAllViews();
+        Button button = new Button(context);
+        int[] clicks = {0};
+        button.setOnClickListener(v -> clicks[0]++);
+        button.setMinHeight(HEIGHT);
+        scrollView.addView(button, new ScrollView.LayoutParams(WIDTH, HEIGHT));
+        layout();
+        assertFalse(scrollView.canScrollVertically(1));
+        assertFalse(scrollView.canScrollVertically(-1));
+
+        down(600);
+        dragUntilArmed();
+        up();
+        assertEquals(1, scene.launches);
+        assertEquals(0, clicks[0]);
+        finishBounce();
+        assertBouncedBack();
+    }
+
+    @Test public void newTouchCatchesTheBounce() {
+        down(600);
+        dragBy(-120);
+        up();
+        // The bounce has started but not yet drawn a frame.
+        float caught = pullLayout.getPullOffset();
+        assertTrue(caught > 0f);
+        down(600);
+        finishBounce();
+        assertEquals(caught, pullLayout.getPullOffset(), 0.01f);
+        dragUntilArmed();
+        up();
+        assertEquals(1, scene.launches);
+        finishBounce();
+        assertBouncedBack();
+    }
+
+    private TextView hintText0() {
+        return pullLayout.findViewById(R.id.pull_to_preview_text);
+    }
+
+    private String hintText() {
+        return hintText0().getText().toString();
+    }
+
+    private View hint() {
+        return (View) hintText0().getParent();
+    }
+
+    private void layout() {
+        root.measure(View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, WIDTH, HEIGHT);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(HEIGHT, scrollView.getHeight());
     }
 
     private void completePull() {
-        float threshold = beginPull();
-        touch(MotionEvent.ACTION_MOVE, 240, 700 - threshold * 1.25f);
-        touch(MotionEvent.ACTION_UP, 240, 700 - threshold * 1.25f);
+        down(600);
+        dragUntilArmed();
+        up();
     }
 
-    private float progress() {
-        return ReflectionHelpers.getField(pullLayout, "mFooterCurrPercentage");
+    /** Pulls up in small steps until armed; returns the finger travel the pull took. */
+    private float dragUntilArmed() {
+        float start = fingerY;
+        for (int i = 0; i < 200 && !pullLayout.isPullArmed(); i++) dragBy(-5);
+        assertTrue(pullLayout.isPullArmed());
+        return start - fingerY;
+    }
+
+    private void dragBy(float dy) {
+        float step = Math.signum(dy) * 5;
+        int steps = Math.round(Math.abs(dy) / 5);
+        for (int i = 0; i < steps; i++) {
+            fingerY += step;
+            touch(MotionEvent.ACTION_MOVE, 240, fingerY);
+        }
+    }
+
+    private void down(float y) {
+        fingerY = y;
+        touch(MotionEvent.ACTION_DOWN, 240, y);
+    }
+
+    private void up() {
+        touch(MotionEvent.ACTION_UP, 240, fingerY);
+    }
+
+    private void finishBounce() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+    }
+
+    private void assertBouncedBack() {
+        assertEquals(0f, pullLayout.getPullOffset(), 0f);
+        assertEquals(0f, scrollView.getTranslationY(), 0f);
+        assertEquals(View.INVISIBLE, hint().getVisibility());
+        assertEquals(context.getString(R.string.gallery_detail_pull_to_preview), hintText());
     }
 
     private void touch(int action, float x, float y) {
@@ -216,7 +351,7 @@ public class GalleryDetailPreviewPullTest {
             downTime = SystemClock.uptimeMillis();
             eventTime = downTime;
         }
-        MotionEvent event = MotionEvent.obtain(downTime, eventTime += 30, action, x, y, 0);
+        MotionEvent event = MotionEvent.obtain(downTime, eventTime += 16, action, x, y, 0);
         pullLayout.dispatchTouchEvent(event);
         event.recycle();
     }

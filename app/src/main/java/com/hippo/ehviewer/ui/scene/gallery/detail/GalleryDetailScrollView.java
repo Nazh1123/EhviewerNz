@@ -48,6 +48,8 @@ public class GalleryDetailScrollView extends ScrollView {
         super(context, attrs, defStyleAttr);
         mBottomActivationRange = BOTTOM_ACTIVATION_RANGE_DP
                 * getResources().getDisplayMetrics().density;
+        // Hands the travel past the bottom to GalleryDetailPullToPreviewLayout.
+        setNestedScrollingEnabled(true);
     }
 
     public void setPreviewEndView(@Nullable View view) {

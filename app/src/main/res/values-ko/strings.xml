@@ -1262,6 +1262,8 @@
     <string name="animated_webp_progress">애니메이션 이미지 진행 상황</string>
     <string name="animated_webp_play_pause">애니메이션 이미지 재생 또는 일시 정지</string>
     <string name="gallery_detail_back_to_top">맨 위로</string>
+    <string name="gallery_detail_pull_to_preview">위로 당겨 미리보기 열기</string>
+    <string name="gallery_detail_release_to_preview">손을 떼면 미리보기 열기</string>
     <string name="sync_local_folder">동기화</string>
     <string name="sync_folder_processing">로컬 폴더 검색 중…</string>
     <string name="sync_folder_success">동기화 완료: %1$d개 추가, %2$d개 업데이트</string>

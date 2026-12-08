@@ -1186,6 +1186,8 @@
     <string name="animated_webp_progress">アニメーション画像の再生位置</string>
     <string name="animated_webp_play_pause">アニメーション画像を再生／一時停止</string>
     <string name="gallery_detail_back_to_top">先頭に戻る</string>
+    <string name="gallery_detail_pull_to_preview">引き上げてプレビューを開く</string>
+    <string name="gallery_detail_release_to_preview">指を離してプレビューを開く</string>
     <string name="sync_local_folder">同期</string>
     <string name="sync_folder_processing">ローカルフォルダーを確認中…</string>
     <string name="sync_folder_success">同期完了：%1$d 件追加、%2$d 件更新</string>

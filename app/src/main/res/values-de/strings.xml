@@ -1177,6 +1177,8 @@
     <string name="animated_webp_progress">Fortschritt des animierten Bildes</string>
     <string name="animated_webp_play_pause">Animiertes Bild abspielen oder pausieren</string>
     <string name="gallery_detail_back_to_top">Nach oben</string>
+    <string name="gallery_detail_pull_to_preview">Hochziehen, um Vorschauen zu öffnen</string>
+    <string name="gallery_detail_release_to_preview">Loslassen, um Vorschauen zu öffnen</string>
     <string name="sync_local_folder">Synchronisieren</string>
     <string name="sync_folder_processing">Lokaler Ordner wird durchsucht…</string>
     <string name="sync_folder_success">Synchronisierung abgeschlossen: %1$d hinzugefügt, %2$d aktualisiert</string>
