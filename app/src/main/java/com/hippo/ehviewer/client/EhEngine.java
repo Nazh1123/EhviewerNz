@@ -355,7 +355,7 @@ public class EhEngine {
             boolean prepareSubscriptionDisplay) throws Throwable {
         if (subscriptionSearch) okHttpClient = SubscriptionPageCall.boundedClient(okHttpClient);
         GalleryListParser.Result result = getGalleryListPage(task, okHttpClient, url, mode,
-                subscriptionSearch, requireUploader, minRatingHundredths, checkCursor, null, null,
+                subscriptionSearch, requireUploader, minRatingHundredths, checkCursor,
                 prepareSubscriptionDisplay);
         if (mode == ListUrlBuilder.MODE_WHATS_HOT
                 && minRatingHundredths > 0 && previousPopular != null && !previousPopular.isEmpty()) {
@@ -396,26 +396,13 @@ public class EhEngine {
             OkHttpClient okHttpClient, String url, int mode, boolean subscriptionSearch,
             boolean requireUploader, int minRatingHundredths, @Nullable GallerySeenState checkCursor) throws Throwable {
         return getGalleryListPage(task, okHttpClient, url, mode, subscriptionSearch,
-                requireUploader, minRatingHundredths, checkCursor, null, null, false);
-    }
-
-    public static GalleryListParser.Result getSubscriptionHomepagePage(@Nullable EhClient.Task task,
-            OkHttpClient client, String url, SubscriptionHomepageMatcher matcher) throws Throwable {
-        return getSubscriptionHomepagePage(task, client, url, matcher, null);
-    }
-
-    public static GalleryListParser.Result getSubscriptionHomepagePage(@Nullable EhClient.Task task,
-            OkHttpClient client, String url, SubscriptionHomepageMatcher matcher,
-            @Nullable SubscriptionHomepageScan scan) throws Throwable {
-        return getGalleryListPage(task, SubscriptionPageCall.boundedClient(client), url, ListUrlBuilder.MODE_NORMAL,
-                true, false, 0, null, matcher, scan, false);
+                requireUploader, minRatingHundredths, checkCursor, false);
     }
 
     private static GalleryListParser.Result getGalleryListPage(@Nullable EhClient.Task task,
             OkHttpClient okHttpClient, String url, int mode, boolean subscriptionSearch,
             boolean requireUploader, int minRatingHundredths, @Nullable GallerySeenState checkCursor,
-            @Nullable SubscriptionHomepageMatcher homepageMatcher,
-            @Nullable SubscriptionHomepageScan homepageScan, boolean prepareSubscriptionDisplay) throws Throwable {
+            boolean prepareSubscriptionDisplay) throws Throwable {
         if (subscriptionSearch || SearchRating.isClientOnlyMode(mode)) {
             url = SearchRating.withoutServerFilter(url);
         }
@@ -423,21 +410,6 @@ public class EhEngine {
         String subscriptionScope = subscriptionSearch ? SubscriptionSearchContext.key() : null;
         GalleryListParser.Result result = getGalleryListHtml(task, okHttpClient, url, mode, subscriptionSearch);
 
-        if (homepageMatcher != null) {
-            // Preserve the unfiltered website order for the anchor and the 15-gallery margin.
-            result.subscriptionRawGalleries = SubscriptionGallerySnapshot.copy(result.galleryInfoList);
-            if (homepageScan != null) {
-                result.galleryInfoList.removeIf(gallery -> !homepageScan.isNew(gallery)
-                        || !homepageMatcher.mayMatch(gallery)
-                        || !sEhFilter.filterTitle(gallery) || !sEhFilter.filterUploader(gallery));
-            }
-            SUBSCRIPTION_METADATA.fill(subscriptionScope, result.galleryInfoList,
-                    items -> fillGalleryListByApi(task, okHttpClient, items, requestUrl));
-            for (GalleryInfo gallery : result.galleryInfoList) {
-                if (gallery.firstGid == null) throw new IOException("Incomplete homepage metadata");
-            }
-            result.galleryInfoList.removeIf(gallery -> gallery.firstGid < 0 || !homepageMatcher.matches(gallery));
-        }
         Set<Long> newSubscriptionGids = new HashSet<>();
         boolean queryLocalCheck = checkCursor == null && prepareSubscriptionDisplay;
         if (queryLocalCheck) {
@@ -455,7 +427,7 @@ public class EhEngine {
         }
         prepareGalleryList(task, okHttpClient, requestUrl, mode, result, subscriptionScope,
                 requireUploader && (checkCursor == null || prepareSubscriptionDisplay), minRatingHundredths,
-                (checkCursor != null && !prepareSubscriptionDisplay) || homepageMatcher != null || queryLocalCheck);
+                (checkCursor != null && !prepareSubscriptionDisplay) || queryLocalCheck);
         if (queryLocalCheck) {
             // Required filters and personal-rating correction are complete. Optional thumbnail
             // details are filled after display, so retain the usable page for the final snapshot.

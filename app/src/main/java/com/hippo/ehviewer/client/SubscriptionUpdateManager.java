@@ -1162,10 +1162,4 @@ public final class SubscriptionUpdateManager {
         return cachedRealtime >= 0L && nowRealtime >= cachedRealtime
                 && nowRealtime - cachedRealtime <= CHECK_REUSE_WINDOW_MS;
     }
-
-    static boolean shouldUseHomepageScan(int bookmarkCount, long lastCheckTime, long now) {
-        if (bookmarkCount <= 8 || lastCheckTime <= 0 || now < lastCheckTime) return false;
-        double minutes = (now - lastCheckTime) / 60_000.0;
-        return minutes < 400 && minutes * 0.3 < bookmarkCount;
-    }
 }

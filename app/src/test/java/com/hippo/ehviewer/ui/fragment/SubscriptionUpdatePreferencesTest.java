@@ -40,7 +40,7 @@ public class SubscriptionUpdatePreferencesTest {
     public void setUp() {
         Settings.initialize(RuntimeEnvironment.getApplication());
         Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES, false);
-        Settings.putBoolean(Settings.KEY_SUBSCRIPTION_HOMEPAGE_SCAN, false);
+        Settings.putBoolean("subscription_homepage_scan", false);
         Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_EH, true);
         Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_BOOKMARK, true);
         Settings.putString(Settings.KEY_AUTO_SUBSCRIPTION_UPDATE_INTERVAL, "60");
@@ -133,20 +133,18 @@ public class SubscriptionUpdatePreferencesTest {
     }
 
     @Test public void homepageModeIsAbsentAndLegacyEnabledPreferenceIsIgnored() {
-        Settings.putBoolean(Settings.KEY_SUBSCRIPTION_HOMEPAGE_SCAN, true);
-        assertFalse(Settings.getSubscriptionHomepageScan());
+        Settings.putBoolean("subscription_homepage_scan", true);
         FragmentActivity host = Robolectric.buildActivity(FragmentActivity.class).setup().get();
         host.setTheme(R.style.AppTheme);
         Harness fragment = new Harness();
         host.getSupportFragmentManager().beginTransaction()
                 .replace(android.R.id.content, fragment).commitNow();
-        assertNull(fragment.findPreference(Settings.KEY_SUBSCRIPTION_HOMEPAGE_SCAN));
+        assertNull(fragment.findPreference("subscription_homepage_scan"));
         AlertDialog dialog = SubscriptionUpdatePreferences.showDialog(activity,
                 saves::incrementAndGet, managements::incrementAndGet, () -> fail("Settings opened"));
         String resourcePackage = activity.getResources().getResourcePackageName(R.id.auto_subscription_updates);
         assertEquals(0, activity.getResources().getIdentifier("subscription_homepage_scan", "id", resourcePackage));
         dialog.findViewById(R.id.subscription_update_confirm_action).performClick();
-        assertFalse(Settings.getSubscriptionHomepageScan());
         assertFalse(Settings.getAutoSubscriptionUpdates());
         assertEquals(1, saves.get());
         host.finish();
