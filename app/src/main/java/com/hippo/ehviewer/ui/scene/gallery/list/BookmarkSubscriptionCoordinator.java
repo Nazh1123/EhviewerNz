@@ -158,21 +158,6 @@ final class BookmarkSubscriptionCoordinator {
     private final Map<Long, LinkedHashSet<QuickSearch>> mMatchingQuickSearches =
             new HashMap<>();
     private final ArrayList<GalleryInfo> mPendingBatch = new ArrayList<>();
-    private final Map<Long, LinkedHashSet<QuickSearch>> mUnresolvedQuickSearches = new HashMap<>();
-    @Nullable private Resolution mResolution;
-
-    private static final class Resolution {
-        final long gid;
-        final ArrayDeque<QuickSearch> candidates;
-        final LinkedHashSet<QuickSearch> matches = new LinkedHashSet<>();
-        final EhClient.Callback<ListUrlBuilder> callback;
-        @Nullable EhRequest request;
-        Resolution(long gid, Set<QuickSearch> candidates, EhClient.Callback<ListUrlBuilder> callback) {
-            this.gid = gid;
-            this.candidates = new ArrayDeque<>(candidates);
-            this.callback = callback;
-        }
-    }
 
     private int mGeneration;
     private int mTaskId;
@@ -335,59 +320,14 @@ final class BookmarkSubscriptionCoordinator {
     }
 
     boolean hasSearchForGallery(long gid) {
-        restoreSources();
-        return mUnresolvedQuickSearches.containsKey(gid) || buildSearchForGallery(gid) != null;
+        return searchForGallery(gid) != null;
     }
 
-    void resolveSearchForGallery(long gid, EhClient.Callback<ListUrlBuilder> callback) {
+    /** Sources come from exact plans, so every displayed gallery already has its matching bookmarks. */
+    @Nullable
+    ListUrlBuilder searchForGallery(long gid) {
         restoreSources();
-        if (mResolution != null) return;
-        Set<QuickSearch> candidates = mUnresolvedQuickSearches.get(gid);
-        if (candidates == null || candidates.isEmpty()) {
-            callback.onSuccess(buildSearchForGallery(gid));
-            return;
-        }
-        mResolution = new Resolution(gid, candidates, callback);
-        pumpResolution();
-    }
-
-    private void pumpResolution() {
-        Resolution resolution = mResolution;
-        if (resolution == null || resolution.request != null || mActiveRequests >= MAX_CONCURRENT_REQUESTS) return;
-        QuickSearch candidate = resolution.candidates.pollFirst();
-        if (candidate == null) {
-            mMatchingQuickSearches.computeIfAbsent(resolution.gid, ignored -> new LinkedHashSet<>())
-                    .addAll(resolution.matches);
-            mUnresolvedQuickSearches.remove(resolution.gid);
-            mResolution = null;
-            resolution.callback.onSuccess(buildSearchForGallery(resolution.gid));
-            return;
-        }
-        ListUrlBuilder builder = new ListUrlBuilder();
-        builder.set(candidate);
-        int generation = mGeneration;
-        resolution.request = new EhRequest().setMethod(EhClient.METHOD_VERIFY_BOOKMARK)
-                .setArgs(builder.buildWithoutRatingFilter(), builder.getMode(), resolution.gid)
-                .setCallback(new EhClient.Callback<Boolean>() {
-                    @Override public void onSuccess(Boolean matches) {
-                        if (generation != mGeneration || mResolution != resolution) return;
-                        resolution.request = null;
-                        mActiveRequests--;
-                        if (matches) resolution.matches.add(candidate);
-                        pumpResolution();
-                        pumpRequests();
-                    }
-                    @Override public void onFailure(Exception error) {
-                        if (generation != mGeneration || mResolution != resolution) return;
-                        mResolution = null;
-                        mActiveRequests--;
-                        resolution.callback.onFailure(error);
-                        pumpRequests();
-                    }
-                    @Override public void onCancel() { }
-                });
-        mActiveRequests++;
-        mClient.execute(resolution.request);
+        return buildSearchForGallery(gid);
     }
 
     void refresh(int taskId, List<QuickSearch> quickSearches,
@@ -574,9 +514,6 @@ final class BookmarkSubscriptionCoordinator {
     void cancel() {
         mSourcePagesRead = 0;
         mGeneration++;
-        if (mResolution != null && mResolution.request != null) mResolution.request.cancel();
-        mResolution = null;
-        mUnresolvedQuickSearches.clear();
         mLoading = false;
         mRefresh = false;
         mHasCachedInitialSource = false;
@@ -664,7 +601,6 @@ final class BookmarkSubscriptionCoordinator {
     }
 
     private void pumpRequests() {
-        pumpResolution();
         if (mRestoredSnapshot != null && !mRequestQueue.isEmpty()
                 && (!mBulk || mLoading) && mActiveRequests < MAX_CONCURRENT_REQUESTS
                 && !canContinueSnapshot()) {
@@ -888,10 +824,6 @@ final class BookmarkSubscriptionCoordinator {
                     mMatchingQuickSearches.put(galleryInfo.gid, matches);
                 }
                 matches.addAll(source.plan.matchingGalleryBookmarks(galleryInfo));
-                if (source.plan.requiresVerification()) {
-                    mUnresolvedQuickSearches.computeIfAbsent(galleryInfo.gid, ignored -> new LinkedHashSet<>())
-                            .addAll(source.plan.getBookmarks());
-                }
             }
         }
     }

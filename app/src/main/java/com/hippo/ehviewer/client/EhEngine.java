@@ -547,24 +547,6 @@ public class EhEngine {
 
     }
 
-    /** Verify an ambiguous tag match only when the user requests its source bookmark. */
-    public static boolean verifyBookmark(EhClient.Task task, OkHttpClient client,
-            String url, int mode, long gid) throws Throwable {
-        okhttp3.HttpUrl parsed = okhttp3.HttpUrl.parse(url);
-        if (parsed == null || gid <= 0 || gid == Long.MAX_VALUE) throw new IllegalArgumentException("Invalid gallery");
-        String bounded = parsed.newBuilder().removeAllQueryParameters("prev")
-                .removeAllQueryParameters("page").setQueryParameter("next", Long.toString(gid + 1)).build().toString();
-        Call call = client.newCall(new EhRequestBuilder(bounded, EhUrl.getReferer()).build());
-        task.setCall(call);
-        try (Response response = call.execute()) {
-            if (!response.isSuccessful() || response.body() == null)
-                throw new IOException("Bookmark lookup failed: HTTP " + response.code());
-            GalleryListParser.Result result = GalleryListParser.parseMergedUploaderSearch(response.body().string(), mode);
-            for (GalleryInfo gallery : result.galleryInfoList) if (gallery.gid == gid) return true;
-            return false;
-        }
-    }
-
     // At least, GalleryInfo contain valid gid and token
     public static List<GalleryInfo> fillDisplayMetadata(@Nullable EhClient.Task task, OkHttpClient client,
             List<GalleryInfo> items, String scope) throws Throwable {

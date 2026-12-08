@@ -2089,18 +2089,9 @@ public class GalleryListScene extends BaseScene
                             break;
                         case 3: // Search matching bookmark subscriptions
                             if (hasMatchingBookmark && mBookmarkSubscriptionCoordinator != null) {
-                                mBookmarkSubscriptionCoordinator.resolveSearchForGallery(gi.gid,
-                                        new EhClient.Callback<ListUrlBuilder>() {
-                                            @Override public void onSuccess(ListUrlBuilder builder) {
-                                                if (getActivity2() == null) return;
-                                                if (builder != null) searchMatchingBookmarks(builder);
-                                                else showTip(R.string.gallery_list_no_more_data, LENGTH_SHORT);
-                                            }
-                                            @Override public void onFailure(Exception error) {
-                                                if (getActivity2() != null) showTip(error.getMessage(), LENGTH_LONG);
-                                            }
-                                            @Override public void onCancel() { }
-                                        });
+                                ListUrlBuilder builder = mBookmarkSubscriptionCoordinator.searchForGallery(gi.gid);
+                                if (builder != null) searchMatchingBookmarks(builder);
+                                else showTip(R.string.gallery_list_no_more_data, LENGTH_SHORT);
                             }
                             break;
                     }
