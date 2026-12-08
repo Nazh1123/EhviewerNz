@@ -1869,7 +1869,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mKnownPageCount = info.pages;
         mLanguage.setText(info.language);
         mPosted.setText(GalleryTimeFormatter.format(info.posted));
-        mPages.setText(info.pages > 0 ? (local.startPage > 0 ? local.startPage + 1 : 0) + "/" + info.pages + "P"
+        setPagesText(info.pages > 0 ? (local.startPage > 0 ? local.startPage + 1 : 0) + "/" + info.pages + "P"
                 : local.previews.isEmpty() ? "" : getString(R.string.offline_gallery_local_pages, local.previews.size()));
         info.size = local.imageBytes > 0 ? getString(R.string.offline_gallery_local_size,
                 android.text.format.Formatter.formatFileSize(getEHContext(), local.imageBytes)) : null;
@@ -1942,7 +1942,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         final int pages = info.pages > 0 ? info.pages
                 : mGalleryDetail == null && mKnownReadProgressGid == gid ? mKnownPageCount : 0;
         if (pages <= 0) {
-            mPages.setText("");
+            setPagesText("");
             return;
         }
         Integer cached = SpiderQueen.peekStartPage(gid);
@@ -1953,7 +1953,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             cached = mKnownReadProgress;
         }
         if (mKnownReadProgressGid == gid) mKnownPageCount = pages;
-        mPages.setText(formatReadProgress(cached == null ? 0 : cached, pages));
+        setPagesText(formatReadProgress(cached == null ? 0 : cached, pages));
         // List-prefetched progress is authoritative for the initial display. Do not query for placeholders.
         if (mGalleryDetail == null || cached != null || mReadProgressLookupGid == gid) return;
         final int generation = ++mReadProgressGeneration;
@@ -1977,10 +1977,17 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                     mKnownReadProgressGid = gid;
                     mKnownReadProgress = startPage;
                     GalleryInfo current = getGalleryInfo();
-                    mPages.setText(formatReadProgress(startPage, current != null ? current.pages : pages));
+                    setPagesText(formatReadProgress(startPage, current != null ? current.pages : pages));
                 }
             });
         });
+    }
+
+    /** Sets the page count and read progress, also on the quick actions drawer's bottom bar. */
+    private void setPagesText(CharSequence text) {
+        if (mPages == null) return;
+        mPages.setText(text);
+        if (mQuickActions != null) mQuickActions.syncReadProgress();
     }
 
     private static String formatReadProgress(int startPage, int pages) {
@@ -2721,6 +2728,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             @Override
             public boolean isFavorited() {
                 return mHeart != null && mHeart.getVisibility() == View.VISIBLE;
+            }
+
+            @Nullable
+            @Override
+            public CharSequence getReadProgressText() {
+                return mPages != null ? mPages.getText() : null;
             }
         });
         return mQuickActions.create(inflater.getContext());

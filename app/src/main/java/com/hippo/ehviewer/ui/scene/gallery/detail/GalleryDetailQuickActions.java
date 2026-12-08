@@ -3,15 +3,21 @@ package com.hippo.ehviewer.ui.scene.gallery.detail;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.TypedArray;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -63,6 +69,13 @@ final class GalleryDetailQuickActions {
     private static final int CELL_PADDING_DP = 8;
     private static final int EDGE_PADDING_DP = 8;
     private static final float DISABLED_ALPHA = 0.38f;
+    /** The page count bar pinned under the grid. */
+    private static final int PROGRESS_FADE_DP = 20;
+    private static final int PROGRESS_BOTTOM_DP = 10;
+    private static final int PROGRESS_ICON_DP = 20;
+    private static final int PROGRESS_GAP_DP = 6;
+    private static final int PROGRESS_ROW_PADDING_DP = 6;
+    private static final float PROGRESS_TEXT_SP = 15f;
 
     private static final int[] ACTIONS = {
             DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, BACK_TO_TOP, REFRESH, FAVORITE, RATE, SHARE,
@@ -86,6 +99,10 @@ final class GalleryDetailQuickActions {
         CharSequence getQuickActionText(int action);
 
         boolean isFavorited();
+
+        /** The read progress and page count the detail page shows, such as "0/108P". */
+        @Nullable
+        CharSequence getReadProgressText();
     }
 
     private final Host mHost;
@@ -102,6 +119,12 @@ final class GalleryDetailQuickActions {
     private ColorStateList mTint;
     @Nullable
     private Boolean mShownFavorited;
+    @Nullable
+    private View mProgressBar;
+    @Nullable
+    private TextView mProgressText;
+    @Nullable
+    private ImageView[] mProgressIcons;
 
     GalleryDetailQuickActions(@NonNull Host host) {
         mHost = host;
@@ -151,8 +174,105 @@ final class GalleryDetailQuickActions {
             button.setOnLongClickListener(v -> v.isEnabled() && mHost.onQuickActionLongClick(action));
             mButtons[i] = button;
         }
+        FrameLayout root = new FrameLayout(context);
+        root.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(scrollView);
+        root.addView(createProgressBar(context, textColor), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM));
         sync();
-        return scrollView;
+        return root;
+    }
+
+    /**
+     * A bar pinned to the bottom that floats over the grid behind a fading scrim and reads
+     * "<< read/total P <<". Tapping it opens the previews, like a further left swipe does.
+     */
+    private View createProgressBar(Context context, @Nullable ColorStateList textColor) {
+        FrameLayout bar = new FrameLayout(context);
+        bar.setPadding(dp(context, EDGE_PADDING_DP), dp(context, PROGRESS_FADE_DP),
+                dp(context, EDGE_PADDING_DP), dp(context, PROGRESS_BOTTOM_DP));
+        int background = resolveBackgroundColor(context);
+        GradientDrawable scrim = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{withAlpha(background, 0), withAlpha(background, 0xD9),
+                        withAlpha(background, 0xF2)});
+        bar.setBackground(scrim);
+        // Taps on the scrim never reach the buttons under it.
+        bar.setClickable(true);
+        bar.setOnClickListener(v -> openPreviewsFromProgress());
+
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        int rowPadding = dp(context, PROGRESS_ROW_PADDING_DP);
+        row.setPadding(rowPadding, rowPadding, rowPadding, rowPadding);
+        row.setBackground(resolveItemBackground(context));
+        row.setOnClickListener(v -> openPreviewsFromProgress());
+
+        int iconSize = dp(context, PROGRESS_ICON_DP);
+        int gap = dp(context, PROGRESS_GAP_DP);
+        ImageView[] icons = new ImageView[2];
+        TextView text = new TextView(context);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, PROGRESS_TEXT_SP);
+        text.setTypeface(Typeface.DEFAULT_BOLD);
+        if (textColor != null) text.setTextColor(textColor);
+        text.setSingleLine(true);
+        text.setGravity(Gravity.CENTER);
+        for (int i = 0; i < icons.length; i++) {
+            ImageView icon = new ImageView(context);
+            Context iconContext = mIconContext != null ? mIconContext : context;
+            Drawable drawable = AppCompatResources.getDrawable(iconContext,
+                    R.drawable.v_chevron_double_left_x24);
+            if (drawable != null) {
+                drawable = drawable.mutate();
+                drawable.setTintList(mTint);
+                icon.setImageDrawable(drawable);
+            }
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            icons[i] = icon;
+        }
+        row.addView(icons[0], new LinearLayout.LayoutParams(iconSize, iconSize));
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        textParams.setMargins(gap, 0, gap, 0);
+        row.addView(text, textParams);
+        row.addView(icons[1], new LinearLayout.LayoutParams(iconSize, iconSize));
+        bar.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+
+        mProgressBar = bar;
+        mProgressText = text;
+        mProgressIcons = icons;
+        return bar;
+    }
+
+    private void openPreviewsFromProgress() {
+        if (mHost.isQuickActionVisible(PREVIEWS)) mHost.onQuickAction(PREVIEWS);
+    }
+
+    /** Mirrors the read progress and page count of the detail page into the bottom bar. */
+    void syncReadProgress() {
+        View bar = mProgressBar;
+        TextView text = mProgressText;
+        ImageView[] icons = mProgressIcons;
+        if (bar == null || text == null || icons == null) return;
+        CharSequence progress = mHost.getReadProgressText();
+        if (TextUtils.isEmpty(progress)) {
+            bar.setVisibility(View.GONE);
+            return;
+        }
+        bar.setVisibility(View.VISIBLE);
+        if (!TextUtils.equals(text.getText(), progress)) text.setText(progress);
+        // The arrows point to the previews; without previews the bar only shows the count.
+        boolean canOpen = mHost.isQuickActionVisible(PREVIEWS);
+        for (ImageView icon : icons) icon.setVisibility(canOpen ? View.VISIBLE : View.GONE);
+        View row = (View) text.getParent();
+        row.setEnabled(canOpen);
+        row.setClickable(canOpen);
+        row.setContentDescription(canOpen
+                ? progress + ", " + bar.getContext().getText(R.string.gallery_previews) : progress);
     }
 
     /** Each time the drawer starts to open, refresh the buttons and center the grid again. */
@@ -193,6 +313,7 @@ final class GalleryDetailQuickActions {
             }
         }
         if (!Arrays.equals(visible, mPlaced)) placeButtons(visible);
+        syncReadProgress();
     }
 
     /** Lays the visible buttons out left to right, then top to bottom. */
@@ -425,6 +546,26 @@ final class GalleryDetailQuickActions {
         } finally {
             a.recycle();
         }
+    }
+
+    /** The drawer's own background color, so the scrim blends into it. */
+    private static int resolveBackgroundColor(Context context) {
+        TypedValue value = new TypedValue();
+        if (context.getTheme().resolveAttribute(android.R.attr.windowBackground, value, true)
+                && value.type >= TypedValue.TYPE_FIRST_COLOR_INT
+                && value.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+            return value.data;
+        }
+        TypedArray a = context.obtainStyledAttributes(new int[]{android.R.attr.colorBackground});
+        try {
+            return a.getColor(0, Color.WHITE);
+        } finally {
+            a.recycle();
+        }
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | (alpha << 24);
     }
 
     @Nullable

@@ -159,8 +159,7 @@ public class GalleryDetailQuickActionsDrawerTest {
 
     @Test public void shortGridOpensCenteredAndBothEndsReachTheMiddle() {
         openBar();
-        androidx.core.widget.NestedScrollView scroll =
-                (androidx.core.widget.NestedScrollView) right.getChildAt(0);
+        androidx.core.widget.NestedScrollView scroll = scroll();
         ViewGroup grid = grid();
         View firstRow = grid.getChildAt(0);
         View lastRow = grid.getChildAt(grid.getChildCount() - 1);
@@ -186,8 +185,7 @@ public class GalleryDetailQuickActionsDrawerTest {
                             ? grid.getChildAt(0).getHeight() : 100));
         }
         openBar();
-        androidx.core.widget.NestedScrollView scroll =
-                (androidx.core.widget.NestedScrollView) right.getChildAt(0);
+        androidx.core.widget.NestedScrollView scroll = scroll();
         int edge = Math.round(8 * host.getResources().getDisplayMetrics().density);
         assertTrue(grid.getChildCount() > rows);
         assertEquals(edge, grid.getChildAt(0).getTop() - scroll.getScrollY());
@@ -195,8 +193,7 @@ public class GalleryDetailQuickActionsDrawerTest {
 
     @Test public void reopeningCentersTheGridAgain() {
         openBar();
-        androidx.core.widget.NestedScrollView scroll =
-                (androidx.core.widget.NestedScrollView) right.getChildAt(0);
+        androidx.core.widget.NestedScrollView scroll = scroll();
         int centered = scroll.getScrollY();
         scroll.scrollTo(0, 0);
         layout.closeDrawer(right);
@@ -303,6 +300,63 @@ public class GalleryDetailQuickActionsDrawerTest {
         assertFalse(layout.hasRightDrawerPushPanel());
     }
 
+    @Test public void progressBarIsPinnedToTheBottomOverTheGrid() {
+        setPages("0/108P");
+        openBar();
+        ViewGroup bar = progressBar();
+        assertEquals(View.VISIBLE, bar.getVisibility());
+        assertEquals(right.getHeight() - right.getPaddingBottom(),
+                ((View) bar.getParent()).getTop() + bar.getBottom());
+        // Floats over the grid, drawn after it.
+        assertSame(scroll(), ((ViewGroup) bar.getParent()).getChildAt(0));
+        ViewGroup row = progressRow();
+        assertEquals(3, row.getChildCount());
+        assertTrue(row.getChildAt(0) instanceof android.widget.ImageView);
+        assertEquals("0/108P", ((TextView) row.getChildAt(1)).getText().toString());
+        assertTrue(row.getChildAt(2) instanceof android.widget.ImageView);
+        assertEquals(View.VISIBLE, row.getChildAt(0).getVisibility());
+        assertEquals(View.VISIBLE, row.getChildAt(2).getVisibility());
+    }
+
+    @Test public void progressBarFollowsTheDetailPageCount() {
+        setPages("");
+        openBar();
+        assertEquals(View.GONE, progressBar().getVisibility());
+        TextView pages = ReflectionHelpers.getField(scene, "mPages");
+        pages.setText("12/108P");
+        scene.onRightDrawerSlide(0f);
+        scene.onRightDrawerSlide(0.1f);
+        assertEquals(View.VISIBLE, progressBar().getVisibility());
+        assertEquals("12/108P", ((TextView) progressRow().getChildAt(1)).getText().toString());
+        // A later progress lookup updates the open bar right away.
+        ReflectionHelpers.callInstanceMethod(scene, "setPagesText",
+                ReflectionHelpers.ClassParameter.from(CharSequence.class, "13/108P"));
+        assertEquals("13/108P", ((TextView) progressRow().getChildAt(1)).getText().toString());
+    }
+
+    @Test public void tappingProgressBarOpensPreviews() {
+        setPages("0/108P");
+        openBar();
+        assertTrue(progressRow().performClick());
+        assertEquals(1, scene.launches);
+        assertEquals(GalleryPreviewsScene.class, scene.launched.getClazz());
+        // The scrim around the row opens them too, rather than the buttons under it.
+        assertTrue(progressBar().performClick());
+        assertEquals(2, scene.launches);
+    }
+
+    @Test public void progressBarWithoutPreviewsOnlyShowsTheCount() {
+        ReflectionHelpers.setField(scene, "mGalleryDetail", null);
+        setPages("0/108P");
+        openBar();
+        assertEquals(View.VISIBLE, progressBar().getVisibility());
+        assertEquals(View.GONE, progressRow().getChildAt(0).getVisibility());
+        assertEquals(View.GONE, progressRow().getChildAt(2).getVisibility());
+        progressBar().performClick();
+        progressRow().performClick();
+        assertEquals(0, scene.launches);
+    }
+
     @Test public void pushPanelShowsPreviewsTitle() {
         View panel = scene.onCreateDrawerPushPanel(LayoutInflater.from(host), layout);
         assertNotNull(panel);
@@ -318,8 +372,26 @@ public class GalleryDetailQuickActionsDrawerTest {
         assertEquals(480 - right.getWidth(), right.getLeft());
     }
 
+    private androidx.core.widget.NestedScrollView scroll() {
+        return (androidx.core.widget.NestedScrollView) ((ViewGroup) right.getChildAt(0)).getChildAt(0);
+    }
+
     private ViewGroup grid() {
-        return (ViewGroup) ((ViewGroup) right.getChildAt(0)).getChildAt(0);
+        return (ViewGroup) scroll().getChildAt(0);
+    }
+
+    private ViewGroup progressBar() {
+        return (ViewGroup) ((ViewGroup) right.getChildAt(0)).getChildAt(1);
+    }
+
+    private ViewGroup progressRow() {
+        return (ViewGroup) progressBar().getChildAt(0);
+    }
+
+    private void setPages(CharSequence text) {
+        TextView pages = new TextView(host);
+        pages.setText(text);
+        ReflectionHelpers.setField(scene, "mPages", pages);
     }
 
     private List<TextView> gridButtons() {
