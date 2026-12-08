@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- One up chevron: tap for the top of the page -->
+    <path
+        android:fillColor="?attr/drawableColorPrimary"
+        android:pathData="M12,8L6,14L7.41,15.41L12,10.83L16.59,15.41L18,14z" />
+</vector>

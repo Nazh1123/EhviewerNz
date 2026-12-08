@@ -32,6 +32,7 @@ import com.hippo.ehviewer.R;
 import com.hippo.lib.yorozuya.ResourcesUtils;
 
 import java.util.Arrays;
+import java.util.function.IntSupplier;
 
 /**
  * Two-column grid of the detail actions, shown in the right drawer of a gallery detail page.
@@ -69,18 +70,22 @@ final class GalleryDetailQuickActions {
     private static final int CELL_PADDING_DP = 8;
     private static final int EDGE_PADDING_DP = 8;
     private static final float DISABLED_ALPHA = 0.38f;
-    /** The page count bar pinned under the grid. */
-    private static final int PROGRESS_FADE_DP = 20;
-    private static final int PROGRESS_BOTTOM_DP = 10;
-    private static final int PROGRESS_ICON_DP = 20;
-    private static final int PROGRESS_GAP_DP = 6;
-    private static final int PROGRESS_ROW_PADDING_DP = 6;
-    private static final float PROGRESS_TEXT_SP = 15f;
+    /** The back to top bar pinned over the grid and the page count bar pinned under it. */
+    private static final int BAR_FADE_DP = 20;
+    private static final int BAR_EDGE_DP = 10;
+    private static final int BAR_ICON_DP = 20;
+    private static final int BAR_GAP_DP = 6;
+    private static final int BAR_ROW_PADDING_DP = 6;
+    private static final float BAR_TEXT_SP = 15f;
 
+    /**
+     * The grid. Back to top runs from the bar over the grid and the previews open from the bar
+     * under it, so neither has a button of its own.
+     */
     private static final int[] ACTIONS = {
-            DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, BACK_TO_TOP, REFRESH, FAVORITE, RATE, SHARE,
+            DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, REFRESH, FAVORITE, RATE, SHARE,
             SIMILAR, ARTIST, TORRENT, ARCHIVER, RANGE_DOWNLOAD, VIEW_UPDATES, HAH, SEARCH_COVER,
-            SUPER_RESOLUTION, TRANSLATE, PREVIEWS
+            SUPER_RESOLUTION, TRANSLATE
     };
 
     interface Host {
@@ -120,6 +125,8 @@ final class GalleryDetailQuickActions {
     @Nullable
     private Boolean mShownFavorited;
     @Nullable
+    private View mTopBar;
+    @Nullable
     private View mProgressBar;
     @Nullable
     private TextView mProgressText;
@@ -141,7 +148,8 @@ final class GalleryDetailQuickActions {
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setPadding(edge, edge, edge, edge);
         mGrid = grid;
-        ColumnScrollView scrollView = new ColumnScrollView(context, grid, edge);
+        ColumnScrollView scrollView = new ColumnScrollView(context, grid, edge,
+                () -> mTopBar != null ? mTopBar.getMeasuredHeight() : 0);
         mScrollView = scrollView;
         mIconContext = new ContextThemeWrapper(context, R.style.ThemeOverlay_GalleryDetailQuickActionIcon);
         scrollView.setLayoutParams(new ViewGroup.LayoutParams(
@@ -178,6 +186,9 @@ final class GalleryDetailQuickActions {
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(scrollView);
+        root.addView(createTopBar(context, textColor), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
         root.addView(createProgressBar(context, textColor), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM));
@@ -185,36 +196,67 @@ final class GalleryDetailQuickActions {
         return root;
     }
 
+    /** A bar pinned to the top that reads "^ Back to top ^" and runs back to top. */
+    private View createTopBar(Context context, @Nullable ColorStateList textColor) {
+        Runnable backToTop = () -> mHost.onQuickAction(BACK_TO_TOP);
+        TextView text = new TextView(context);
+        text.setText(R.string.gallery_detail_back_to_top);
+        ImageView[] icons = new ImageView[2];
+        View bar = createPinnedBar(context, textColor, true, R.drawable.v_chevron_up_x24,
+                text, icons, backToTop);
+        ((View) text.getParent()).setContentDescription(text.getText());
+        mTopBar = bar;
+        return bar;
+    }
+
     /**
-     * A bar pinned to the bottom that floats over the grid behind a fading scrim and reads
-     * "<< read/total P <<". Tapping it opens the previews, like a further left swipe does.
+     * A bar pinned to the bottom that reads "<< read/total P <<". Tapping it opens the previews,
+     * like a further left swipe does.
      */
     private View createProgressBar(Context context, @Nullable ColorStateList textColor) {
+        TextView text = new TextView(context);
+        ImageView[] icons = new ImageView[2];
+        View bar = createPinnedBar(context, textColor, false, R.drawable.v_chevron_double_left_x24,
+                text, icons, this::openPreviewsFromProgress);
+        mProgressBar = bar;
+        mProgressText = text;
+        mProgressIcons = icons;
+        return bar;
+    }
+
+    /**
+     * A bar that floats over the grid behind a scrim fading toward the grid, with the text
+     * between two icons. Taps on the scrim run the same action as the row.
+     */
+    private View createPinnedBar(Context context, @Nullable ColorStateList textColor, boolean top,
+                                 @DrawableRes int iconRes, TextView text, ImageView[] icons,
+                                 Runnable onClick) {
         FrameLayout bar = new FrameLayout(context);
-        bar.setPadding(dp(context, EDGE_PADDING_DP), dp(context, PROGRESS_FADE_DP),
-                dp(context, EDGE_PADDING_DP), dp(context, PROGRESS_BOTTOM_DP));
+        int fade = dp(context, BAR_FADE_DP);
+        int edge = dp(context, BAR_EDGE_DP);
+        bar.setPadding(dp(context, EDGE_PADDING_DP), top ? edge : fade,
+                dp(context, EDGE_PADDING_DP), top ? fade : edge);
         int background = resolveBackgroundColor(context);
-        GradientDrawable scrim = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        GradientDrawable scrim = new GradientDrawable(top ? GradientDrawable.Orientation.BOTTOM_TOP
+                : GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{withAlpha(background, 0), withAlpha(background, 0xD9),
                         withAlpha(background, 0xF2)});
         bar.setBackground(scrim);
         // Taps on the scrim never reach the buttons under it.
         bar.setClickable(true);
-        bar.setOnClickListener(v -> openPreviewsFromProgress());
+        bar.setOnClickListener(v -> onClick.run());
 
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        int rowPadding = dp(context, PROGRESS_ROW_PADDING_DP);
+        int rowPadding = dp(context, BAR_ROW_PADDING_DP);
         row.setPadding(rowPadding, rowPadding, rowPadding, rowPadding);
         row.setBackground(resolveItemBackground(context));
-        row.setOnClickListener(v -> openPreviewsFromProgress());
+        row.setOnClickListener(v -> onClick.run());
 
-        int iconSize = dp(context, PROGRESS_ICON_DP);
-        int gap = dp(context, PROGRESS_GAP_DP);
-        ImageView[] icons = new ImageView[2];
-        TextView text = new TextView(context);
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, PROGRESS_TEXT_SP);
+        int iconSize = dp(context, BAR_ICON_DP);
+        int gap = dp(context, BAR_GAP_DP);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, BAR_TEXT_SP);
         text.setTypeface(Typeface.DEFAULT_BOLD);
         if (textColor != null) text.setTextColor(textColor);
         text.setSingleLine(true);
@@ -222,8 +264,7 @@ final class GalleryDetailQuickActions {
         for (int i = 0; i < icons.length; i++) {
             ImageView icon = new ImageView(context);
             Context iconContext = mIconContext != null ? mIconContext : context;
-            Drawable drawable = AppCompatResources.getDrawable(iconContext,
-                    R.drawable.v_chevron_double_left_x24);
+            Drawable drawable = AppCompatResources.getDrawable(iconContext, iconRes);
             if (drawable != null) {
                 drawable = drawable.mutate();
                 drawable.setTintList(mTint);
@@ -241,10 +282,6 @@ final class GalleryDetailQuickActions {
         bar.addView(row, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
-
-        mProgressBar = bar;
-        mProgressText = text;
-        mProgressIcons = icons;
         return bar;
     }
 
@@ -371,6 +408,8 @@ final class GalleryDetailQuickActions {
         private static final long FLING_STOP_WINDOW_MS = 48L;
 
         private final ViewGroup mColumn;
+        /** The height of the bar pinned over the grid, which the first row opens below. */
+        private final IntSupplier mTopInset;
         private final int mEdge;
         private final GestureDetector mTapDetector;
         private boolean mCenterPending = true;
@@ -378,10 +417,11 @@ final class GalleryDetailQuickActions {
         private long mLastScrollTime;
         private boolean mDownStoppedFling;
 
-        ColumnScrollView(Context context, ViewGroup column, int edge) {
+        ColumnScrollView(Context context, ViewGroup column, int edge, IntSupplier topInset) {
             super(context);
             mColumn = column;
             mEdge = edge;
+            mTopInset = topInset;
             mTapDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
                 @Override
                 public boolean onSingleTapUp(@NonNull MotionEvent e) {
@@ -472,8 +512,9 @@ final class GalleryDetailQuickActions {
                 int top = mColumn.getPaddingTop();
                 int content = mColumn.getHeight() - top - mColumn.getPaddingBottom();
                 int centered = top + content / 2 - getHeight() / 2;
-                // A tall grid would push its first row above the screen; start with it at the top.
-                int firstRowAtTop = top - mEdge;
+                // A tall grid would push its first row above the screen; start with it at the top,
+                // just under the back to top bar.
+                int firstRowAtTop = top - mEdge - mTopInset.getAsInt();
                 scrollTo(0, Math.max(0, Math.min(centered, firstRowAtTop)));
             } else if (mPendingScroll >= 0) {
                 int target = mPendingScroll;
@@ -490,7 +531,6 @@ final class GalleryDetailQuickActions {
             case READ -> R.drawable.v_book_open_x24;
             case UPDATE -> R.drawable.v_updatable_x24;
             case UPDATE_HISTORY -> R.drawable.v_update_records_x24;
-            case BACK_TO_TOP -> R.drawable.v_back_to_top_dark_x24;
             case REFRESH -> R.drawable.v_refresh_dark_x24;
             case FAVORITE -> favorited ? R.drawable.v_heart_primary_x48
                     : R.drawable.v_heart_outline_primary_x48;
@@ -506,7 +546,6 @@ final class GalleryDetailQuickActions {
             case SEARCH_COVER -> R.drawable.v_file_find_primary_x48;
             case SUPER_RESOLUTION -> R.drawable.v_super_resolution_x24;
             case TRANSLATE -> R.drawable.v_translate_x24;
-            case PREVIEWS -> R.drawable.v_gallery_previews_x24;
             default -> throw new IllegalArgumentException("Unknown quick action " + action);
         };
     }
@@ -518,7 +557,6 @@ final class GalleryDetailQuickActions {
             case READ -> R.string.read;
             case UPDATE -> R.string.update;
             case UPDATE_HISTORY -> R.string.gallery_update_log;
-            case BACK_TO_TOP -> R.string.gallery_detail_back_to_top;
             case REFRESH -> R.string.refresh;
             case FAVORITE -> R.string.favorites;
             case RATE -> R.string.rate;
@@ -533,7 +571,6 @@ final class GalleryDetailQuickActions {
             case SEARCH_COVER -> R.string.search_cover;
             case SUPER_RESOLUTION -> R.string.sr_gallery;
             case TRANSLATE -> R.string.translation_gallery;
-            case PREVIEWS -> R.string.gallery_previews;
             default -> throw new IllegalArgumentException("Unknown quick action " + action);
         };
     }

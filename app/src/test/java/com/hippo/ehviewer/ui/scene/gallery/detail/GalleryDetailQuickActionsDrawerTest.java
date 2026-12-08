@@ -98,9 +98,12 @@ public class GalleryDetailQuickActionsDrawerTest {
             assertNull("no tooltip text", button.getTooltipText());
             assertFalse("no long press of its own", button.performLongClick());
         }
-        assertEquals(host.getString(R.string.gallery_detail_back_to_top), buttons.get(0).getText());
-        assertEquals(host.getString(R.string.refresh), buttons.get(1).getText());
-        assertEquals(host.getString(R.string.gallery_previews), buttons.get(buttons.size() - 1).getText());
+        assertEquals(host.getString(R.string.refresh), buttons.get(0).getText());
+        // Back to top runs from the top bar and the previews open from the bottom bar.
+        for (TextView button : buttons) {
+            assertNotEquals(host.getString(R.string.gallery_detail_back_to_top), button.getText().toString());
+            assertNotEquals(host.getString(R.string.gallery_previews), button.getText().toString());
+        }
         // Left to right, then top to bottom.
         ViewGroup firstRow = (ViewGroup) grid().getChildAt(0);
         assertEquals(2, firstRow.getChildCount());
@@ -136,7 +139,7 @@ public class GalleryDetailQuickActionsDrawerTest {
         scene.onRightDrawerSlide(0f);
         scene.onRightDrawerSlide(0.1f);
         buttons = gridButtons();
-        assertEquals(host.getString(R.string.gallery_detail_back_to_top), buttons.get(2).getText());
+        assertEquals(host.getString(R.string.refresh), buttons.get(2).getText());
         assertFalse(buttons.get(1).isEnabled());
     }
 
@@ -188,7 +191,9 @@ public class GalleryDetailQuickActionsDrawerTest {
         androidx.core.widget.NestedScrollView scroll = scroll();
         int edge = Math.round(8 * host.getResources().getDisplayMetrics().density);
         assertTrue(grid.getChildCount() > rows);
-        assertEquals(edge, grid.getChildAt(0).getTop() - scroll.getScrollY());
+        // Just under the back to top bar, not behind it.
+        assertTrue(topBar().getHeight() > 0);
+        assertEquals(edge + topBar().getHeight(), grid.getChildAt(0).getTop() - scroll.getScrollY());
     }
 
     @Test public void reopeningCentersTheGridAgain() {
@@ -302,6 +307,52 @@ public class GalleryDetailQuickActionsDrawerTest {
         assertFalse(layout.hasRightDrawerPushPanel());
     }
 
+    @Test public void topBarIsPinnedToTheTopOverTheGrid() {
+        openBar();
+        ViewGroup bar = topBar();
+        assertEquals(View.VISIBLE, bar.getVisibility());
+        assertEquals(right.getPaddingTop(), ((View) bar.getParent()).getTop() + bar.getTop());
+        // Floats over the grid, drawn after it.
+        assertSame(scroll(), ((ViewGroup) bar.getParent()).getChildAt(0));
+        ViewGroup row = topRow();
+        assertEquals(3, row.getChildCount());
+        assertTrue(row.getChildAt(0) instanceof android.widget.ImageView);
+        assertEquals(host.getString(R.string.gallery_detail_back_to_top),
+                ((TextView) row.getChildAt(1)).getText().toString());
+        assertTrue(row.getChildAt(2) instanceof android.widget.ImageView);
+        assertEquals(View.VISIBLE, row.getChildAt(0).getVisibility());
+        assertEquals(View.VISIBLE, row.getChildAt(2).getVisibility());
+    }
+
+    @Test public void tappingTopBarScrollsTheDetailPageToTheTop() {
+        GalleryDetailScrollView detail = new GalleryDetailScrollView(host);
+        View content = new View(host);
+        // A scroll view measures its child unbounded, so only the minimum gives it a height.
+        content.setMinimumHeight(5000);
+        detail.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 5000));
+        window.addContentView(detail, new ViewGroup.LayoutParams(480, 800));
+        ShadowLooper.getShadowMainLooper().idle();
+        ReflectionHelpers.setField(scene, "mDetailScrollView", detail);
+        openBar();
+        detail.scrollTo(0, 1200);
+        assertEquals(1200, detail.getScrollY());
+        assertTrue(topRow().performClick());
+        assertScrollingToTop(detail);
+        // The scrim around the row runs it too, rather than the buttons under it.
+        ((android.widget.OverScroller) ReflectionHelpers.getField(detail, "mScroller")).abortAnimation();
+        detail.scrollTo(0, 600);
+        ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(300));
+        assertTrue(topBar().performClick());
+        assertScrollingToTop(detail);
+        assertEquals(0, scene.launches);
+    }
+
+    /** Robolectric draws no frames, so check where the smooth scroll is headed. */
+    private static void assertScrollingToTop(android.widget.ScrollView view) {
+        android.widget.OverScroller scroller = ReflectionHelpers.getField(view, "mScroller");
+        assertTrue(view.getScrollY() == 0 || (!scroller.isFinished() && scroller.getFinalY() == 0));
+    }
+
     @Test public void progressBarIsPinnedToTheBottomOverTheGrid() {
         setPages("0/108P");
         openBar();
@@ -382,8 +433,16 @@ public class GalleryDetailQuickActionsDrawerTest {
         return (ViewGroup) scroll().getChildAt(0);
     }
 
-    private ViewGroup progressBar() {
+    private ViewGroup topBar() {
         return (ViewGroup) ((ViewGroup) right.getChildAt(0)).getChildAt(1);
+    }
+
+    private ViewGroup topRow() {
+        return (ViewGroup) topBar().getChildAt(0);
+    }
+
+    private ViewGroup progressBar() {
+        return (ViewGroup) ((ViewGroup) right.getChildAt(0)).getChildAt(2);
     }
 
     private ViewGroup progressRow() {
