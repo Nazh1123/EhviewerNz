@@ -243,6 +243,8 @@ public class GalleryDetailQuickActionsDrawerTest {
         touch(MotionEvent.ACTION_MOVE, 280, 400);
         touch(MotionEvent.ACTION_MOVE, 100, 400);
         assertTrue(layout.hasRightDrawerPushPanel());
+        // Only the black theme outlines the pulled page.
+        assertNull(((View) ReflectionHelpers.getField(layout, "mPushPanel")).getForeground());
         assertEquals(0, scene.launches);
         touch(MotionEvent.ACTION_UP, 100, 400);
         ShadowLooper.getShadowMainLooper().idleFor(Duration.ofMillis(400));

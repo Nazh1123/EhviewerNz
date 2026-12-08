@@ -175,6 +175,11 @@ public class EhDrawerLayout extends DrawerLayout {
                 MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY));
         panel.layout(0, top, width, bottom);
         panel.setTranslationX(width);
+        // In the black theme its left edge, which leads it over the content, gets the drawer outline.
+        DrawerOutline outline = DrawerOutline.from(getContext());
+        if (outline != null && panel.getForeground() == null) {
+            panel.setForeground(outline.newLeftEdgeDrawable());
+        }
         getOverlay().add(panel);
         mPushPanel = panel;
         mPushing = true;

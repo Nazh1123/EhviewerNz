@@ -56,6 +56,17 @@ public class DrawerOutlineTest {
         }
     }
 
+    @Test public void pulledPageOutlinesOnlyItsLeftEdge() {
+        DrawerOutline outline = DrawerOutline.from(theme(R.style.AppTheme_Main_Black));
+        org.junit.Assert.assertNotNull(outline);
+        View page = new View(theme(R.style.AppTheme_Main_Black));
+        page.setForeground(outline.newLeftEdgeDrawable());
+        int[] pixels = render(page);
+        assertEquals(OUTLINE, pixels[0]);
+        assertEquals(Color.BLACK, pixels[1]);
+        assertEquals(Color.BLACK, pixels[2]);
+    }
+
     private static Context theme(int theme) {
         return new ContextThemeWrapper(RuntimeEnvironment.getApplication(), theme);
     }
