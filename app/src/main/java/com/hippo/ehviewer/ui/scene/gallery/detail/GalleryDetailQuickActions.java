@@ -61,7 +61,8 @@ final class GalleryDetailQuickActions {
     static final int SUPER_RESOLUTION = 17;
     static final int TRANSLATE = 18;
     static final int PREVIEWS = 19;
-    private static final int ACTION_COUNT = PREVIEWS + 1;
+    static final int WATCH_LATER = 20;
+    private static final int ACTION_COUNT = WATCH_LATER + 1;
 
     /** The keys of {@link #snapshot}. */
     static final String KEY_VISIBLE = "visible";
@@ -69,6 +70,7 @@ final class GalleryDetailQuickActions {
     static final String KEY_LONG_CLICKABLE = "long_clickable";
     static final String KEY_TEXT = "text";
     static final String KEY_FAVORITED = "favorited";
+    static final String KEY_WATCH_LATER = "watch_later";
     static final String KEY_READ_PROGRESS = "read_progress";
 
     private static final int COLUMNS = 2;
@@ -94,7 +96,7 @@ final class GalleryDetailQuickActions {
      */
     private static final int[] ACTIONS = {
             DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, REFRESH, FAVORITE, RATE, SHARE,
-            SIMILAR, ARTIST, TORRENT, ARCHIVER, RANGE_DOWNLOAD, VIEW_UPDATES, HAH, SEARCH_COVER,
+            WATCH_LATER, SIMILAR, ARTIST, TORRENT, ARCHIVER, RANGE_DOWNLOAD, VIEW_UPDATES, HAH, SEARCH_COVER,
             SUPER_RESOLUTION, TRANSLATE
     };
 
@@ -120,6 +122,11 @@ final class GalleryDetailQuickActions {
 
         boolean isFavorited();
 
+        /** Whether the gallery is in the watch later list. */
+        default boolean isInWatchLater() {
+            return false;
+        }
+
         /** The read progress and page count the detail page shows, such as "0/108P". */
         @Nullable
         CharSequence getReadProgressText();
@@ -139,6 +146,8 @@ final class GalleryDetailQuickActions {
     private ColorStateList mTint;
     @Nullable
     private Boolean mShownFavorited;
+    @Nullable
+    private Boolean mShownWatchLater;
     @Nullable
     private View mTopBar;
     @Nullable
@@ -175,6 +184,7 @@ final class GalleryDetailQuickActions {
         snapshot.putBooleanArray(KEY_LONG_CLICKABLE, longClickable);
         snapshot.putStringArray(KEY_TEXT, text);
         snapshot.putBoolean(KEY_FAVORITED, host.isFavorited());
+        snapshot.putBoolean(KEY_WATCH_LATER, host.isInWatchLater());
         CharSequence progress = host.getReadProgressText();
         snapshot.putString(KEY_READ_PROGRESS, progress != null ? progress.toString() : null);
         return snapshot;
@@ -394,6 +404,12 @@ final class GalleryDetailQuickActions {
                     mShownFavorited = favorited;
                     setIcon(button, action, favorited);
                 }
+            } else if (action == WATCH_LATER) {
+                boolean added = mHost.isInWatchLater();
+                if (mShownWatchLater == null || mShownWatchLater != added) {
+                    mShownWatchLater = added;
+                    setIcon(button, action, added);
+                }
             }
         }
         if (!Arrays.equals(visible, mPlaced)) placeButtons(visible);
@@ -434,10 +450,11 @@ final class GalleryDetailQuickActions {
         }
     }
 
-    private void setIcon(TextView button, int action, boolean favorited) {
+    /** {@code toggled}: favorited for the favorite button, added for the watch later button. */
+    private void setIcon(TextView button, int action, boolean toggled) {
         // Inflate every vector with an opaque mask, so the tint alone decides color and alpha.
         Context iconContext = mIconContext != null ? mIconContext : button.getContext();
-        Drawable drawable = AppCompatResources.getDrawable(iconContext, getIconRes(action, favorited));
+        Drawable drawable = AppCompatResources.getDrawable(iconContext, getIconRes(action, toggled));
         if (drawable == null) return;
         drawable = drawable.mutate();
         drawable.setTintList(mTint);
@@ -572,15 +589,17 @@ final class GalleryDetailQuickActions {
     }
 
     @DrawableRes
-    private static int getIconRes(int action, boolean favorited) {
+    private static int getIconRes(int action, boolean toggled) {
         return switch (action) {
             case DOWNLOAD -> R.drawable.v_download_x24;
             case READ -> R.drawable.v_book_open_x24;
             case UPDATE -> R.drawable.v_updatable_x24;
             case UPDATE_HISTORY -> R.drawable.v_update_records_x24;
             case REFRESH -> R.drawable.v_refresh_dark_x24;
-            case FAVORITE -> favorited ? R.drawable.v_heart_primary_x48
+            case FAVORITE -> toggled ? R.drawable.v_heart_primary_x48
                     : R.drawable.v_heart_outline_primary_x48;
+            case WATCH_LATER -> toggled ? R.drawable.v_watch_later_primary_x48
+                    : R.drawable.v_watch_later_outline_primary_x48;
             case RATE -> R.drawable.v_star_x16;
             case SHARE -> R.drawable.v_share_primary_x48;
             case SIMILAR -> R.drawable.v_similar_primary_x48;
@@ -608,6 +627,7 @@ final class GalleryDetailQuickActions {
             case FAVORITE -> R.string.favorites;
             case RATE -> R.string.rate;
             case SHARE -> R.string.share;
+            case WATCH_LATER -> R.string.watch_later;
             case SIMILAR -> R.string.similar_gallery;
             case ARTIST -> R.string.gallery_artist;
             case TORRENT -> R.string.torrents;

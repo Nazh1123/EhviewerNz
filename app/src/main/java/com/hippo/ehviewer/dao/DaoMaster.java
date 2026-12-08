@@ -18,7 +18,7 @@ import org.greenrobot.greendao.identityscope.IdentityScopeType;
  */
 public class DaoMaster extends AbstractDaoMaster {
     // Fork versions use a separate range from upstream. Keep EhDaoGenerator in sync.
-    public static final int SCHEMA_VERSION = 1_000_013;
+    public static final int SCHEMA_VERSION = 1_000_014;
 
     /** Creates underlying database table using DAOs. */
     public static void createAllTables(Database db, boolean ifNotExists) {
@@ -32,6 +32,7 @@ public class DaoMaster extends AbstractDaoMaster {
         LocalFavoritesDao.createTable(db, ifNotExists);
         BookmarksBao.createTable(db, ifNotExists);
         FilterDao.createTable(db, ifNotExists);
+        WatchLaterDao.createTable(db, ifNotExists);
     }
 
     /** Drops underlying database table using DAOs. */
@@ -46,6 +47,7 @@ public class DaoMaster extends AbstractDaoMaster {
         LocalFavoritesDao.dropTable(db, ifExists);
         BookmarksBao.dropTable(db, ifExists);
         FilterDao.dropTable(db, ifExists);
+        WatchLaterDao.dropTable(db, ifExists);
     }
 
     /**
@@ -74,6 +76,7 @@ public class DaoMaster extends AbstractDaoMaster {
         registerDaoClass(LocalFavoritesDao.class);
         registerDaoClass(BookmarksBao.class);
         registerDaoClass(FilterDao.class);
+        registerDaoClass(WatchLaterDao.class);
     }
 
     public DaoSession newSession() {

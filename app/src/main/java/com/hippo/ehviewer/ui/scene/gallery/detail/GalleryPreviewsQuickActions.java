@@ -82,6 +82,7 @@ public final class GalleryPreviewsQuickActions {
         @Nullable
         private final String[] mText;
         private final boolean mFavorited;
+        private final boolean mWatchLater;
         @Nullable
         private final String mReadProgress;
 
@@ -92,6 +93,7 @@ public final class GalleryPreviewsQuickActions {
             mLongClickable = snapshot.getBooleanArray(GalleryDetailQuickActions.KEY_LONG_CLICKABLE);
             mText = snapshot.getStringArray(GalleryDetailQuickActions.KEY_TEXT);
             mFavorited = snapshot.getBoolean(GalleryDetailQuickActions.KEY_FAVORITED);
+            mWatchLater = snapshot.getBoolean(GalleryDetailQuickActions.KEY_WATCH_LATER);
             mReadProgress = snapshot.getString(GalleryDetailQuickActions.KEY_READ_PROGRESS);
         }
 
@@ -139,6 +141,11 @@ public final class GalleryPreviewsQuickActions {
         @Override
         public boolean isFavorited() {
             return mFavorited;
+        }
+
+        @Override
+        public boolean isInWatchLater() {
+            return mWatchLater;
         }
 
         @Nullable

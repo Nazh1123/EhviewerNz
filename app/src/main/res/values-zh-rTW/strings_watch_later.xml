@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_later">稍後觀看</string>
+    <string name="watch_later_title_count">稍後觀看 (%d)</string>
+    <string name="watch_later_selected_count">已選 %d 項</string>
+    <string name="watch_later_add">加入稍後觀看</string>
+    <string name="watch_later_remove">移出稍後觀看</string>
+    <string name="watch_later_added">已加入稍後觀看</string>
+    <string name="watch_later_removed">已移出稍後觀看</string>
+    <string name="watch_later_added_count">已將 %d 個畫廊加入稍後觀看</string>
+    <string name="watch_later_none_added">所選畫廊均已在稍後觀看中</string>
+    <string name="watch_later_clear_read" formatted="false">清除閱讀進度超過95%</string>
+    <string name="watch_later_clear_read_confirm">將 %d 個閱讀進度超過95%%的畫廊移出稍後觀看？</string>
+    <string name="watch_later_clear_read_none" formatted="false">沒有閱讀進度超過95%的畫廊</string>
+    <string name="watch_later_clear_all_confirm">清空稍後觀看清單？</string>
+    <string name="watch_later_delete_confirm">將所選的 %d 個畫廊移出稍後觀看？</string>
+    <string name="watch_later_select_older">選擇更早的記錄</string>
+    <string name="watch_later_select_older_hint">請先選擇一個畫廊</string>
+    <string name="watch_later_empty">還沒有稍後觀看的畫廊</string>
+</resources>

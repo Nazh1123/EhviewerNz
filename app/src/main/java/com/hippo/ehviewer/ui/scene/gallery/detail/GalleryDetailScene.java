@@ -327,6 +327,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Nullable
     private TextView mShare;
     @Nullable
+    private TextView mWatchLater;
+    /** The icon shown on {@link #mWatchLater}: null before the first bind. */
+    @Nullable
+    private Boolean mShownWatchLater;
+    @Nullable
     private View mRatingGroup;
     @Nullable
     private TextView mArtist;
@@ -868,6 +873,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArchiver = (TextView) ViewUtils.$$(mActions, R.id.archiver);
         mRangeDownload = (TextView) ViewUtils.$$(mActions, R.id.range_download);
         mShare = (TextView) ViewUtils.$$(mActions, R.id.share);
+        mWatchLater = (TextView) ViewUtils.$$(mActions, R.id.watch_later);
         mArtist = (TextView) ViewUtils.$$(mActions, R.id.artist);
         mSimilar = (TextView) ViewUtils.$$(mActions, R.id.similar);
         mSearchCover = (TextView) ViewUtils.$$(mActions, R.id.search_cover);
@@ -878,6 +884,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Ripple.addRipple(mArchiver, isDarkTheme);
         Ripple.addRipple(mRangeDownload, isDarkTheme);
         Ripple.addRipple(mShare, isDarkTheme);
+        Ripple.addRipple(mWatchLater, isDarkTheme);
         Ripple.addRipple(mRatingGroup, isDarkTheme);
         Ripple.addRipple(mArtist, isDarkTheme);
         Ripple.addRipple(mSimilar, isDarkTheme);
@@ -890,6 +897,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArchiver.setOnClickListener(this);
         mRangeDownload.setOnClickListener(this);
         mShare.setOnClickListener(this);
+        mWatchLater.setOnClickListener(this);
         mRatingGroup.setOnClickListener(this);
         mArtist.setOnClickListener(this);
         mArtist.setOnLongClickListener(this);
@@ -1009,6 +1017,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     public void onResume() {
         super.onResume();
         runPendingQuickActionWhenShown();
+        // The watch later page can remove this gallery while the detail page is covered.
+        updateWatchLaterDrawable();
         GalleryInfo postedInfo = getGalleryInfo();
         if (mPosted != null && postedInfo != null) {
             mPosted.setText(GalleryTimeFormatter.format(postedInfo.posted));
@@ -1158,6 +1168,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArchiver = null;
         mRangeDownload = null;
         mShare = null;
+        mWatchLater = null;
+        mShownWatchLater = null;
         mRatingGroup = null;
         mArtist = null;
         mSimilar = null;
@@ -1298,6 +1310,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (mShare != null) {
             setActionDrawable(mShare, share);
         }
+        mShownWatchLater = null;
+        updateWatchLaterDrawable();
         Drawable artist = DrawableManager.getVectorDrawable(context, R.drawable.v_artist_primary_x48);
         if (mArtist != null) {
             setActionDrawable(mArtist, artist);
@@ -1626,7 +1640,44 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         return manager.findClosestOlderGalleryVersion(info.firstGid, info.gid);
     }
 
+    /** Filled while the gallery is in the watch later list, outlined otherwise. */
+    private void updateWatchLaterDrawable() {
+        Context context = getEHContext();
+        GalleryInfo info = getGalleryInfo();
+        if (mWatchLater == null || context == null || info == null) {
+            return;
+        }
+        boolean added = EhDB.containWatchLater(info.gid);
+        if (mShownWatchLater != null && mShownWatchLater == added) {
+            return;
+        }
+        mShownWatchLater = added;
+        setActionDrawable(mWatchLater, DrawableManager.getVectorDrawable(context, added
+                ? R.drawable.v_watch_later_primary_x48 : R.drawable.v_watch_later_outline_primary_x48));
+        mWatchLater.setContentDescription(getString(added
+                ? R.string.watch_later_remove : R.string.watch_later_add));
+    }
+
+    private void toggleWatchLater() {
+        Context context = getEHContext();
+        GalleryInfo info = getGalleryInfo();
+        if (context == null || info == null || info.gid <= 0 || TextUtils.isEmpty(info.token)) {
+            return;
+        }
+        boolean added = EhDB.containWatchLater(info.gid);
+        if (added) {
+            EhDB.removeWatchLater(info.gid);
+        } else {
+            EhDB.putWatchLater(info);
+        }
+        updateWatchLaterDrawable();
+        if (mQuickActions != null) mQuickActions.sync();
+        Toast.makeText(context, added ? R.string.watch_later_removed : R.string.watch_later_added,
+                Toast.LENGTH_SHORT).show();
+    }
+
     private void updateFavoriteDrawable() {
+        updateWatchLaterDrawable();
         GalleryInfo info = getGalleryInfo();
         if (info == null) {
             return;
@@ -1846,6 +1897,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         setDetailActionsEnabled(true);
         GalleryInfo rangeInfo = getGalleryInfo();
         if (mRangeDownload != null) mRangeDownload.setVisibility(getGid() > 0
+                && rangeInfo != null && !TextUtils.isEmpty(rangeInfo.token) ? View.VISIBLE : View.GONE);
+        // An entry opens the online detail again, so it needs the gallery token.
+        if (mWatchLater != null) mWatchLater.setVisibility(getGid() > 0
                 && rangeInfo != null && !TextUtils.isEmpty(rangeInfo.token) ? View.VISIBLE : View.GONE);
         for (View action : new View[]{mHeartGroup, mShare, mTorrent, mArchiver, mHaH, mSearchCover,
                 mViewUpdates}) {
@@ -2759,6 +2813,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             return mHeart != null && mHeart.getVisibility() == View.VISIBLE;
         }
 
+        @Override
+        public boolean isInWatchLater() {
+            return Boolean.TRUE.equals(mShownWatchLater);
+        }
+
         @Nullable
         @Override
         public CharSequence getReadProgressText() {
@@ -2800,6 +2859,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             case GalleryDetailQuickActions.FAVORITE -> mHeartGroup;
             case GalleryDetailQuickActions.RATE -> mRatingGroup;
             case GalleryDetailQuickActions.SHARE -> mShare;
+            case GalleryDetailQuickActions.WATCH_LATER -> mWatchLater;
             case GalleryDetailQuickActions.SIMILAR -> mSimilar;
             case GalleryDetailQuickActions.ARTIST -> mArtist;
             case GalleryDetailQuickActions.TORRENT -> mTorrent;
@@ -3101,6 +3161,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 // Update UI
                 updateFavoriteDrawable();
             }
+        } else if (mWatchLater == v) {
+            toggleWatchLater();
         } else if (mShare == v) {
             String url = getGalleryDetailUrl();
             if (url != null) {

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_later">À regarder plus tard</string>
+    <string name="watch_later_title_count">À regarder plus tard (%d)</string>
+    <string name="watch_later_selected_count">%d sélectionnées</string>
+    <string name="watch_later_add">Ajouter à « À regarder plus tard »</string>
+    <string name="watch_later_remove">Retirer de « À regarder plus tard »</string>
+    <string name="watch_later_added">Ajoutée à « À regarder plus tard »</string>
+    <string name="watch_later_removed">Retirée de « À regarder plus tard »</string>
+    <string name="watch_later_added_count">%d galeries ajoutées à « À regarder plus tard »</string>
+    <string name="watch_later_none_added">Toutes les galeries sélectionnées y sont déjà</string>
+    <string name="watch_later_clear_read" formatted="false">Retirer celles lues à plus de 95 %</string>
+    <string name="watch_later_clear_read_confirm">Retirer %d galeries lues à plus de 95 %% ?</string>
+    <string name="watch_later_clear_read_none" formatted="false">Aucune galerie lue à plus de 95 %</string>
+    <string name="watch_later_clear_all_confirm">Vider « À regarder plus tard » ?</string>
+    <string name="watch_later_delete_confirm">Retirer les %d galeries sélectionnées ?</string>
+    <string name="watch_later_select_older">Sélectionner toutes les plus anciennes</string>
+    <string name="watch_later_select_older_hint">Sélectionnez d’abord une galerie</string>
+    <string name="watch_later_empty">La liste « À regarder plus tard » est vide</string>
+</resources>

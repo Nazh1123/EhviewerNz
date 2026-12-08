@@ -60,6 +60,11 @@
             android:icon="@drawable/v_heart_black_x24"/>
 
         <item
+            android:id="@+id/nav_watch_later"
+            android:title="@string/watch_later"
+            android:icon="@drawable/v_watch_later_black_x24"/>
+
+        <item
             android:id="@+id/nav_history_group"
             android:title="@string/settings_history"
             android:icon="@drawable/v_history_black_x24"

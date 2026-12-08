@@ -343,6 +343,11 @@ public class EhDBCompatibilityTest {
             // Match all upstream 8 table columns, including LOCATION.
             try (SQLiteDatabase expected = upstream(8)) {
                 for (org.greenrobot.greendao.AbstractDao<?, ?> dao : new DaoMaster(db).newSession().getAllDaos()) {
+                    if (!hasTable(expected, dao.getTablename())) {
+                        // Fork-only tables are left out of a compatible export.
+                        assertFalse(dao.getTablename(), hasTable(db, dao.getTablename()));
+                        continue;
+                    }
                     String query = "SELECT * FROM \"" + dao.getTablename() + "\" LIMIT 0";
                     try (Cursor actualColumns = db.rawQuery(query, null);
                             Cursor expectedColumns = expected.rawQuery(query, null)) {
@@ -404,7 +409,10 @@ public class EhDBCompatibilityTest {
                 source.execSQL("UPDATE DOWNLOADS SET FIRST_GID = 40");
                 DaoSession sourceSession = new DaoMaster(source).newSession();
                 ReflectionHelpers.setStaticField(EhDB.class, "sDaoSession", sourceSession);
+                // Insert directly: a backup keeps the time an entry was added.
+                sourceSession.getWatchLaterDao().insert(watchLaterGallery());
                 assertTrue(compatible ? EhDB.exportDBCompatible(context, backup) : EhDB.exportDB(context, backup));
+                assertEquals(1, sourceSession.getWatchLaterDao().count());
                 // Removing fork columns must apply to the export only.
                 assertEquals(DaoMaster.SCHEMA_VERSION, source.getVersion());
                 assertTrue(sourceSession.getQuickSearchDao().load(1L).subscribed);
@@ -427,6 +435,14 @@ public class EhDBCompatibilityTest {
                     assertEquals(!compatible, session.getQuickSearchDao().loadAll().get(0).subscribed);
                     assertEquals("file:///test.zip", session.getDownloadsDao().load(42L).getArchiveUri());
                     assertEquals("beach", session.getGalleryTagsDao().load(42L).location);
+                    // Upstream has no watch later list; a normal backup keeps it without duplicates.
+                    assertEquals(compatible ? 0 : 1, session.getWatchLaterDao().count());
+                    if (!compatible) {
+                        com.hippo.ehviewer.dao.WatchLaterInfo restored = session.getWatchLaterDao().load(7L);
+                        assertEquals("later", restored.title);
+                        assertEquals(30, restored.pages);
+                        assertEquals(1_000L, restored.time);
+                    }
                     assertEquals(compatible, Settings.isGalleryVersionUpdatePromptPending());
                 }
             } finally {
@@ -435,6 +451,86 @@ public class EhDBCompatibilityTest {
             }
             assertArrayEquals(original, Files.readAllBytes(backup.toPath()));
             assertEquals(0, context.getCacheDir().list((dir, name) -> name.startsWith("eh-import-")).length);
+        }
+    }
+
+    private static com.hippo.ehviewer.dao.WatchLaterInfo watchLaterGallery() {
+        com.hippo.ehviewer.client.data.GalleryInfo gallery = new com.hippo.ehviewer.client.data.GalleryInfo();
+        gallery.gid = 7L;
+        gallery.token = "token7";
+        gallery.title = "later";
+        gallery.pages = 30;
+        com.hippo.ehviewer.dao.WatchLaterInfo info = new com.hippo.ehviewer.dao.WatchLaterInfo(gallery);
+        info.time = 1_000L;
+        return info;
+    }
+
+    private static boolean hasTable(SQLiteDatabase db, String table) {
+        try (Cursor cursor = db.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", new String[] {table})) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    @Test
+    public void watchLaterIsCreatedForOlderBackupsAndLeftOutOfCompatibleOnes() throws Exception {
+        Context context = RuntimeEnvironment.getApplication();
+        try (SQLiteDatabase source = upstream(8)) {
+            source.setVersion(1_000_013);
+            assertFalse(hasTable(source, "WATCH_LATER"));
+            EhDB.prepareImportDatabase(source);
+            assertTrue(hasTable(source, "WATCH_LATER"));
+            DaoSession live = new DaoMaster(source).newSession();
+            ReflectionHelpers.setStaticField(EhDB.class, "sDaoSession", live);
+            assertTrue(EhDB.putWatchLater(watchLaterGallery()));
+            assertFalse(EhDB.putWatchLater(watchLaterGallery()));
+            assertTrue(EhDB.containWatchLater(7L));
+            // Adding again, even from a listed entry, counts as a new addition.
+            assertTrue(live.getWatchLaterDao().load(7L).time > 1_000L);
+            live.getWatchLaterDao().update(watchLaterGallery());
+            live.clear();
+            for (boolean compatible : new boolean[] {false, true}) {
+                File backup = new File(context.getCacheDir(), "watch-later-" + compatible + ".db");
+                assertTrue(compatible ? EhDB.exportDBCompatible(context, backup) : EhDB.exportDB(context, backup));
+                try (SQLiteDatabase exported = SQLiteDatabase.openDatabase(backup.getPath(), null, 0)) {
+                    assertEquals(!compatible, hasTable(exported, "WATCH_LATER"));
+                    if (compatible) assertUpstream8Schema(exported);
+                    EhDB.prepareImportDatabase(exported);
+                    assertEquals(compatible ? 0 : 1,
+                            new DaoMaster(exported).newSession().getWatchLaterDao().count());
+                }
+            }
+            // The live list is untouched by either export.
+            assertEquals(1, live.getWatchLaterDao().count());
+        } finally {
+            ReflectionHelpers.setStaticField(EhDB.class, "sDaoSession", null);
+        }
+    }
+
+    @Test
+    public void watchLaterBatchKeepsTheGivenOrderNewestFirst() throws Exception {
+        try (SQLiteDatabase source = upstream(8)) {
+            EhDB.prepareImportDatabase(source);
+            ReflectionHelpers.setStaticField(EhDB.class, "sDaoSession", new DaoMaster(source).newSession());
+            java.util.List<com.hippo.ehviewer.client.data.GalleryInfo> batch = new java.util.ArrayList<>();
+            for (long gid : new long[] {3L, 1L, 2L}) {
+                com.hippo.ehviewer.client.data.GalleryInfo gallery = new com.hippo.ehviewer.client.data.GalleryInfo();
+                gallery.gid = gid;
+                gallery.token = "t" + gid;
+                batch.add(gallery);
+            }
+            assertEquals(3, EhDB.putWatchLater(batch));
+            assertEquals(0, EhDB.putWatchLater(batch));
+            java.util.List<com.hippo.ehviewer.dao.WatchLaterInfo> all = EhDB.getAllWatchLater();
+            assertEquals(3L, all.get(0).gid);
+            assertEquals(1L, all.get(1).gid);
+            assertEquals(2L, all.get(2).gid);
+            EhDB.removeWatchLater(java.util.Arrays.asList(3L, 2L));
+            assertEquals(1, EhDB.getWatchLaterCount());
+            EhDB.clearWatchLater();
+            assertEquals(0, EhDB.getWatchLaterCount());
+        } finally {
+            ReflectionHelpers.setStaticField(EhDB.class, "sDaoSession", null);
         }
     }
 
