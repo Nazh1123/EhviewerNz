@@ -19,10 +19,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
-/** One real first-page request per planned bookmark source, independent of unread cursors. */
+/** One real first-page request per planned bookmark source, independent of unread cursors.
+ * Planning and request arguments mirror the first page of a background subscription check. */
 public final class BookmarkSubscriptionTest {
     private static final String KEY_RESULT = "bookmark_subscription_test_result";
     private static final int MAX_CONCURRENT_REQUESTS = 8;
@@ -37,6 +39,7 @@ public final class BookmarkSubscriptionTest {
 
     private final Executor mExecutor;
     private final Supplier<List<QuickSearch>> mBookmarks;
+    private final Function<List<QuickSearch>, List<BookmarkSubscriptionPlanner.Source>> mPlanner;
     private final Consumer<EhRequest> mExecuteRequest;
     private final LongSupplier mClock;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -51,14 +54,22 @@ public final class BookmarkSubscriptionTest {
 
     public BookmarkSubscriptionTest(Context context) {
         this(EhApplication.getExecutorService(context), EhDB::getSubscribedQuickSearch,
+                SearchUpdateSession::plan,
                 request -> EhApplication.getEhClient(context.getApplicationContext()).execute(request),
                 SystemClock::elapsedRealtime);
     }
 
     BookmarkSubscriptionTest(Executor executor, Supplier<List<QuickSearch>> bookmarks,
                              Consumer<EhRequest> executeRequest, LongSupplier clock) {
+        this(executor, bookmarks, BookmarkSubscriptionPlanner::planExact, executeRequest, clock);
+    }
+
+    BookmarkSubscriptionTest(Executor executor, Supplier<List<QuickSearch>> bookmarks,
+                             Function<List<QuickSearch>, List<BookmarkSubscriptionPlanner.Source>> planner,
+                             Consumer<EhRequest> executeRequest, LongSupplier clock) {
         mExecutor = executor;
         mBookmarks = bookmarks;
+        mPlanner = planner;
         mExecuteRequest = executeRequest;
         mClock = clock;
     }
@@ -93,8 +104,7 @@ public final class BookmarkSubscriptionTest {
         notifyChanged();
         mExecutor.execute(() -> {
             try {
-                List<BookmarkSubscriptionPlanner.Source> sources =
-                        BookmarkSubscriptionPlanner.plan(mBookmarks.get());
+                List<BookmarkSubscriptionPlanner.Source> sources = mPlanner.apply(mBookmarks.get());
                 mHandler.post(() -> {
                     mBookmarkCount = 0;
                     for (BookmarkSubscriptionPlanner.Source source : sources) {
@@ -119,10 +129,12 @@ public final class BookmarkSubscriptionTest {
             BookmarkSubscriptionPlanner.Source source = mQueue.removeFirst();
             ListUrlBuilder builder = source.createBuilder();
             EhRequest request = new EhRequest()
+                    .setBackground(true)
                     .setMethod(EhClient.METHOD_GET_GALLERY_LIST)
-                    .setArgs(builder.buildWithoutRatingFilter(), builder.getMode(), true, source.isMergedUploaderSearch(),
+                    .setArgs(SearchRating.withoutServerFilter(builder.buildWithoutRatingFilter()),
+                            builder.getMode(), true, source.isMergedUploaderSearch(),
                             Math.max(Settings.getPersistentMinRatingHundredths(),
-                                    builder.getSubscriptionMinRatingHundredths()), true)
+                                    builder.getSubscriptionMinRatingHundredths()), false, null, null, true)
                     .setCallback(new EhClient.Callback<GalleryListParser.Result>() {
                         private boolean mCompleted;
                         private void complete(boolean failed) {

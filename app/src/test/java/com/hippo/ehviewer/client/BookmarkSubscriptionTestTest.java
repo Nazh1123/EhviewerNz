@@ -62,6 +62,10 @@ public class BookmarkSubscriptionTestTest {
         for (EhRequest request : requests) {
             assertEquals(EhClient.METHOD_GET_GALLERY_LIST, request.getMethod());
             assertEquals(true, request.getArgs()[2]);
+            // Same first-page shape as a background check: no extra page, prepared display, background budget.
+            assertEquals(false, request.getArgs()[5]);
+            assertEquals(true, request.getArgs()[8]);
+            assertTrue(request.isBackground());
         }
         requests.get(0).getCallback().onSuccess(null);
         assertTrue(runner.isRunning());
@@ -82,6 +86,15 @@ public class BookmarkSubscriptionTestTest {
         requests.get(2).getCallback().onFailure(new Exception("offline"));
         requests.get(3).getCallback().onSuccess(null);
         assertTrue(BookmarkSubscriptionTest.getLastResult().failed());
+    }
+
+    @Test public void tagBookmarksArePlannedSeparatelyLikeTheRealCheck() {
+        BookmarkSubscriptionTest runner = new BookmarkSubscriptionTest(Runnable::run,
+                () -> Arrays.asList(bookmark("female:\"glasses$\""), bookmark("female:\"twintails$\"")),
+                requests::add, clock::get);
+        runner.start();
+        ShadowLooper.idleMainLooper();
+        assertEquals(2, requests.size());
     }
 
     @Test public void zeroBookmarksRemainZeroAndReplacePreviousMeasurement() {
