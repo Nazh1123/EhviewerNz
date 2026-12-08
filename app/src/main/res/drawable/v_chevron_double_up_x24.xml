@@ -5,8 +5,8 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
 
-    <!-- One up chevron: tap for the top of the page -->
+    <!-- Two up chevrons, the double left chevrons turned upward: tap for the top of the page -->
     <path
         android:fillColor="?attr/drawableColorPrimary"
-        android:pathData="M12,8L6,14L7.41,15.41L12,10.83L16.59,15.41L18,14z" />
+        android:pathData="M18,17.59L16.59,19L12,14.42L7.41,19L6,17.59L12,11.59zM18,11L16.59,12.41L12,7.83L7.41,12.41L6,11L12,5z" />
 </vector>

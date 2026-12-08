@@ -243,13 +243,13 @@ final class GalleryDetailQuickActions {
         return root;
     }
 
-    /** A bar pinned to the top that reads "^ Back to top ^" and runs back to top. */
+    /** A bar pinned to the top that reads "^^ Back to top ^^" and runs back to top. */
     private View createTopBar(Context context, @Nullable ColorStateList textColor) {
         Runnable backToTop = () -> mHost.onQuickAction(BACK_TO_TOP);
         TextView text = new TextView(context);
         text.setText(R.string.gallery_detail_back_to_top);
         ImageView[] icons = new ImageView[2];
-        View bar = createPinnedBar(context, textColor, true, R.drawable.v_chevron_up_x24,
+        View bar = createPinnedBar(context, textColor, true, R.drawable.v_chevron_double_up_x24,
                 text, icons, backToTop);
         ((View) text.getParent()).setContentDescription(text.getText());
         mTopBar = bar;
