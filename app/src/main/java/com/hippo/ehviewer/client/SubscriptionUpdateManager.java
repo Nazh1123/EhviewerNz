@@ -18,6 +18,7 @@ import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -503,9 +504,11 @@ public final class SubscriptionUpdateManager {
                     store.migrateUnread(scope, "eh", legacyEh);
                     store.migrateUnread(scope, "bookmark", legacyBookmarks);
                 }
+                // The ledger owns these IDs now; the preference copies would be parsed on every start.
+                if (!legacyEh.isEmpty()) persistGids(KEY_UNREAD_EH_GIDS, Set.of());
+                if (!legacyBookmarks.isEmpty()) persistGids(KEY_UNREAD_BOOKMARK_GIDS, Set.of());
             });
         }
-        mUnread = new Unread(legacyEh, legacyBookmarks, Set.of());
         mRatingPolicy = Settings.getString(KEY_UNREAD_RATING_POLICY, "true:0");
         syncRatingPolicy();
     }
@@ -515,8 +518,9 @@ public final class SubscriptionUpdateManager {
         if (policy.equals(mRatingPolicy)) return;
         mRatingPolicy = policy;
         mUnreadGeneration++;
-        if (!mUnread.eh.isEmpty()) persistGids(KEY_UNREAD_EH_GIDS, Set.of());
-        if (!mUnread.bookmarks.isEmpty()) persistGids(KEY_UNREAD_BOOKMARK_GIDS, Set.of());
+        // Unmigrated legacy IDs were recorded under the previous rating policy.
+        persistGids(KEY_UNREAD_EH_GIDS, Set.of());
+        persistGids(KEY_UNREAD_BOOKMARK_GIDS, Set.of());
         mUnread = Unread.EMPTY;
         mUnreadScope = null;
         Settings.putString(KEY_UNREAD_RATING_POLICY, policy);
@@ -576,6 +580,7 @@ public final class SubscriptionUpdateManager {
     /**
      * Returns fresh update-check data without consuming it for the other entry points.
      */
+    @VisibleForTesting
     @Nullable
     public RecentCheckResult getRecentCheckResult(int mode) {
         syncRatingPolicy();
@@ -583,6 +588,7 @@ public final class SubscriptionUpdateManager {
     }
 
     /** Explicit reuse keeps the last completed display, regardless of changed browsing conditions. */
+    @VisibleForTesting
     @Nullable
     public RecentCheckResult getReusableCheckResult(int mode) {
         syncRatingPolicy();
@@ -666,6 +672,7 @@ public final class SubscriptionUpdateManager {
         Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L);
     }
 
+    @VisibleForTesting
     @NonNull
     public Snapshot getSnapshot() {
         syncRatingPolicy();
@@ -682,6 +689,7 @@ public final class SubscriptionUpdateManager {
     }
 
     /** Copies the same GIDs counted by the sidebar before opening clears its badge. */
+    @VisibleForTesting
     @NonNull
     public Set<Long> getUnreadGalleryGids(int mode) {
         syncRatingPolicy();
@@ -821,6 +829,7 @@ public final class SubscriptionUpdateManager {
     }
 
     /** Compatibility display adapter; matching uses query-local SQLite state. */
+    @VisibleForTesting
     public static GallerySeenState getEhDisplayBaseline() {
         try (SearchUpdateStore store = SearchUpdateStore.open()) {
             return store.read(SubscriptionSearchContext.key(), "eh-subscription").displayWatermark();
@@ -1156,10 +1165,5 @@ public final class SubscriptionUpdateManager {
         long intervalCheckTime = lastCheckTime > 0L
                 ? lastCheckTime + Settings.getAutoSubscriptionUpdateIntervalMillis() : 0L;
         return Math.max(intervalCheckTime, cancelRetryNotBeforeTime);
-    }
-
-    static boolean isCheckResultFresh(long cachedRealtime, long nowRealtime) {
-        return cachedRealtime >= 0L && nowRealtime >= cachedRealtime
-                && nowRealtime - cachedRealtime <= CHECK_REUSE_WINDOW_MS;
     }
 }
