@@ -11,5 +11,5 @@
     <string name="range_download_busy">갤러리를 수정하거나 업데이트하는 중입니다. 완료 후 다시 시도하세요.</string>
     <string name="range_download_missing_pages">갤러리의 페이지 수를 아직 불러오지 못했습니다. 잠시 후 다시 시도하세요.</string>
     <string name="range_download_no_pages">이 범위에 읽을 수 있는 다운로드된 페이지가 없습니다.</string>
-    <string name="range_reader_progress">다운로드 %1$d/%2$d · 페이지 %3$d/%4$d</string>
+    <string name="range_reader_progress">%1$d/%2$d · 페이지 %3$d/%4$d</string>
 </resources>

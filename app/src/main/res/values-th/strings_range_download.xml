@@ -11,5 +11,5 @@
     <string name="range_download_busy">กำลังแก้ไขหรืออัปเดตแกลเลอรี โปรดลองใหม่เมื่อเสร็จสิ้น</string>
     <string name="range_download_missing_pages">ยังไม่ได้โหลดจำนวนหน้าของแกลเลอรี โปรดลองใหม่สักครู่</string>
     <string name="range_download_no_pages">ไม่มีหน้าที่ดาวน์โหลดและอ่านได้ในช่วงนี้</string>
-    <string name="range_reader_progress">ดาวน์โหลด %1$d/%2$d · หน้า %3$d/%4$d</string>
+    <string name="range_reader_progress">%1$d/%2$d · หน้า %3$d/%4$d</string>
 </resources>

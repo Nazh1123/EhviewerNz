@@ -1915,11 +1915,14 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                     && mGalleryProvider != null) {
                 int format = mRangeReaderMode ? R.string.range_reader_progress
                         : R.string.gallery_update_reader_progress;
+                // The counter is marked with a language-neutral icon instead of a translated word.
                 mProgress.setText(com.hippo.ehviewer.widget.ReaderProgressText.centerSeparator(
                         getString(format,
                         mCurrentIndex + 1, mSize,
                         mGalleryProvider.getSourcePage(mCurrentIndex) + 1,
-                        mGalleryProvider.getSourcePageCount())));
+                        mGalleryProvider.getSourcePageCount()),
+                        androidx.appcompat.content.res.AppCompatResources.getDrawable(this,
+                                mRangeReaderMode ? R.drawable.v_download_x24 : R.drawable.v_updatable_x24)));
             } else {
                 mProgress.setText((mCurrentIndex + 1) + "/" + mSize);
             }

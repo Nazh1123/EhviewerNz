@@ -11,5 +11,5 @@
     <string name="range_download_busy">La galería se está modificando o actualizando. Reinténtalo cuando termine.</string>
     <string name="range_download_missing_pages">Aún no se ha cargado el número de páginas de la galería. Reinténtalo en unos instantes.</string>
     <string name="range_download_no_pages">No hay páginas descargadas que puedan leerse en este intervalo.</string>
-    <string name="range_reader_progress">Descargadas %1$d/%2$d · pág. %3$d/%4$d</string>
+    <string name="range_reader_progress">%1$d/%2$d · pág. %3$d/%4$d</string>
 </resources>

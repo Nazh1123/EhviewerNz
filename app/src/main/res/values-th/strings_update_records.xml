@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="gallery_update_page_count">อัปเดต %1$d หน้า</string>
     <string name="gallery_update_all_pages_reusable">ทุกหน้าในการอัปเดตครั้งนี้มีรูปภาพในเครื่องที่นำกลับมาใช้ได้</string>
     <string name="gallery_update_pages_unavailable">ขณะนี้ไม่มีรูปภาพในเครื่องจากการอัปเดตครั้งนี้ที่เปิดอ่านได้</string>
     <string name="gallery_update_log_additions_unknown">ตัวระบุหน้าบางส่วนในเวอร์ชันล่าสุดที่อยู่ในเครื่องขาดหายไป จึงยังระบุหน้าที่อัปเดตไม่ได้</string>
@@ -14,20 +13,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">แกลเลอรี GID %1$d ไม่มีโทเค็นที่บันทึกไว้ จึงโหลดรายละเอียดไม่ได้</string>
     <string name="settings_gallery_update_record_limit">จำนวนบันทึกการอัปเดต</string>
-    <string name="gallery_read_updates">อ่านเฉพาะส่วนที่อัปเดต</string>
+    <string name="gallery_read_updates">อ่านส่วนที่อัปเดต</string>
     <string name="gallery_update_log">บันทึกการอัปเดต</string>
     <string name="gallery_update_log_time">อัปเดตเมื่อ</string>
     <string name="gallery_update_log_target">แกลเลอรีเป้าหมาย: %1$d</string>
     <string name="gallery_update_log_legacy_notice">บันทึกเก่านี้ไม่ได้เก็บตัวระบุหน้าไว้ จึงเปิดหน้าที่อัปเดตไม่ได้</string>
     <string name="gallery_update_log_no_added">การอัปเดตครั้งนี้ไม่มีหน้าให้อ่าน</string>
-    <string name="gallery_update_log_added">หน้าที่อัปเดต:</string>
+    <string name="gallery_update_log_added">เพิ่ม:</string>
     <string name="gallery_update_log_deleted">ลบ:</string>
     <string name="gallery_update_log_none">ไม่มี</string>
     <string name="gallery_update_log_incomplete">ข้อมูลหน้าไม่ครบ จึงระบุหน้าที่อัปเดตหรือถูกลบได้ไม่แน่นอน</string>
     <string name="gallery_update_log_versions">ดูประวัติลำดับเวอร์ชัน</string>
     <string name="gallery_update_log_loading">กำลังโหลดบันทึกการอัปเดต…</string>
     <string name="gallery_update_log_unavailable">บันทึกการอัปเดตไม่พร้อมใช้งานแล้ว</string>
-    <string name="gallery_update_reader_progress">อัปเดต %1$d/%2$d · หน้า %3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">%1$d/%2$d · หน้า %3$d/%4$d</string>
     <string name="gallery_update_finalizing">กำลังดำเนินการอัปเดตแกลเลอรีให้เสร็จ</string>
     <string name="gallery_update_finalization_failed">ดาวน์โหลดเสร็จแล้ว แต่ดำเนินการอัปเดตขั้นสุดท้ายไม่สำเร็จ ลองใหม่จากหน้ารายละเอียดแกลเลอรี</string>
     <string-array name="gallery_update_record_limit_entries">

@@ -34,10 +34,13 @@ public class ReaderProgressTextTest {
         header.addView(clock, new ViewGroup.MarginLayoutParams(20, 20));
         ReflectionHelpers.callInstanceMethod(header, "onFinishInflate");
 
+        for (boolean withIcon : new boolean[]{false, true})
         for (int width : new int[]{360, 721}) {
-            for (String text : new String[]{"更新 1/12 · p20/144", "更新 12/12 · p144/144",
-                    "Updates 1/1234 · p9/9999", "更新 1/2 · p99999/99999"}) {
-                progress.setText(ReaderProgressText.centerSeparator(text));
+            for (String text : new String[]{"1/12 · p20/144", "12/12 · p144/144",
+                    "Updates 1/1234 · p9/9999", "1/2 · p99999/99999"}) {
+                progress.setText(ReaderProgressText.centerSeparator(text, withIcon
+                        ? androidx.appcompat.content.res.AppCompatResources.getDrawable(
+                                header.getContext(), R.drawable.v_updatable_x24) : null));
                 header.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.AT_MOST));
                 header.layout(0, 0, width, header.getMeasuredHeight());

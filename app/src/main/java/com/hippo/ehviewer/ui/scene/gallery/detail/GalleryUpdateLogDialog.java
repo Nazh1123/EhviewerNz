@@ -300,21 +300,26 @@ final class GalleryUpdateLogDialog {
         String prefix = number + ". " + time;
         if (record.isFailure()) return prefix + " · " + context.getString(R.string.gallery_update_error_log);
         if (!record.complete) return prefix + " · " + context.getString(R.string.gallery_update_history_incomplete);
-        SpannableStringBuilder name = new SpannableStringBuilder(prefix + "   ");
-        int addedStart = name.length();
-        if (record.showsLocalCoverage()) {
-            name.append(context.getString(R.string.gallery_update_page_count, record.addedPages.length));
-        } else {
-            name.append("+").append(record.hasKnownAdditions() ? Integer.toString(record.addedPages.length) : "—");
+        SpannableStringBuilder name = new SpannableStringBuilder(prefix);
+        boolean additionsKnown = record.showsLocalCoverage() || record.hasKnownAdditions();
+        // A known zero count is hidden; an unknown count stays visible as "—".
+        if (!additionsKnown || record.addedPages.length > 0) {
+            appendCount(name, "   ", "+" + (additionsKnown ? record.addedPages.length : "—"),
+                    context.getColor(R.color.deep_green_600));
         }
-        name.setSpan(new ForegroundColorSpan(context.getColor(R.color.deep_green_600)),
-                addedStart, name.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        name.append(" ");
-        int deletedStart = name.length();
-        name.append("-").append(record.hasKnownDeletions() ? Integer.toString(record.deletedPages.length) : "—");
-        name.setSpan(new ForegroundColorSpan(context.getColor(R.color.red_500)),
-                deletedStart, name.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (!record.hasKnownDeletions() || record.deletedPages.length > 0) {
+            appendCount(name, name.length() > prefix.length() ? " " : "   ",
+                    "-" + (record.hasKnownDeletions() ? record.deletedPages.length : "—"),
+                    context.getColor(R.color.red_500));
+        }
         return name;
+    }
+
+    private static void appendCount(SpannableStringBuilder text, String gap, String count, int color) {
+        text.append(gap);
+        int start = text.length();
+        text.append(count);
+        text.setSpan(new ForegroundColorSpan(color), start, text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private static void section(Context context, LinearLayout content, String title,
