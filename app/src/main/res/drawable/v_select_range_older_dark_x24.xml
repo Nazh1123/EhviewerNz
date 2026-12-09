@@ -9,7 +9,7 @@
 
     <path
         android:fillColor="@color/primary_drawable_dark"
-        android:pathData="M3 4.5V7.5H6V4.5ZM17 4H19V16H21L18 20 15 16H17ZM7.5 5H14V7H7.5ZM5 17H14V19H5ZM5 11H14V13H5Z"
+        android:pathData="M3 4.5V7.5H6V4.5ZM17 5H19V16H21L18 20 15 16H17ZM7.5 5H14V7H7.5ZM5 17H14V19H5ZM5 11H14V13H5Z"
         android:fillType="evenOdd" />
 
 </vector>

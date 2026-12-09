@@ -10,7 +10,7 @@
             app:showAsAction="always" />
         <item
             android:id="@+id/action_clear_read"
-            android:icon="@drawable/v_delete_sweep_dark_x24"
+            android:icon="@drawable/v_clear_read_dark_x24"
             android:title="@string/watch_later_clear_read"
             app:showAsAction="always" />
         <item
