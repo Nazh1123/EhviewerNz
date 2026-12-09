@@ -65,6 +65,10 @@ object TranslationLanguages {
         else -> source
     }
 
+    /** Chinese and Japanese typesetting may keep a vertical source bubble vertical. Modern Korean
+     * and alphabetic or Brahmic targets read horizontally, whatever the source direction. */
+    fun verticalTarget(code: String): Boolean = Locale.forLanguageTag(code).language in setOf("zh", "ja")
+
     fun lineSeparator(source: String): String = if (source in setOf("en", "ko", AUTO_SOURCE)) " " else ""
 
     fun sampleText(source: String): String = when (source) {

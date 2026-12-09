@@ -88,6 +88,40 @@ class RendererLayoutTest {
             }
     }
 
+    @Test fun onlyChineseAndJapaneseTargetsKeepTheSourceDirection() {
+        for (backend in TranslationBackend.entries) for (target in TranslationLanguages.targets(backend)) {
+            val render = TranslationOptions(backend = backend, target = target).engineConfig().render
+            val vertical = target.substringBefore('-') in setOf("zh", "ja")
+            assertEquals("$backend $target", if (vertical) TextOrientation.AUTO else TextOrientation.HORIZONTAL,
+                render.orientation)
+            assertEquals("$backend $target", !vertical, render.keepWords)
+        }
+    }
+
+    @Test fun verticalSourceColumnReadsHorizontallyForNonChineseJapaneseTargets() {
+        // One narrow column of vertical Japanese text, as OCR groups it.
+        val column = TextRegion(listOf(TextLine(listOf(Pt(185f, 100f), Pt(215f, 100f), Pt(215f, 300f), Pt(185f, 300f)), 1f)
+            .apply { text = "こんにちは" }), "v", 0f, 200f, 200f, 30f, 200f)
+        for ((target, text) in listOf("en" to "Hello there friend", "fr" to "Bonjour mon ami",
+            "ko" to "안녕하세요 친구", "zh-CN" to "你好朋友今天", "ja" to "こんにちは友達")) {
+            column.translatedText = text
+            val cfg = TranslationOptions(target = target).engineConfig().render
+            val page = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+            val result = Renderer.render(page, listOf(column), cfg)
+            try {
+                var left = result.width; var top = result.height; var right = -1; var bottom = -1
+                for (y in 0 until result.height) for (x in 0 until result.width) if (result.getPixel(x, y) != Color.WHITE) {
+                    left = minOf(left, x); right = maxOf(right, x); top = minOf(top, y); bottom = maxOf(bottom, y)
+                }
+                assertTrue("$target must draw text", right >= left)
+                val width = right - left + 1; val height = bottom - top + 1
+                if (TranslationLanguages.verticalTarget(target))
+                    assertTrue("$target keeps a vertical column: ${width}x$height", height > width * 2)
+                else assertTrue("$target must not stack letters vertically: ${width}x$height", width * 2 > height)
+            } finally { result.recycle(); page.recycle() }
+        }
+    }
+
     @Test fun compositionResolvesBackgroundColorAfterLayoutPreparation() {
         val regions = listOf(region(20f, "h", 0f, "Hello"))
         val cfg = RenderConfig(fontBorder = false, colorMode = "auto")

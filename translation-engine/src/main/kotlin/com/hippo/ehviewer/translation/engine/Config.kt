@@ -45,4 +45,6 @@ data class RenderConfig(
     val fontSizeMax: Int = 60,
     val fontScale: Float = 0.85f,
     val tateChuYoko: Boolean = true,
+    /** Space-separated target scripts keep words whole when a smaller font allows it. */
+    val keepWords: Boolean = false,
 )

@@ -277,6 +277,70 @@ class ApiTranslatorTest {
         }
     }
 
+    private fun lastUserContent(server: MockWebServer): String =
+        JSONObject(server.takeRequest(1, TimeUnit.SECONDS)!!.body.readUtf8()).getJSONArray("messages")
+            .let { it.getJSONObject(it.length() - 1).getString("content") }
+
+    @Test fun shiftedRegionIdsAreRetriedOneSourceAtATimeBeforeAnyCheckpoint() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            // b and c were merged, so d's translation arrived as region 3 and region 4 is missing.
+            server.enqueue(sampleResponse("<|1|>甲\n<|2|>乙丙\n<|3|>丁"))
+            for (text in listOf("甲", "乙", "丙", "丁")) server.enqueue(sampleResponse("<|1|>$text"))
+            ApiTranslator(options(server)).use { translator ->
+                val checkpoints = mutableListOf<Map<Int, String>>()
+                val result = translator.translateDetailed(listOf("a", "b", "c", "d")) { checkpoints.add(it) }
+                assertEquals(listOf("甲", "乙", "丙", "丁"), result.translations)
+                assertEquals(emptySet<Int>(), result.missingIndices)
+                assertNull(result.error)
+                assertEquals("The shifted reply must never be checkpointed",
+                    listOf(mapOf(0 to "甲"), mapOf(1 to "乙"), mapOf(2 to "丙"), mapOf(3 to "丁")), checkpoints)
+                assertEquals(Usage(100, 40), result.usage)
+            }
+            assertEquals(5, server.requestCount)
+            assertEquals(listOf("<|1|>a\n<|2|>b\n<|3|>c\n<|4|>d", "<|1|>a", "<|1|>b", "<|1|>c", "<|1|>d"),
+                List(5) { lastUserContent(server) })
+        }
+    }
+
+    @Test fun isolatedRetryThatStillFailsLeavesOnlyThatRegionMissing() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("<|1|>甲\n<|2|>乙丙"))
+            server.enqueue(sampleResponse("<|1|>甲"))
+            // The reader protocol still requires the marker for a single region.
+            server.enqueue(sampleResponse("乙"))
+            server.enqueue(sampleResponse("<|1|>丙"))
+            ApiTranslator(options(server)).use { translator ->
+                val checkpoints = mutableListOf<Map<Int, String>>()
+                val result = translator.translateDetailed(listOf("a", "b", "c")) { checkpoints.add(it) }
+                assertEquals(listOf("甲", "b", "丙"), result.translations)
+                assertEquals(setOf(1), result.missingIndices)
+                assertNotNull(result.error)
+                assertEquals(listOf(mapOf(0 to "甲"), mapOf(2 to "丙")), checkpoints)
+            }
+            assertEquals(4, server.requestCount)
+        }
+    }
+
+    @Test fun shiftedBatchInsideABudgetSplitIsolatesOnlyThatHalf() = runBlocking<Unit> {
+        MockWebServer().use { server ->
+            server.enqueue(sampleResponse("<|1|>truncated", "length"))
+            server.enqueue(sampleResponse("<|1|>甲\n<|2|>乙"))
+            server.enqueue(sampleResponse("<|1|>丙丁"))
+            server.enqueue(sampleResponse("<|1|>丙"))
+            server.enqueue(sampleResponse("<|1|>丁"))
+            ApiTranslator(options(server)).use { translator ->
+                val checkpoints = mutableListOf<Map<Int, String>>()
+                val result = translator.translateDetailed(listOf("a", "b", "c", "d")) { checkpoints.add(it) }
+                assertEquals(listOf("甲", "乙", "丙", "丁"), result.translations)
+                assertNull(result.error)
+                assertEquals(listOf(mapOf(0 to "甲", 1 to "乙"), mapOf(2 to "丙"), mapOf(3 to "丁")), checkpoints)
+            }
+            assertEquals(5, server.requestCount)
+            assertEquals(listOf("<|1|>a\n<|2|>b\n<|3|>c\n<|4|>d", "<|1|>a\n<|2|>b", "<|1|>c\n<|2|>d", "<|1|>c", "<|1|>d"),
+                List(5) { lastUserContent(server) })
+        }
+    }
+
     @Test fun doubledClosingMarkerIsRemovedBeforeTheApiCheckpoint() = runBlocking<Unit> {
         MockWebServer().use { server ->
             server.enqueue(sampleResponse("<|1>>你好。\n<|2|>> 引用"))

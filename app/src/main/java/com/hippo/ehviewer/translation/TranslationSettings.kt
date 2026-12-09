@@ -6,6 +6,8 @@ import com.hippo.ehviewer.translation.engine.EngineConfig
 import com.hippo.ehviewer.translation.engine.OcrConfig
 import com.hippo.ehviewer.translation.engine.TranslatorConfig
 import com.hippo.ehviewer.translation.engine.InpainterConfig
+import com.hippo.ehviewer.translation.engine.RenderConfig
+import com.hippo.ehviewer.translation.engine.TextOrientation
 import okhttp3.HttpUrl
 
 enum class TranslationBackend { NATIVE_LLM, ML_KIT, LLM_API }
@@ -85,6 +87,9 @@ data class TranslationOptions(
     fun engineConfig() = EngineConfig(
         ocr = OcrConfig(),
         inpainter = InpainterConfig(method = if (inpaint) "aot" else "boxfill"),
+        // Rendering only; prepared pages and translation identities are unaffected.
+        render = if (TranslationLanguages.verticalTarget(target)) RenderConfig()
+            else RenderConfig(orientation = TextOrientation.HORIZONTAL, keepWords = true),
         translator = TranslatorConfig(fromLangName = sourceLanguageName(), toLangName = targetLanguageName()),
     )
 }
