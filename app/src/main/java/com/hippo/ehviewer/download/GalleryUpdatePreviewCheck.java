@@ -12,7 +12,9 @@ import com.hippo.ehviewer.client.EhUrl;
 import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.PreviewSet;
+import com.hippo.ehviewer.client.exception.ParseException;
 import com.hippo.ehviewer.client.parser.GalleryDetailParser;
+import com.hippo.ehviewer.client.parser.GalleryMultiPageViewerParser;
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.spider.SpiderQueen;
@@ -26,7 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 import org.jsoup.Jsoup;
 import org.json.JSONArray;
@@ -49,6 +53,9 @@ public final class GalleryUpdatePreviewCheck {
         int totalPages() { return range != null ? range.totalPages : gallery.pages; }
     }
     private static final Map<Long, GalleryUpdatePreviewCheck> confirmed = new HashMap<>();
+    private static final Pattern P_TOKEN = Pattern.compile("[0-9a-f]{10}");
+    // Remembered for the process lifetime so each comparison does not repeat a refused request.
+    private static final Set<String> MPV_UNAVAILABLE_HOSTS = ConcurrentHashMap.newKeySet();
     private final Context context;
     private final GalleryInfo source;
     private final GalleryDetail target;
@@ -290,10 +297,20 @@ public final class GalleryUpdatePreviewCheck {
             if (GalleryUpdateRecord.hasTokens(info, range)) return info;
             if (covered(info, 0, selected)) next = 1;
         }
+        boolean triedMultiPageViewer = false;
         // Older local metadata can be missing an entire preview page. The site can also
         // change its page size, so only skip a request when all its positions are known.
         while (next == 0 || next < info.previewPages) {
             if (cancelled) throw new CancellationException();
+            // The multi-page viewer lists every page identity in one request. Use it only when it
+            // replaces at least two preview pages; a single missing page keeps the smaller request.
+            if (!triedMultiPageViewer && uncoveredPreviewPages(info, next, selected) >= 2) {
+                triedMultiPageViewer = true;
+                if (fetchMultiPageViewer(info, expectedRangeTotal)
+                        && GalleryUpdateRecord.hasTokens(info, range)) {
+                    return info;
+                }
+            }
             if (next == 0 || !covered(info, next, selected)) {
                 try {
                     report(gallery.gid, next + 1, Math.max(next + 1, info.previewPages));
@@ -312,6 +329,16 @@ public final class GalleryUpdatePreviewCheck {
         return info;
     }
 
+    /** Preview pages from {@code from} still to request; 0 while the preview layout is unknown. */
+    private static int uncoveredPreviewPages(SpiderInfo info, int from, int[] selected) {
+        if (info.previewPages <= 0 || info.previewPerPage <= 0) return 0;
+        int count = 0;
+        for (int page = from; page < info.previewPages; page++) {
+            if (page == 0 || !covered(info, page, selected)) count++;
+        }
+        return count;
+    }
+
     private static boolean covered(SpiderInfo info, int index, int[] selected) {
         if (info.previewPerPage <= 0) return false;
         int start = index * info.previewPerPage;
@@ -328,6 +355,49 @@ public final class GalleryUpdatePreviewCheck {
             }
         }
         return true;
+    }
+
+    /**
+     * Fill every page identity from the multi-page viewer. Returns false, leaving {@code info}
+     * unchanged, when the viewer is unavailable or disagrees with the known page count.
+     */
+    private boolean fetchMultiPageViewer(SpiderInfo info, int expectedRangeTotal) throws Exception {
+        String host = EhUrl.getHost();
+        if (MPV_UNAVAILABLE_HOSTS.contains(host)) return false;
+        Call request = EhApplication.getBrowsingOkHttpClient(context).newCall(new EhRequestBuilder(
+                EhUrl.getGalleryMultiPageViewerUrl(info.gid, info.token),
+                EhUrl.getGalleryDetailUrl(info.gid, info.token)).build());
+        call = request;
+        try {
+            if (cancelled) throw new CancellationException();
+            List<String> tokens;
+            try (Response response = request.execute()) {
+                if (!response.isSuccessful() || response.body() == null) return false;
+                tokens = GalleryMultiPageViewerParser.parsePToken(response.body().string());
+            } catch (ParseException e) {
+                // Accounts without viewer access receive a page without the image list.
+                MPV_UNAVAILABLE_HOSTS.add(host);
+                return false;
+            }
+            int pages = tokens.size();
+            if (pages == 0 || (info.pages > 0 && pages != info.pages)
+                    || (expectedRangeTotal > 0 && pages != expectedRangeTotal)) {
+                return false;
+            }
+            if (pages != info.pages) info.pTokenMap.clear();
+            info.pages = pages;
+            for (int i = 0; i < pages; i++) {
+                String token = tokens.get(i);
+                if (token != null && P_TOKEN.matcher(token).matches()) info.pTokenMap.put(i, token);
+            }
+            return true;
+        } catch (IOException e) {
+            if (cancelled) throw new CancellationException();
+            android.util.Log.w("GalleryUpdatePreview", "Multi-page viewer unavailable for " + info.gid, e);
+            return false;
+        } finally {
+            call = null;
+        }
     }
 
     private void fetch(SpiderInfo info, int page, int expectedRangeTotal) throws Exception {

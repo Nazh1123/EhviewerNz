@@ -24,6 +24,8 @@ import androidx.annotation.Nullable;
 import androidx.annotation.UiThread;
 
 import com.hippo.beerbelly.SimpleDiskCache;
+import com.hippo.ehviewer.client.EhRequestBuilder;
+import com.hippo.ehviewer.client.EhUrl;
 import com.hippo.streampipe.InputStreamPipe;
 import com.hippo.streampipe.OutputStreamPipe;
 
@@ -49,6 +51,7 @@ public class ConacoTask<V> {
     private final WeakReference<Unikery<V>> mUnikeryWeakReference;
     private final String mKey;
     private final String mUrl;
+    private final String mReferer;
     private final DataContainer mDataContainer;
     private final boolean mUseMemoryCache;
     private final boolean mUseDiskCache;
@@ -73,6 +76,7 @@ public class ConacoTask<V> {
         mUnikeryWeakReference = new WeakReference<>(builder.mUnikery);
         mKey = builder.mKey;
         mUrl = builder.mUrl;
+        mReferer = builder.mReferer;
         mDataContainer = builder.mDataContainer;
         mUseMemoryCache = builder.mUseMemoryCache;
         mUseDiskCache = builder.mUseDiskCache;
@@ -354,13 +358,54 @@ public class ConacoTask<V> {
             if (mNetworkAdmission != null && !mNetworkAdmission.getAsBoolean()) return null;
             V value;
             InputStream is = null;
+            Response response = null;
             try {
-                // Load it from internet
-                Request request = new Request.Builder().url(mUrl).build();
+                // 雪碧图校验来源。站点首页可以，完整的 /s/ 单页地址会返回 404。
+                String referer = refererFor(mUrl, mReferer);
+                Request request = new EhRequestBuilder(mUrl, referer)
+                        .header("Cache-Control", "no-cache")
+                        .header("Pragma", "no-cache")
+                        .header("Sec-Fetch-Dest", "image")
+                        .header("Sec-Fetch-Mode", "no-cors")
+                        .header("Sec-Fetch-Site", "cross-site")
+                        .build();
                 mCall = mOkHttpClient.newCall(request);
 
-                Response response = mCall.execute();
+                response = mCall.execute();
+                boolean fromCache = response.cacheResponse() != null;
+                boolean fromNetwork = response.networkResponse() != null;
+                // 失败页和 HTML 错误页不能写入磁盘，否则下次会把它们当成图片解码。
+                if (!response.isSuccessful()) {
+                    Log.w(TAG, "Download failed: HTTP " + response.code()
+                            + " cache=" + fromCache + " network=" + fromNetwork
+                            + " referer=" + referer
+                            + " url=" + mUrl
+                            + " body=" + previewBody(response));
+                    return null;
+                }
                 ResponseBody body = response.body();
+                if (body == null) {
+                    Log.w(TAG, "Download failed: empty body for " + mUrl);
+                    return null;
+                }
+                MediaType contentType = body.contentType();
+                // 只拒绝明确的文本响应（HTML 错误页、JSON）。部分图床不带类型或给 octet-stream，仍按图片处理。
+                if (isTextResponse(contentType)) {
+                    String bodyPreview = "";
+                    try {
+                        String text = body.string();
+                        bodyPreview = text.length() > 180 ? text.substring(0, 180) : text;
+                    } catch (Exception ignored) {
+                        bodyPreview = "<unreadable>";
+                    }
+                    Log.w(TAG, "Download failed: unexpected Content-Type "
+                            + (contentType != null ? contentType : "null")
+                            + " cache=" + fromCache + " network=" + fromNetwork
+                            + " referer=" + referer
+                            + " url=" + mUrl
+                            + " body=" + bodyPreview.replace('\n', ' '));
+                    return null;
+                }
                 is = body.byteStream();
 
                 if (isNotNecessary(this)) {
@@ -419,9 +464,13 @@ public class ConacoTask<V> {
                     return null;
                 }
             } catch (Exception e) {
+                Log.w(TAG, "Download exception for " + mUrl, e);
                 return null;
             } finally {
                 mCall = null;
+                if (is == null && response != null) {
+                    response.close();
+                }
                 try {
                     if (is != null) {
                         is.close();
@@ -429,6 +478,46 @@ public class ConacoTask<V> {
                 } catch (IOException e) {
                     // Ignore
                 }
+            }
+        }
+
+        /** 文本类响应（HTML 错误页、JSON 等）不能当作图片写入磁盘缓存。 */
+        private static boolean isTextResponse(@Nullable MediaType contentType) {
+            if (contentType == null) {
+                return false;
+            }
+            String type = contentType.type();
+            String subtype = contentType.subtype();
+            return "text".equalsIgnoreCase(type)
+                    || subtype.toLowerCase(java.util.Locale.ROOT).contains("json")
+                    || subtype.toLowerCase(java.util.Locale.ROOT).contains("html");
+        }
+
+        /**
+         * hath.network 的 /c 雪碧图只接受站点来源（如 https://e-hentai.org/）。
+         * 其它图片沿用调用方传入的 Referer，没有则退回站点来源。
+         */
+        private static String refererFor(String url, String referer) {
+            if (url != null && url.contains(".hath.network/c")) {
+                return EhUrl.getHost();
+            }
+            if (referer != null && !referer.isEmpty()) {
+                return referer;
+            }
+            return EhUrl.getHost();
+        }
+
+        private static String previewBody(Response response) {
+            ResponseBody body = response.body();
+            if (body == null) {
+                return "<empty>";
+            }
+            try {
+                String text = body.string();
+                text = text.replace('\n', ' ').replace('\r', ' ');
+                return text.length() > 180 ? text.substring(0, 180) : text;
+            } catch (Exception e) {
+                return "<unreadable>";
             }
         }
 
@@ -469,6 +558,7 @@ public class ConacoTask<V> {
         private Unikery<T> mUnikery;
         private String mKey;
         private String mUrl;
+        private String mReferer;
         private DataContainer mDataContainer;
         private boolean mUseMemoryCache = true;
         private boolean mUseDiskCache = true;
@@ -512,6 +602,15 @@ public class ConacoTask<V> {
 
         public String getUrl() {
             return mUrl;
+        }
+
+        public Builder<T> setReferer(String referer) {
+            mReferer = referer;
+            return this;
+        }
+
+        public String getReferer() {
+            return mReferer;
         }
 
         public Builder<T> setDataContainer(DataContainer dataContainer) {
