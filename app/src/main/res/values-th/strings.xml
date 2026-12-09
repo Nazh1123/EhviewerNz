@@ -1173,6 +1173,13 @@
     <string name="offline_gallery_no_images">ไม่มีรูปภาพในเครื่องที่ใช้งานได้</string>
     <string name="offline_gallery_previews">ดูตัวอย่างรูปภาพในเครื่อง</string>
     <string name="offline_gallery_local_size">ในเครื่อง: %1$s</string>
+    <string name="local_gallery_notice">- ขณะนี้เป็นแกลเลอรีในเครื่อง -</string>
+    <string name="local_gallery_kind_archive">ไฟล์บีบอัดในเครื่อง</string>
+    <string name="local_gallery_kind_album">อัลบั้มในเครื่อง</string>
+    <string name="local_gallery_imported_at">นำเข้าเมื่อ %1$s</string>
+    <string name="local_gallery_no_tags">แกลเลอรีในเครื่องไม่มีแท็ก</string>
+    <string name="local_gallery_source_unavailable">ไม่สามารถเข้าถึงแหล่งที่มาในเครื่องได้ อาจถูกย้าย ลบ หรือสูญเสียสิทธิ์การเข้าถึง</string>
+    <string name="local_gallery_removed">ถูกนำออกจากรายการดาวน์โหลดแล้ว</string>
     <string name="offline_gallery_local_pages">รูปภาพในเครื่อง %1$d หน้า</string>
     <string name="offline_gallery_saved_rating">คะแนนที่บันทึกไว้</string>
     <string name="settings_fork_category_subscriptions">การสมัครรับข้อมูล</string>

@@ -924,6 +924,13 @@
     <string name="offline_gallery_no_images">No local images available</string>
     <string name="offline_gallery_previews">View local previews</string>
     <string name="offline_gallery_local_size">Local: %1$s</string>
+    <string name="local_gallery_notice">- Currently viewing a local gallery -</string>
+    <string name="local_gallery_kind_archive">Local archive</string>
+    <string name="local_gallery_kind_album">Local album</string>
+    <string name="local_gallery_imported_at">Imported %1$s</string>
+    <string name="local_gallery_no_tags">Local galleries have no tags</string>
+    <string name="local_gallery_source_unavailable">Cannot access the local source. It may have been moved, deleted or lost its permission</string>
+    <string name="local_gallery_removed">Removed from downloads</string>
     <string name="offline_gallery_local_pages">%1$d local pages</string>
     <string name="offline_gallery_saved_rating">Saved rating</string>
     <string name="settings_fork_features">Fork Misc</string>

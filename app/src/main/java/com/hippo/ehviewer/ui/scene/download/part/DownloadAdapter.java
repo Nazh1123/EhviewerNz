@@ -35,6 +35,7 @@ import android.widget.ImageButton;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
@@ -55,6 +56,7 @@ import com.hippo.ehviewer.download.DownloadService;
 import com.hippo.ehviewer.gallery.A7ZipArchive;
 import com.hippo.ehviewer.gallery.LocalFolderCoverStore;
 import com.hippo.ehviewer.gallery.LocalFolderGallerySource;
+import com.hippo.ehviewer.gallery.LocalGalleryKind;
 import com.hippo.ehviewer.gallery.GalleryProcessingProgress;
 import com.hippo.ehviewer.gallery.Pipe;
 import com.hippo.ehviewer.spider.SpiderInfo;
@@ -796,6 +798,13 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         return "local-cover:" + galleryId + ':' + cover.length() + ':' + cover.lastModified();
     }
 
+    /** The archive cover the list already extracted, for pages opened from that row. */
+    @Nullable
+    public static Bitmap peekArchiveThumbnail(@NonNull String archiveUri) {
+        Bitmap bitmap = ARCHIVE_THUMBNAIL_CACHE.get(archiveUri);
+        return bitmap != null && !bitmap.isRecycled() ? bitmap : null;
+    }
+
     private void loadArchiveThumbnail(DownloadHolder holder, Uri archiveUri) {
         String uriString = archiveUri.toString();
         LoadImageView thumb = holder.thumb;
@@ -1218,22 +1227,15 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
 
             if (thumb == v) {
                 DownloadInfo currentInfo = list.get(listPosition);
-                LocalFolderGallerySource folderSource =
-                        LocalFolderGallerySource.parse(currentInfo.archiveUri);
-                if (folderSource != null || (currentInfo.archiveUri != null
-                        && currentInfo.archiveUri.startsWith("content://"))
-                        || DownloadAlbumImporter.Companion.isLocalAlbum(currentInfo)) {
-                    String location = folderSource != null
-                            ? folderSource.treeUri + (folderSource.relativePath.isEmpty()
-                            ? "" : "\n" + folderSource.relativePath)
-                            : currentInfo.archiveUri;
-                    String message = mScene.getString(
-                            R.string.imported_archive_info_message) + "\n\n" + location;
-                    new AlertDialog.Builder(context)
-                            .setTitle(R.string.imported_archive_info_title)
-                            .setMessage(message)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .show();
+                if (LocalGalleryKind.of(currentInfo) != null) {
+                    // Imported galleries open the local detail page: no request, no previews.
+                    Bundle args = new Bundle();
+                    args.putString(GalleryDetailScene.KEY_ACTION,
+                            GalleryDetailScene.ACTION_LOCAL_GALLERY_INFO);
+                    args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, currentInfo);
+                    Announcer announcer = new Announcer(GalleryDetailScene.class).setArgs(args);
+                    announcer.setTranHelper(new EnterGalleryDetailTransaction(thumb));
+                    mScene.startScene(announcer);
                 } else {
                     // Normal behavior for regular downloads
                     Bundle args = new Bundle();

@@ -1159,6 +1159,13 @@
     <string name="offline_gallery_no_images">Aucune image locale disponible</string>
     <string name="offline_gallery_previews">Afficher les aperçus locaux</string>
     <string name="offline_gallery_local_size">Local : %1$s</string>
+    <string name="local_gallery_notice">- Galerie locale -</string>
+    <string name="local_gallery_kind_archive">Archive locale</string>
+    <string name="local_gallery_kind_album">Album local</string>
+    <string name="local_gallery_imported_at">Importé : %1$s</string>
+    <string name="local_gallery_no_tags">Les galeries locales n\'ont pas de tags</string>
+    <string name="local_gallery_source_unavailable">Impossible d\'accéder à la source locale. Elle a peut-être été déplacée, supprimée ou l\'autorisation a été perdue</string>
+    <string name="local_gallery_removed">Retiré des téléchargements</string>
     <string name="offline_gallery_local_pages">%1$d pages locales</string>
     <string name="offline_gallery_saved_rating">Note enregistrée</string>
     <string name="settings_fork_category_subscriptions">Abonnements</string>
