@@ -1111,11 +1111,9 @@
     <string name="offline_gallery_no_images">利用可能なローカル画像はありません</string>
     <string name="offline_gallery_previews">ローカルのプレビューを表示</string>
     <string name="offline_gallery_local_size">ローカル：%1$s</string>
-    <string name="local_gallery_notice">- 現在はローカルギャラリーです -</string>
+    <string name="local_gallery_notice">- ローカルギャラリー -</string>
     <string name="local_gallery_kind_archive">ローカルアーカイブ</string>
     <string name="local_gallery_kind_album">ローカルアルバム</string>
-    <string name="local_gallery_imported_at">インポート：%1$s</string>
-    <string name="local_gallery_no_tags">ローカルギャラリーにはタグがありません</string>
     <string name="local_gallery_source_unavailable">ローカルの保存元にアクセスできません。移動、削除、または権限が失われた可能性があります</string>
     <string name="local_gallery_removed">ダウンロード一覧から削除されました</string>
     <string name="offline_gallery_local_pages">ローカル画像 %1$d ページ</string>

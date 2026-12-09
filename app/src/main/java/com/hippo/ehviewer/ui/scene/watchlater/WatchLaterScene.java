@@ -47,7 +47,14 @@ import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.EhCacheKeyFactory;
 import com.hippo.ehviewer.client.EhUtils;
 import com.hippo.ehviewer.dao.WatchLaterInfo;
+import com.hippo.ehviewer.gallery.LocalGalleryKind;
 import com.hippo.ehviewer.gallery.ReadingHistory;
+import com.hippo.ehviewer.dao.DownloadInfo;
+import com.hippo.ehviewer.ui.LocalGalleryLauncher;
+import com.hippo.ehviewer.widget.LocalImageLoader;
+import com.hippo.unifile.UniFile;
+import android.net.Uri;
+import java.io.File;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.GalleryRangeSelection;
 import com.hippo.ehviewer.ui.scene.ToolbarScene;
@@ -346,7 +353,7 @@ public class WatchLaterScene extends ToolbarScene
             toggleSelection(info.gid);
         } else if (holder.thumb.mFailed) {
             // The cover has no built-in retry, which would take over its click listener.
-            holder.thumb.load(EhCacheKeyFactory.getThumbKey(info.gid), info.thumb);
+            loadThumb(holder.thumb, info);
         } else {
             openDetail(info, holder.thumb);
         }
@@ -358,9 +365,45 @@ public class WatchLaterScene extends ToolbarScene
                 && onItemLongClick(mRecyclerView, holder.itemView, position, holder.getItemId());
     }
 
+    /** The imported download this entry was added from, or null for a website gallery. */
+    @Nullable
+    private DownloadInfo findLocalDownload(@NonNull Context context, long gid) {
+        DownloadInfo download = EhApplication.getDownloadManager(context).getDownloadInfo(gid);
+        return LocalGalleryKind.of(download) != null ? download : null;
+    }
+
+    /** Imported entries keep a local file as cover; an archive without one shows its icon. */
+    private void loadThumb(@NonNull LoadImageView thumb, @NonNull WatchLaterInfo info) {
+        UniFile local = localCover(thumb.getContext(), info.thumb);
+        if (local != null) {
+            LocalImageLoader.load(thumb, local);
+        } else if (info.thumb == null && findLocalDownload(thumb.getContext(), info.gid) != null) {
+            thumb.load(R.drawable.v_archive_hh_primary_x48);
+        } else {
+            thumb.load(EhCacheKeyFactory.getThumbKey(info.gid), info.thumb);
+        }
+    }
+
+    @Nullable
+    private static UniFile localCover(@NonNull Context context, @Nullable String thumb) {
+        if (thumb == null) return null;
+        Uri uri = Uri.parse(thumb);
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            return UniFile.fromFile(new File(uri.getPath()));
+        }
+        return "content".equals(uri.getScheme()) ? UniFile.fromUri(context, uri) : null;
+    }
+
     private void startReading(@NonNull WatchLaterInfo info) {
         Context context = getEHContext();
         if (context == null) return;
+        DownloadInfo local = findLocalDownload(context, info.gid);
+        if (local != null) {
+            // Folders and archives open in their own readers, as from the download list.
+            Intent intent = LocalGalleryLauncher.createReadIntent(context, local, ReadingHistory.LIST);
+            if (intent != null) startActivity(intent);
+            return;
+        }
         Intent intent = new Intent(context, GalleryActivity.class);
         intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.LIST);
         intent.setAction(GalleryActivity.ACTION_EH);
@@ -728,7 +771,7 @@ public class WatchLaterScene extends ToolbarScene
         @Override
         public void onBindViewHolder(@NonNull WatchLaterHolder holder, int position) {
             WatchLaterInfo info = mList.get(position);
-            holder.thumb.load(EhCacheKeyFactory.getThumbKey(info.gid), info.thumb);
+            loadThumb(holder.thumb, info);
             holder.title.setText(EhUtils.getSuitableTitle(info));
             holder.uploader.setText(info.uploader);
             holder.rating.setRating(info.rating);

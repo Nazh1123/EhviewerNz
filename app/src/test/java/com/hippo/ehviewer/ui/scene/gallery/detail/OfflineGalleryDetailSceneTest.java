@@ -2149,19 +2149,31 @@ public class OfflineGalleryDetailSceneTest {
         assertNull(EhDB.getHistoryInfo(info.gid));
         assertTrue(ReflectionHelpers.<Boolean>getField(scene, "mOffline"));
         assertEquals("Folder title", text(R.id.title));
-        assertEquals(context.getString(R.string.imported_folder_category), text(R.id.uploader));
+        // The uploader slot names the download label: the default one here.
+        assertEquals(context.getString(R.string.default_download_label_name), text(R.id.uploader));
         assertEquals(context.getString(R.string.imported_folder_category), text(R.id.category));
+        // One information row of plain values: import time, progress, size.
         String imported = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
                 .format(new java.util.Date(info.time));
-        assertEquals(context.getString(R.string.local_gallery_imported_at, imported), text(R.id.posted));
+        assertEquals(imported, text(R.id.language));
         assertEquals("0/2P", text(R.id.pages));
-        assertEquals("", text(R.id.language));
-        assertTrue(text(R.id.offline_notice).startsWith(context.getString(R.string.local_gallery_notice)));
+        assertEquals(View.GONE, ((View) content.findViewById(R.id.posted).getParent()).getVisibility());
+        assertEquals(View.GONE, content.findViewById(R.id.info_more_indicator).getVisibility());
+        assertFalse(content.findViewById(R.id.info).isClickable());
+        assertTrue(text(R.id.offline_notice).startsWith(
+                context.getString(R.string.local_gallery_notice) + "\n\n"));
         assertTrue(text(R.id.offline_notice).contains(directory.getName()));
+        // The action row keeps what works without the website page.
+        for (int id : new int[]{R.id.actions, R.id.watch_later, R.id.similar, R.id.artist, R.id.search_cover}) {
+            assertEquals(View.VISIBLE, content.findViewById(id).getVisibility());
+        }
+        for (int id : new int[]{R.id.rating_group, R.id.heart_group, R.id.share, R.id.torrent,
+                R.id.archiver, R.id.h_h, R.id.range_download}) {
+            assertEquals(View.GONE, content.findViewById(id).getVisibility());
+        }
         // The page follows the reader's own scanner (which cannot map file URIs on a Windows host).
         if (readerCanScan(info)) {
-            assertEquals(context.getString(R.string.offline_gallery_local_size,
-                    android.text.format.Formatter.formatFileSize(context, 300)), text(R.id.size));
+            assertEquals(android.text.format.Formatter.formatFileSize(context, 300), text(R.id.size));
             assertTrue(content.findViewById(R.id.read).isEnabled());
             assertFalse(text(R.id.offline_notice).contains(
                     context.getString(R.string.local_gallery_source_unavailable)));
@@ -2170,8 +2182,8 @@ public class OfflineGalleryDetailSceneTest {
             assertTrue(text(R.id.offline_notice).contains(
                     context.getString(R.string.local_gallery_source_unavailable)));
         }
-        for (int id : new int[]{R.id.previews, R.id.download, R.id.actions, R.id.comments,
-                R.id.favoredTimes, R.id.update_action_card}) {
+        for (int id : new int[]{R.id.previews, R.id.download, R.id.comments, R.id.update_action_card,
+                R.id.tags}) {
             assertEquals(View.GONE, content.findViewById(id).getVisibility());
         }
         assertEquals(0, ((ViewGroup) content.findViewById(R.id.grid_layout)).getChildCount());
@@ -2196,6 +2208,85 @@ public class OfflineGalleryDetailSceneTest {
         scene.onClick(content.findViewById(R.id.read));
         assertEquals(GalleryActivity.ACTION_LOCAL_FOLDER, scene.startedActivity.getAction());
         assertEquals(info.archiveUri, scene.startedActivity.getStringExtra(GalleryActivity.KEY_FILENAME));
+    }
+
+    @Test public void localQuickActionsShowSearchToolsAndALoneLastButtonKeepsItsHeight() throws Exception {
+        openLocal(importedFolder(folderWithImages()));
+        GalleryDetailQuickActions.Host host = ReflectionHelpers.getField(scene, "mQuickActionsHost");
+        for (int action : new int[]{GalleryDetailQuickActions.READ, GalleryDetailQuickActions.WATCH_LATER,
+                GalleryDetailQuickActions.SIMILAR, GalleryDetailQuickActions.ARTIST,
+                GalleryDetailQuickActions.SEARCH_COVER, GalleryDetailQuickActions.SUPER_RESOLUTION,
+                GalleryDetailQuickActions.TRANSLATE}) {
+            assertTrue("action " + action, host.isQuickActionVisible(action));
+        }
+        for (int action : new int[]{GalleryDetailQuickActions.DOWNLOAD, GalleryDetailQuickActions.RATE,
+                GalleryDetailQuickActions.FAVORITE, GalleryDetailQuickActions.SHARE,
+                GalleryDetailQuickActions.RANGE_DOWNLOAD, GalleryDetailQuickActions.REFRESH,
+                GalleryDetailQuickActions.PREVIEWS}) {
+            assertFalse("action " + action, host.isQuickActionVisible(action));
+        }
+
+        // Seven buttons in two columns: the last row holds one button and a spacer.
+        GalleryDetailQuickActions actions = new GalleryDetailQuickActions(host);
+        View root = actions.create(context);
+        root.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1600, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 400, 1600);
+        ViewGroup grid = ReflectionHelpers.getField(actions, "mGrid");
+        ViewGroup first = (ViewGroup) grid.getChildAt(0);
+        ViewGroup last = (ViewGroup) grid.getChildAt(grid.getChildCount() - 1);
+        assertEquals(4, grid.getChildCount());
+        TextView lone = (TextView) last.getChildAt(0);
+        assertEquals(context.getString(R.string.translation_gallery), lone.getText().toString());
+        assertTrue(lone.getHeight() > 0);
+        assertEquals(first.getChildAt(0).getHeight(), lone.getHeight());
+    }
+
+    @Test public void localTagSectionAppearsOnlyWhenTagsExist() throws Exception {
+        DownloadInfo info = importedFolder(folderWithImages());
+        com.hippo.ehviewer.dao.GalleryTags tags = new com.hippo.ehviewer.dao.GalleryTags(info.gid);
+        tags.artist = "someone";
+        EhDB.insertGalleryTags(tags);
+        openLocal(info);
+        assertEquals(View.VISIBLE, content.findViewById(R.id.tags).getVisibility());
+        assertEquals(View.GONE, content.findViewById(R.id.no_tags).getVisibility());
+    }
+
+    @Test public void localPageShowsItsDownloadLabelAndFollowsItsChanges() throws Exception {
+        DownloadInfo info = importedFolder(folderWithImages());
+        info.label = "Comics";
+        openLocal(info);
+        assertEquals("Comics", text(R.id.uploader));
+        info.label = "Moved";
+        scene.onRenameLabel("Comics", "Moved");
+        assertEquals("Moved", text(R.id.uploader));
+        // The uploader marker of an import is no website user to search for.
+        GalleryInfo shown = ReflectionHelpers.getField(scene, "mGalleryInfo");
+        assertNull(shown.uploader);
+    }
+
+    @Test public void watchLaterKeepsLocalCoverAndReopensTheLocalPage() throws Exception {
+        DownloadInfo info = importedFolder(folderWithImages());
+        openLocal(info);
+        scene.onClick(content.findViewById(R.id.watch_later));
+        assertTrue(EhDB.containWatchLater(info.gid));
+        com.hippo.ehviewer.dao.WatchLaterInfo saved = EhDB.getAllWatchLater().get(0);
+        assertNull(saved.uploader);
+        assertFalse(saved.thumb != null && saved.thumb.startsWith("http"));
+
+        // The watch later list passes a plain copy: the page still opens locally, offline.
+        TestScene reopened = new TestScene(context);
+        Bundle args = new Bundle();
+        args.putString(GalleryDetailScene.KEY_ACTION, GalleryDetailScene.ACTION_GALLERY_INFO);
+        args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, saved);
+        ReflectionHelpers.callInstanceMethod(reopened, "handleArgs", ReflectionHelpers.ClassParameter.from(Bundle.class, args));
+        assertTrue(ReflectionHelpers.<Boolean>callInstanceMethod(reopened, "isLocalGallery"));
+        assertEquals(info.archiveUri, ReflectionHelpers.<DownloadInfo>getField(reopened, "mLocalSource").archiveUri);
+        assertNull(EhDB.getHistoryInfo(info.gid));
+
+        scene.onClick(content.findViewById(R.id.watch_later));
+        assertFalse(EhDB.containWatchLater(info.gid));
+        assertTrue(requests.isEmpty());
     }
 
     @Test public void localSummaryLeavesCoverEmptyUntilTheRealCoverIsKnown() throws Exception {
@@ -2229,8 +2320,8 @@ public class OfflineGalleryDetailSceneTest {
         assertTrue(requests.isEmpty());
         assertFalse(ReflectionHelpers.<Boolean>callInstanceMethod(scene, "request"));
         assertTrue(requests.isEmpty());
-        assertEquals(context.getString(R.string.local_gallery_kind_archive), text(R.id.uploader));
-        assertEquals(context.getString(R.string.imported_archive_category), text(R.id.category));
+        assertEquals(context.getString(R.string.default_download_label_name), text(R.id.uploader));
+        assertEquals(context.getString(R.string.local_gallery_kind_archive), text(R.id.category));
         assertEquals("0/5P", text(R.id.pages));
         assertTrue(text(R.id.offline_notice).contains(context.getString(R.string.local_gallery_source_unavailable)));
         assertFalse(content.findViewById(R.id.read).isEnabled());

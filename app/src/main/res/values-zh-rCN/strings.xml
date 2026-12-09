@@ -1251,11 +1251,9 @@
     <string name="offline_gallery_no_images">没有可用的本地图片</string>
     <string name="offline_gallery_previews">查看本地预览</string>
     <string name="offline_gallery_local_size">本地：%1$s</string>
-    <string name="local_gallery_notice">- 当前为本地画廊 -</string>
+    <string name="local_gallery_notice">- 本地画廊 -</string>
     <string name="local_gallery_kind_archive">本地压缩包</string>
     <string name="local_gallery_kind_album">本地相册</string>
-    <string name="local_gallery_imported_at">导入于 %1$s</string>
-    <string name="local_gallery_no_tags">本地画廊无标签信息</string>
     <string name="local_gallery_source_unavailable">无法访问本地来源，可能已被移动、删除或失去访问权限</string>
     <string name="local_gallery_removed">已从下载列表中移除</string>
     <string name="offline_gallery_local_pages">%1$d 页本地图片</string>

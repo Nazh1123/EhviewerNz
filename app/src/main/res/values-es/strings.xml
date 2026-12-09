@@ -1168,8 +1168,6 @@
     <string name="local_gallery_notice">- Galería local -</string>
     <string name="local_gallery_kind_archive">Archivo comprimido local</string>
     <string name="local_gallery_kind_album">Álbum local</string>
-    <string name="local_gallery_imported_at">Importado: %1$s</string>
-    <string name="local_gallery_no_tags">Las galerías locales no tienen etiquetas</string>
     <string name="local_gallery_source_unavailable">No se puede acceder al origen local. Puede que se haya movido, eliminado o perdido el permiso</string>
     <string name="local_gallery_removed">Eliminado de las descargas</string>
     <string name="offline_gallery_local_pages">%1$d páginas locales</string>

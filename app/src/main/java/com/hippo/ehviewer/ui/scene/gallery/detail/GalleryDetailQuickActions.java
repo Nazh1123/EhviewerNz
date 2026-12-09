@@ -444,9 +444,11 @@ final class GalleryDetailQuickActions {
             inRow++;
         }
         if (row != null && inRow < COLUMNS) {
-            // Keep a lone last button in the left column.
+            // Keep a lone last button in the left column. The spacer must also match the row's
+            // height: with one fixed-height child, a wrap_content row takes the height of its
+            // non-matching children (0 here) and squeezes the lone button out of sight.
             row.addView(new View(grid.getContext()), new LinearLayout.LayoutParams(
-                    0, 0, COLUMNS - inRow));
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, COLUMNS - inRow));
         }
     }
 

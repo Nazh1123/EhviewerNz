@@ -181,7 +181,10 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.text.DateFormat;
@@ -539,7 +542,16 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             return false;
         }
         android.os.Parcelable passed = args.getParcelable(KEY_GALLERY_INFO);
-        if (!(passed instanceof DownloadInfo download) || LocalGalleryKind.of(download) == null) {
+        DownloadInfo download = passed instanceof DownloadInfo d && LocalGalleryKind.of(d) != null
+                ? d : null;
+        Context context = getEHContext();
+        if (download == null && passed instanceof GalleryInfo info && context != null) {
+            // Watch later and other lists keep a plain copy: find the import by its id. Import
+            // ids (negative, or a millisecond timestamp) never collide with website gids.
+            DownloadInfo known = EhApplication.getDownloadManager(context).getDownloadInfo(info.gid);
+            if (LocalGalleryKind.of(known) != null) download = known;
+        }
+        if (download == null) {
             return false;
         }
         mLocalSource = download;
@@ -1719,19 +1731,33 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private void toggleWatchLater() {
         Context context = getEHContext();
         GalleryInfo info = getGalleryInfo();
-        if (context == null || info == null || info.gid <= 0 || TextUtils.isEmpty(info.token)) {
+        boolean local = isLocalGallery();
+        // A website entry reopens the online detail, so it needs the token; an import reopens
+        // this local page by its download entry instead.
+        if (context == null || info == null
+                || (!local && (info.gid <= 0 || TextUtils.isEmpty(info.token)))) {
             return;
         }
         boolean added = EhDB.containWatchLater(info.gid);
         if (added) {
             EhDB.removeWatchLater(info.gid);
         } else {
-            EhDB.putWatchLater(info);
+            EhDB.putWatchLater(local ? createLocalWatchLaterInfo(info) : info);
         }
         updateWatchLaterDrawable();
         if (mQuickActions != null) mQuickActions.sync();
         Toast.makeText(context, added ? R.string.watch_later_removed : R.string.watch_later_added,
                 Toast.LENGTH_SHORT).show();
+    }
+
+    /** The card shows the local cover file; an archive without one shows its icon. */
+    private GalleryInfo createLocalWatchLaterInfo(GalleryInfo info) {
+        GalleryInfo entry = LocalGallerySummary.copy(info);
+        OfflineGalleryDetail local = mOfflineDetail;
+        UniFile cover = local == null ? null : local.cover != null ? local.cover : local.firstImage;
+        entry.thumb = cover != null ? cover.getUri().toString() : null;
+        entry.uploader = null;
+        return entry;
     }
 
     private void updateFavoriteDrawable() {
@@ -1949,7 +1975,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         // Only a final cover may be shown before the shared-element transition captures the thumb:
         // its image transform keeps the matrix computed for that drawable, so a placeholder icon
         // replaced mid-animation would leave the real cover drawn at the icon's scale (cropped).
-        android.graphics.Bitmap listCover = kind == LocalGalleryKind.ARCHIVE && source.archiveUri != null
+        Bitmap listCover = kind == LocalGalleryKind.ARCHIVE && source.archiveUri != null
                 ? com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.peekArchiveThumbnail(source.archiveUri)
                 : null;
         if (listCover != null) {
@@ -1958,25 +1984,40 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         int pages = Math.max(source.pages, source.total);
         setPagesText(pages > 0 ? formatReadProgress(0, pages) : "");
         mSize.setText(null);
-        mPosted.setText(formatImportTime(source.time));
+        mLanguage.setText(formatImportTime(source.time));
         mRead.setEnabled(false);
     }
 
+    /** The uploader slot shows the download label; the category tells the kind of import. */
     private void bindLocalKind(LocalGalleryKind kind) {
         if (mUploader == null || mCategory == null) return;
+        mUploader.setText(getLocalLabelText());
         // No exhaustive enum switch: it needs java.lang.MatchException, absent from Android.
-        mUploader.setText(kind == LocalGalleryKind.FOLDER ? R.string.imported_folder_category
+        mCategory.setText(kind == LocalGalleryKind.FOLDER ? R.string.imported_folder_category
                 : kind == LocalGalleryKind.ARCHIVE ? R.string.local_gallery_kind_archive
                 : R.string.local_gallery_kind_album);
-        // Same label and color as the download list.
-        mCategory.setText(kind == LocalGalleryKind.FOLDER
-                ? R.string.imported_folder_category : R.string.imported_archive_category);
+        // Same color as the download list.
         mCategory.setTextColor(LOCAL_CATEGORY_COLOR);
+    }
+
+    /** The label of the list entry now: it can be renamed or moved while this page is open. */
+    private String getLocalLabelText() {
+        DownloadInfo source = mLocalSource;
+        Context context = getEHContext();
+        DownloadInfo current = source != null && context != null
+                ? EhApplication.getDownloadManager(context).getDownloadInfo(source.gid) : null;
+        String label = current != null && TextUtils.equals(current.archiveUri, source.archiveUri)
+                ? current.label : source != null ? source.label : null;
+        return TextUtils.isEmpty(label) ? getString(R.string.default_download_label_name) : label;
+    }
+
+    private void bindLocalLabel() {
+        if (isLocalGallery() && mUploader != null) mUploader.setText(getLocalLabelText());
     }
 
     private void bindLocalFallbackCover(LocalGalleryKind kind, @Nullable String archiveUri) {
         if (mThumb == null) return;
-        android.graphics.Bitmap archiveCover = kind == LocalGalleryKind.ARCHIVE && archiveUri != null
+        Bitmap archiveCover = kind == LocalGalleryKind.ARCHIVE && archiveUri != null
                 ? com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.peekArchiveThumbnail(archiveUri)
                 : null;
         if (archiveCover != null) {
@@ -1987,24 +2028,36 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
     }
 
-    private String formatImportTime(long time) {
-        if (time <= 0) return "";
-        String formatted = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    private static String formatImportTime(long time) {
+        return time <= 0 ? "" : new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
                 .format(new Date(time));
-        return getString(R.string.local_gallery_imported_at, formatted);
     }
 
-    /** Hides everything that needs the website, and the previews, which local pages never offer. */
+    /**
+     * Hides everything that needs the website page, and the previews, which local pages never
+     * offer. The action row keeps the actions that work from the title, tags and cover alone.
+     */
     private void applyLocalVisibility() {
-        for (View view : new View[]{mDownload, mActions, mRatingGroup, mRangeDownload, mWatchLater,
-                mArtist, mSimilar, mFavoredTimes, mComments, mCommentsText, mPreviews,
-                mHaveNewVersion, mArchiverDownloadProgress}) {
+        // Tags are hidden until the read shows some (bindOfflineDetail).
+        for (View view : new View[]{mDownload, mRatingGroup, mRangeDownload, mFavoredTimes, mTags,
+                mComments, mCommentsText, mPreviews, mHaveNewVersion, mArchiverDownloadProgress}) {
             if (view != null) view.setVisibility(View.GONE);
+        }
+        for (View view : new View[]{mActions, mWatchLater, mSimilar, mArtist, mSearchCover}) {
+            if (view != null) view.setVisibility(View.VISIBLE);
+        }
+        // A single information row: import time, progress, size. It opens nothing more.
+        if (mPosted != null && mPosted.getParent() instanceof View secondRow) {
+            secondRow.setVisibility(View.GONE);
+        }
+        if (mInfo != null) {
+            View more = mInfo.findViewById(R.id.info_more_indicator);
+            if (more != null) more.setVisibility(View.GONE);
+            mInfo.setClickable(false);
         }
         if (mUpdateActionGroup != null && mUpdateGallery != null && mGalleryHistory != null) {
             setGalleryVersionActionVisibility(false, false);
         }
-        if (mLanguage != null) mLanguage.setText(null);
         if (mPreviewPullLayout != null) mPreviewPullLayout.reset();
     }
 
@@ -2017,7 +2070,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         boolean removed = mDownloadState == DownloadInfo.STATE_INVALID;
         StringBuilder notice = new StringBuilder(getString(R.string.local_gallery_notice));
         String location = formatLocalSource(context, local);
-        if (!TextUtils.isEmpty(location)) notice.append('\n').append(location);
+        if (!TextUtils.isEmpty(location)) notice.append("\n\n").append(location);
         if (removed) notice.append('\n').append(getString(R.string.local_gallery_removed));
         else if (!local.sourceAvailable) notice.append('\n').append(getString(R.string.local_gallery_source_unavailable));
         mOfflineNotice.setText(notice);
@@ -2207,9 +2260,14 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (local.isLocalGallery()) {
             // Local galleries offer no previews: no grid, no thumbnail decoding.
             bindLocalKind(local.localKind);
-            mPosted.setText(formatImportTime(local.importTime));
-            if (info.tags.length == 0) mNoTags.setText(R.string.local_gallery_no_tags);
+            // Plain values: the single row shows import time, progress and size.
+            mLanguage.setText(formatImportTime(local.importTime));
+            mSize.setText(local.imageBytes > 0 ? android.text.format.Formatter.formatFileSize(
+                    getEHContext(), local.imageBytes) : null);
             applyLocalVisibility();
+            // Tags are only saved from website responses, which imports never get: the section
+            // stays hidden unless some exist.
+            mTags.setVisibility(info.tags.length == 0 ? View.GONE : View.VISIBLE);
             bindLocalState();
             return;
         }
@@ -3527,11 +3585,13 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             readLocalGallery();
             return true;
         }
-        if (mInfo == v) {
-            showLocalSourceDialog();
+        if (mSearchCover == v) {
+            searchLocalCover();
             return true;
         }
-        return mUploader == v || mCategory == v || mDownload == v || mComments == v || mPreviews == v;
+        // The information row has nothing more to show; the source is in the notice.
+        return mInfo == v || mUploader == v || mCategory == v || mDownload == v || mComments == v
+                || mPreviews == v;
     }
 
     private void readLocalGallery() {
@@ -3549,18 +3609,79 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (intent != null) startActivity(intent);
     }
 
-    private void showLocalSourceDialog() {
+    /**
+     * Searches by the imported cover. The website cover cache has nothing for an import, so the
+     * local cover (or the archive cover the list extracted) is reduced into a temporary file.
+     */
+    private void searchLocalCover() {
         Context context = getEHContext();
         OfflineGalleryDetail local = mOfflineDetail;
-        if (context == null || local == null) return;
-        String location = formatLocalSource(context, local);
-        String message = getString(R.string.imported_archive_info_message)
-                + (TextUtils.isEmpty(location) ? "" : "\n\n" + location);
-        new AlertDialog.Builder(context)
-                .setTitle(R.string.imported_archive_info_title)
-                .setMessage(message)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+        if (context == null || local == null) {
+            showTip(R.string.please_wait, LENGTH_SHORT);
+            return;
+        }
+        final UniFile cover = local.cover != null ? local.cover : local.firstImage;
+        final Bitmap archiveCover = cover == null && mLocalSource != null
+                && local.localKind == LocalGalleryKind.ARCHIVE && mLocalSource.archiveUri != null
+                ? com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.peekArchiveThumbnail(mLocalSource.archiveUri)
+                : null;
+        if (cover == null && archiveCover == null) {
+            showTip(R.string.no_local_gallery_files, LENGTH_SHORT);
+            return;
+        }
+        final long gid = getGid();
+        EhApplication.getExecutorService(context).execute(() -> {
+            File image = writeSearchImage(cover, archiveCover);
+            handler.post(() -> {
+                if (!isAdded() || getGid() != gid) return;
+                if (image == null) {
+                    showTip(R.string.no_local_gallery_files, LENGTH_SHORT);
+                    return;
+                }
+                ListUrlBuilder lub = new ListUrlBuilder();
+                lub.setMode(ListUrlBuilder.MODE_IMAGE_SEARCH);
+                lub.setImagePath(image.getPath());
+                lub.setUseSimilarityScan(true);
+                lub.setShowExpunged(true);
+                GalleryListScene.startScene(this, lub);
+            });
+        });
+    }
+
+    /** At most 1280px on the long side: enough for a similarity scan, small enough to upload. */
+    @Nullable
+    private static File writeSearchImage(@Nullable UniFile cover, @Nullable Bitmap decoded) {
+        File temp = AppConfig.createTempFile();
+        if (temp == null) return null;
+        Bitmap bitmap = decoded;
+        boolean owned = false;
+        try {
+            if (bitmap == null && cover != null) {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                try (InputStream stream = cover.openInputStream()) {
+                    BitmapFactory.decodeStream(stream, null, options);
+                }
+                if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1280) {
+                    options.inSampleSize *= 2;
+                }
+                options.inJustDecodeBounds = false;
+                try (InputStream stream = cover.openInputStream()) {
+                    bitmap = BitmapFactory.decodeStream(stream, null, options);
+                }
+                owned = true;
+            }
+            if (bitmap == null) return null;
+            try (OutputStream out = new FileOutputStream(temp)) {
+                return bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out) ? temp : null;
+            }
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            return null;
+        } finally {
+            if (owned && bitmap != null) bitmap.recycle();
+        }
     }
 
     @SuppressLint("InflateParams")
@@ -4179,6 +4300,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
 
         updateGalleryVersionActionsVisibility();
+        // The entry may have moved to another label.
+        bindLocalLabel();
         int downloadState = EhApplication.getDownloadManager(context).getDownloadState(gid);
         if (downloadState == mDownloadState) {
             return;
@@ -4949,10 +5072,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 
     @Override
     public void onRenameLabel(String from, String to) {
+        bindLocalLabel();
     }
 
     @Override
     public void onUpdateLabels() {
+        bindLocalLabel();
     }
 
     protected void onGetGalleryDetailSuccess(GalleryDetail result) {

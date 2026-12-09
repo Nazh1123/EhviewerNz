@@ -1105,8 +1105,6 @@
     <string name="local_gallery_notice">- Lokale Galerie -</string>
     <string name="local_gallery_kind_archive">Lokales Archiv</string>
     <string name="local_gallery_kind_album">Lokales Album</string>
-    <string name="local_gallery_imported_at">Importiert: %1$s</string>
-    <string name="local_gallery_no_tags">Lokale Galerien haben keine Tags</string>
     <string name="local_gallery_source_unavailable">Auf die lokale Quelle kann nicht zugegriffen werden. Sie wurde möglicherweise verschoben, gelöscht oder die Berechtigung ging verloren</string>
     <string name="local_gallery_removed">Aus den Downloads entfernt</string>
     <string name="offline_gallery_local_pages">%1$d lokale Seiten</string>

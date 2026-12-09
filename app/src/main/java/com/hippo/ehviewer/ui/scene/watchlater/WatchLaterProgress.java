@@ -9,6 +9,7 @@ import androidx.annotation.WorkerThread;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.download.DownloadReadingProgress;
 import com.hippo.ehviewer.download.GalleryDownloadRangeStore;
+import com.hippo.ehviewer.gallery.ImportedGalleryProgress;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.spider.SpiderQueen;
 
@@ -46,6 +47,11 @@ public record WatchLaterProgress(int current, int total) {
         if (GalleryDownloadRangeStore.peek(gid) != null) {
             DownloadReadingProgress range = DownloadReadingProgress.resolve(gid, null);
             return range != null ? new WatchLaterProgress(range.current(), range.total()) : null;
+        }
+        // Imported folders and archives keep their own progress, under ids no website gallery uses.
+        ImportedGalleryProgress.Entry imported = ImportedGalleryProgress.get(context, gid);
+        if (imported != null) {
+            return of(imported.page, imported.pages > 0 ? imported.pages : info.pages);
         }
         int startPage = SpiderQueen.findStartPage(context, gid);
         if (SpiderQueen.peekStartPage(gid) == null) {

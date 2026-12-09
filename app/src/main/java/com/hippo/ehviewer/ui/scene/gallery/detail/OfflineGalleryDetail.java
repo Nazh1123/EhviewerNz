@@ -83,6 +83,16 @@ public final class OfflineGalleryDetail {
     @NonNull
     static OfflineGalleryDetail readLocal(@NonNull Context context, @NonNull DownloadInfo download,
                                           @NonNull LocalGalleryKind kind, @Nullable GalleryTags savedTags) {
+        OfflineGalleryDetail local = readLocalSource(context, download, kind, savedTags);
+        // Imports store a fixed marker ("Local Folder", ...), not a website user: searches that
+        // fall back to the uploader must not use it.
+        local.info.uploader = null;
+        return local;
+    }
+
+    @NonNull
+    private static OfflineGalleryDetail readLocalSource(@NonNull Context context, @NonNull DownloadInfo download,
+                                                        @NonNull LocalGalleryKind kind, @Nullable GalleryTags savedTags) {
         int knownPages = Math.max(0, Math.max(download.pages, download.total));
         switch (kind) {
             case ALBUM: {
