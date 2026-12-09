@@ -2,6 +2,7 @@ package com.hippo.ehviewer.ui.scene.watchlater;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -24,6 +25,16 @@ import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
+import com.h6ah4i.android.widget.advrecyclerview.animator.GeneralItemAnimator;
+import com.h6ah4i.android.widget.advrecyclerview.animator.SwipeDismissItemAnimator;
+import com.h6ah4i.android.widget.advrecyclerview.swipeable.RecyclerViewSwipeManager;
+import com.h6ah4i.android.widget.advrecyclerview.swipeable.SwipeableItemAdapter;
+import com.h6ah4i.android.widget.advrecyclerview.swipeable.SwipeableItemConstants;
+import com.h6ah4i.android.widget.advrecyclerview.swipeable.action.SwipeResultAction;
+import com.h6ah4i.android.widget.advrecyclerview.swipeable.action.SwipeResultActionDefault;
+import com.h6ah4i.android.widget.advrecyclerview.swipeable.action.SwipeResultActionRemoveItem;
+import com.h6ah4i.android.widget.advrecyclerview.touchguard.RecyclerViewTouchActionGuardManager;
+import com.h6ah4i.android.widget.advrecyclerview.utils.AbstractSwipeableItemViewHolder;
 import com.hippo.android.resource.AttrResources;
 import com.hippo.easyrecyclerview.EasyRecyclerView;
 import com.hippo.easyrecyclerview.FastScroller;
@@ -36,6 +47,8 @@ import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.EhCacheKeyFactory;
 import com.hippo.ehviewer.client.EhUtils;
 import com.hippo.ehviewer.dao.WatchLaterInfo;
+import com.hippo.ehviewer.gallery.ReadingHistory;
+import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.GalleryRangeSelection;
 import com.hippo.ehviewer.ui.scene.ToolbarScene;
 import com.hippo.ehviewer.ui.scene.TransitionNameFactory;
@@ -109,6 +122,10 @@ public class WatchLaterScene extends ToolbarScene
     @Nullable
     private WatchLaterAdapter mAdapter;
     @Nullable
+    private RecyclerViewSwipeManager mSwipeManager;
+    @Nullable
+    private RecyclerViewTouchActionGuardManager mGuardManager;
+    @Nullable
     private Menu mMenu;
 
     @Override
@@ -161,9 +178,19 @@ public class WatchLaterScene extends ToolbarScene
         drawable.setBounds(0, 0, drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
         tip.setCompoundDrawables(null, drawable, null, null);
 
+        // Swipe a card left to remove it, the same as the history list.
+        RecyclerViewTouchActionGuardManager guardManager = new RecyclerViewTouchActionGuardManager();
+        guardManager.setInterceptVerticalScrollingWhileAnimationRunning(true);
+        guardManager.setEnabled(true);
+        RecyclerViewSwipeManager swipeManager = new RecyclerViewSwipeManager();
+        mGuardManager = guardManager;
+        mSwipeManager = swipeManager;
         mAdapter = new WatchLaterAdapter(inflater);
         mAdapter.setHasStableIds(true);
-        recyclerView.setAdapter(mAdapter);
+        recyclerView.setAdapter(swipeManager.createWrappedAdapter(mAdapter));
+        GeneralItemAnimator animator = new SwipeDismissItemAnimator();
+        animator.setSupportsChangeAnimations(false);
+        recyclerView.setItemAnimator(animator);
         AutoStaggeredGridLayoutManager layoutManager = new AutoStaggeredGridLayoutManager(
                 0, StaggeredGridLayoutManager.VERTICAL);
         layoutManager.setColumnSize(resources.getDimensionPixelOffset(Settings.getDetailSizeResId()));
@@ -182,6 +209,8 @@ public class WatchLaterScene extends ToolbarScene
         MarginItemDecoration decoration = new MarginItemDecoration(interval, paddingH, paddingV, paddingH, paddingV);
         recyclerView.addItemDecoration(decoration);
         decoration.applyPaddings(recyclerView);
+        guardManager.attachRecyclerView(recyclerView);
+        swipeManager.attachRecyclerView(recyclerView);
 
         fastScroller.attachToRecyclerView(recyclerView);
         HandlerDrawable handlerDrawable = new HandlerDrawable();
@@ -213,6 +242,14 @@ public class WatchLaterScene extends ToolbarScene
         if (mRecyclerView != null) {
             mRecyclerView.stopScroll();
             mRecyclerView = null;
+        }
+        if (mSwipeManager != null) {
+            mSwipeManager.release();
+            mSwipeManager = null;
+        }
+        if (mGuardManager != null) {
+            mGuardManager.release();
+            mGuardManager = null;
         }
         invalidateProgress();
         mViewTransition = null;
@@ -271,8 +308,9 @@ public class WatchLaterScene extends ToolbarScene
         } else if (id == R.id.action_select_all) {
             mRangeSelection.clear();
             if (mSelected.size() == mList.size()) {
-                mSelected.clear();
-                mLastSelectedGid = null;
+                // Nothing left selected: leave multi-select, like the download list.
+                exitSelectMode();
+                return true;
             } else {
                 for (WatchLaterInfo info : mList) mSelected.add(info.gid);
             }
@@ -295,16 +333,48 @@ public class WatchLaterScene extends ToolbarScene
             toggleSelection(info.gid);
             return true;
         }
+        // Like the reading history: the card reads, its cover opens the details.
+        startReading(info);
+        return true;
+    }
+
+    private void onThumbClick(@NonNull WatchLaterHolder holder) {
+        int position = holder.getBindingAdapterPosition();
+        if (position == RecyclerView.NO_POSITION || position >= mList.size()) return;
+        WatchLaterInfo info = mList.get(position);
+        if (mSelectMode) {
+            toggleSelection(info.gid);
+        } else if (holder.thumb.mFailed) {
+            // The cover has no built-in retry, which would take over its click listener.
+            holder.thumb.load(EhCacheKeyFactory.getThumbKey(info.gid), info.thumb);
+        } else {
+            openDetail(info, holder.thumb);
+        }
+    }
+
+    private boolean onThumbLongClick(@NonNull WatchLaterHolder holder) {
+        int position = holder.getBindingAdapterPosition();
+        return position != RecyclerView.NO_POSITION
+                && onItemLongClick(mRecyclerView, holder.itemView, position, holder.getItemId());
+    }
+
+    private void startReading(@NonNull WatchLaterInfo info) {
+        Context context = getEHContext();
+        if (context == null) return;
+        Intent intent = new Intent(context, GalleryActivity.class);
+        intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.LIST);
+        intent.setAction(GalleryActivity.ACTION_EH);
+        intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, info);
+        startActivity(intent);
+    }
+
+    private void openDetail(@NonNull WatchLaterInfo info, @NonNull View thumb) {
         Bundle args = new Bundle();
         args.putString(GalleryDetailScene.KEY_ACTION, GalleryDetailScene.ACTION_GALLERY_INFO);
         args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, info);
         Announcer announcer = new Announcer(GalleryDetailScene.class).setArgs(args);
-        View thumb = view.findViewById(R.id.thumb);
-        if (thumb != null) {
-            announcer.setTranHelper(new EnterGalleryDetailTransaction(thumb));
-        }
+        announcer.setTranHelper(new EnterGalleryDetailTransaction(thumb));
         startScene(announcer);
-        return true;
     }
 
     @Override
@@ -371,6 +441,19 @@ public class WatchLaterScene extends ToolbarScene
         reloadList();
     }
 
+    /** Removes the card swiped away; the adapter is told by the swipe action's removal. */
+    private void removeSwiped(int position) {
+        if (position < 0 || position >= mList.size()) return;
+        WatchLaterInfo info = mList.remove(position);
+        EhDB.removeWatchLater(info.gid);
+        mSelected.remove(info.gid);
+        mProgress.remove(info.gid);
+        mProgressLoading.remove(info.gid);
+        if (mAdapter != null) mAdapter.notifyItemRemoved(position);
+        updateTitle();
+        updateView();
+    }
+
     /*---------------
      Selection
      ---------------*/
@@ -404,6 +487,11 @@ public class WatchLaterScene extends ToolbarScene
             }
         } else if (mSelected.remove(gid)) {
             if (Long.valueOf(gid).equals(mLastSelectedGid)) mLastSelectedGid = null;
+            if (mSelected.isEmpty()) {
+                // Unchecking the last card leaves multi-select, like the download list.
+                exitSelectMode();
+                return;
+            }
         } else {
             mSelected.add(gid);
             mLastSelectedGid = gid;
@@ -571,7 +659,8 @@ public class WatchLaterScene extends ToolbarScene
      Adapter
      ---------------*/
 
-    private static final class WatchLaterHolder extends RecyclerView.ViewHolder {
+    private static final class WatchLaterHolder extends AbstractSwipeableItemViewHolder {
+        final View card;
         final LoadImageView thumb;
         final TextView title;
         final TextView uploader;
@@ -581,10 +670,10 @@ public class WatchLaterScene extends ToolbarScene
         final TextView simpleLanguage;
         final TextView pages;
         final TextView addedTime;
-        final View selectionOutline;
 
         WatchLaterHolder(View itemView) {
             super(itemView);
+            card = itemView.findViewById(R.id.card);
             thumb = itemView.findViewById(R.id.thumb);
             title = itemView.findViewById(R.id.title);
             uploader = itemView.findViewById(R.id.uploader);
@@ -594,11 +683,17 @@ public class WatchLaterScene extends ToolbarScene
             simpleLanguage = itemView.findViewById(R.id.simple_language);
             pages = itemView.findViewById(R.id.pages);
             addedTime = itemView.findViewById(R.id.added_time);
-            selectionOutline = itemView.findViewById(R.id.selection_outline);
+        }
+
+        @NonNull
+        @Override
+        public View getSwipeableContainerView() {
+            return card;
         }
     }
 
-    private final class WatchLaterAdapter extends RecyclerView.Adapter<WatchLaterHolder> {
+    private final class WatchLaterAdapter extends RecyclerView.Adapter<WatchLaterHolder>
+            implements SwipeableItemAdapter<WatchLaterHolder> {
         private final LayoutInflater mInflater;
         private final int mThumbWidth;
         private final int mThumbHeight;
@@ -625,6 +720,8 @@ public class WatchLaterScene extends ToolbarScene
             lp.width = mThumbWidth;
             lp.height = mThumbHeight;
             holder.thumb.setLayoutParams(lp);
+            holder.thumb.setOnClickListener(v -> onThumbClick(holder));
+            holder.thumb.setOnLongClickListener(v -> onThumbLongClick(holder));
             return holder;
         }
 
@@ -644,8 +741,8 @@ public class WatchLaterScene extends ToolbarScene
             holder.pages.setText(info.pages > 0 ? info.pages + "P" : null);
             holder.addedTime.setText(info.time > 0 ? ADDED_TIME.format(
                     Instant.ofEpochMilli(info.time).atZone(ZoneId.systemDefault())) : null);
-            holder.selectionOutline.setVisibility(
-                    mSelectMode && mSelected.contains(info.gid) ? View.VISIBLE : View.GONE);
+            // Same highlight as the download list: the reactive card background follows activated.
+            holder.card.setActivated(mSelectMode && mSelected.contains(info.gid));
             ViewCompat.setTransitionName(holder.thumb,
                     TransitionNameFactory.getThumbTransitionName(info.gid));
             bindProgress(holder, info);
@@ -654,6 +751,43 @@ public class WatchLaterScene extends ToolbarScene
         @Override
         public int getItemCount() {
             return mList.size();
+        }
+
+        @Override
+        public int onGetSwipeReactionType(@NonNull WatchLaterHolder holder, int position, int x, int y) {
+            // Selecting uses taps and long presses; keep swipes from removing cards meanwhile.
+            return mSelectMode ? SwipeableItemConstants.REACTION_CAN_NOT_SWIPE_ANY
+                    : SwipeableItemConstants.REACTION_CAN_SWIPE_LEFT;
+        }
+
+        @Override
+        public void onSwipeItemStarted(@NonNull WatchLaterHolder holder, int position) {
+        }
+
+        @Override
+        public void onSetSwipeBackground(@NonNull WatchLaterHolder holder, int position, int type) {
+        }
+
+        @Override
+        public SwipeResultAction onSwipeItem(@NonNull WatchLaterHolder holder, int position, int result) {
+            if (result == SwipeableItemConstants.RESULT_SWIPED_LEFT) {
+                return new SwipeResultActionRemove(position);
+            }
+            return new SwipeResultActionDefault();
+        }
+    }
+
+    private final class SwipeResultActionRemove extends SwipeResultActionRemoveItem {
+        private final int mPosition;
+
+        SwipeResultActionRemove(int position) {
+            mPosition = position;
+        }
+
+        @Override
+        protected void onPerformAction() {
+            super.onPerformAction();
+            removeSwiped(mPosition);
         }
     }
 }

@@ -1,7 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A gallery list card: read progress where the download list shows it, added time bottom right. -->
-<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- A gallery list card: read progress where the download list shows it, added time bottom right.
+     Selected cards are highlighted through the activated state, as in the download list. -->
+<!-- The card sits in a frame so it can be swiped left to remove, like the history list. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+<androidx.cardview.widget.CardView
+    android:id="@+id/card"
     style="@style/CardView.Reactive"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -16,8 +23,7 @@
             android:layout_width="@dimen/gallery_list_thumb_width"
             android:layout_height="@dimen/gallery_list_thumb_height"
             app:maxAspect="1.333"
-            app:minAspect="0.333"
-            app:retryType="click" />
+            app:minAspect="0.333" />
 
         <TextView
             android:id="@+id/title"
@@ -115,25 +121,6 @@
 
         </LinearLayout>
     </RelativeLayout>
-
-    <FrameLayout
-        android:id="@+id/selection_outline"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@drawable/gallery_selection_outline"
-        android:clickable="false"
-        android:elevation="8dp"
-        android:visibility="gone">
-
-        <ImageView
-            android:layout_width="32dp"
-            android:layout_height="24dp"
-            android:layout_gravity="bottom|start"
-            android:layout_marginStart="9dp"
-            android:layout_marginBottom="9dp"
-            android:background="@drawable/gallery_selection_mark_background"
-            android:contentDescription="@null"
-            android:padding="2dp"
-            app:srcCompat="@drawable/v_check_contrast_x24" />
-    </FrameLayout>
 </androidx.cardview.widget.CardView>
+
+</FrameLayout>
