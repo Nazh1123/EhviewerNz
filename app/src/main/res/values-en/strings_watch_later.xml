@@ -2,7 +2,6 @@
 <resources>
     <string name="watch_later">Watch later</string>
     <string name="watch_later_title_count">Watch later (%d)</string>
-    <string name="watch_later_selected_count">%d selected</string>
     <string name="watch_later_add">Add to Watch later</string>
     <string name="watch_later_remove">Remove from Watch later</string>
     <string name="watch_later_added">Added to Watch later</string>

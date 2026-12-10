@@ -1003,7 +1003,6 @@
     <string name="bookmark_subscription_enabled">북마크 구독에 이미 "%s"를 추가했습니다.</string>
     <string name="bookmark_subscription_partial_failure">일부 북마크 구독을 로드하지 못했습니다.</string>
     <string name="bookmark_subscription_unsupported">이 유형의 북마크는 구독에 추가할 수 없습니다.</string>
-    <string name="cancel_label_selection">선택 취소</string>
     <string name="cannot_get_local_gallery_path">갤러리 로컬 경로를 가져올 수 없습니다.</string>
     <string name="cannot_open_local_gallery">이 로컬 갤러리 항목을 열 수 있는 애플리케이션이 없습니다.</string>
     <string name="classify_selected_labels">분류 수행</string>

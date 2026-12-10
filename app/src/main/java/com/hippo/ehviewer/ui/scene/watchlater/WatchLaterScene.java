@@ -302,8 +302,6 @@ public class WatchLaterScene extends ToolbarScene
             clearMostlyRead(context);
         } else if (id == R.id.action_clear_all) {
             if (!mList.isEmpty()) showClearAllDialog(context);
-        } else if (id == R.id.action_cancel_select) {
-            exitSelectMode();
         } else if (id == R.id.action_select_range) {
             mRangeSelection.start(getDisplayedGids(), mSelected);
             if (mRangeSelection.isPending()) {
@@ -381,6 +379,20 @@ public class WatchLaterScene extends ToolbarScene
             thumb.load(R.drawable.v_archive_hh_primary_x48);
         } else {
             thumb.load(EhCacheKeyFactory.getThumbKey(info.gid), info.thumb);
+        }
+    }
+
+    /** Imported entries show their kind, as the local detail page does, instead of UNKNOWN. */
+    private void bindCategory(@NonNull TextView view, @NonNull WatchLaterInfo info) {
+        DownloadInfo local = findLocalDownload(view.getContext(), info.gid);
+        LocalGalleryKind kind = LocalGalleryKind.of(local);
+        String category = kind != null ? getString(LocalGalleryLauncher.getCategoryText(kind))
+                : EhUtils.getCategory(info.category);
+        int color = kind != null ? LocalGalleryLauncher.CATEGORY_COLOR
+                : EhUtils.getCategoryColor(info.category);
+        if (!category.equals(view.getText())) {
+            view.setText(category);
+            view.setBackgroundColor(color);
         }
     }
 
@@ -463,9 +475,9 @@ public class WatchLaterScene extends ToolbarScene
     }
 
     private void updateTitle() {
-        setTitle(mSelectMode
-                ? getString(R.string.watch_later_selected_count, mSelected.size())
-                : getString(R.string.watch_later_title_count, mList.size()));
+        // Only the count while selecting: leaving goes through the navigation button.
+        setTitle(!mSelectMode ? getString(R.string.watch_later_title_count, mList.size())
+                : mSelected.isEmpty() ? "" : String.valueOf(mSelected.size()));
     }
 
     private void updateMenu() {
@@ -775,11 +787,7 @@ public class WatchLaterScene extends ToolbarScene
             holder.title.setText(EhUtils.getSuitableTitle(info));
             holder.uploader.setText(info.uploader);
             holder.rating.setRating(info.rating);
-            String category = EhUtils.getCategory(info.category);
-            if (!category.equals(holder.category.getText())) {
-                holder.category.setText(category);
-                holder.category.setBackgroundColor(EhUtils.getCategoryColor(info.category));
-            }
+            bindCategory(holder.category, info);
             holder.simpleLanguage.setText(info.simpleLanguage);
             holder.pages.setText(info.pages > 0 ? info.pages + "P" : null);
             holder.addedTime.setText(info.time > 0 ? ADDED_TIME.format(

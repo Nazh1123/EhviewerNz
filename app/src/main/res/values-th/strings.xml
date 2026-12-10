@@ -1013,7 +1013,6 @@
     <string name="bookmark_subscription_enabled">เพิ่ม "%s" ในการสมัครสมาชิกบุ๊กมาร์กแล้ว</string>
     <string name="bookmark_subscription_partial_failure">การสมัครบุ๊กมาร์กบางรายการไม่สามารถโหลดได้</string>
     <string name="bookmark_subscription_unsupported">ไม่สามารถเพิ่มบุ๊กมาร์กประเภทนี้ลงในการสมัครสมาชิกได้</string>
-    <string name="cancel_label_selection">ยกเลิกการเลือก</string>
     <string name="cannot_get_local_gallery_path">ไม่สามารถรับเส้นทางภายในแกลเลอรีได้</string>
     <string name="cannot_open_local_gallery">ไม่มีแอปพลิเคชันที่สามารถเปิดรายการแกลเลอรีในเครื่องนี้ได้</string>
     <string name="classify_selected_labels">ดำเนินการจำแนกประเภท</string>

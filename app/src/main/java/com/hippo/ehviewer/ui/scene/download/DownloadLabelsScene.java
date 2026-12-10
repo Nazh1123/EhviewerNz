@@ -81,8 +81,6 @@ public class DownloadLabelsScene extends ToolbarScene {
     @Nullable
     private MenuItem mSelectRangeItem;
     @Nullable
-    private MenuItem mCancelSelectionItem;
-    @Nullable
     private MenuItem mClassifySelectionItem;
     @Nullable
     private MenuItem mDeleteEmptyLabelsItem;
@@ -170,7 +168,6 @@ public class DownloadLabelsScene extends ToolbarScene {
         mAddItem = null;
         mSelectAllItem = null;
         mSelectRangeItem = null;
-        mCancelSelectionItem = null;
         mClassifySelectionItem = null;
         mDeleteEmptyLabelsItem = null;
         mDeleteSelectionItem = null;
@@ -208,7 +205,6 @@ public class DownloadLabelsScene extends ToolbarScene {
         mAddItem = menu.findItem(R.id.action_add);
         mSelectAllItem = menu.findItem(R.id.action_select_all_labels);
         mSelectRangeItem = menu.findItem(R.id.action_select_label_range);
-        mCancelSelectionItem = menu.findItem(R.id.action_cancel_label_selection);
         mClassifySelectionItem = menu.findItem(R.id.action_classify_selected_labels);
         mDeleteEmptyLabelsItem = menu.findItem(R.id.action_delete_empty_labels);
         mDeleteSelectionItem = menu.findItem(R.id.action_delete_selected_labels);
@@ -244,9 +240,6 @@ public class DownloadLabelsScene extends ToolbarScene {
                 return true;
             case R.id.action_select_label_range:
                 selectLabelRange();
-                return true;
-            case R.id.action_cancel_label_selection:
-                clearSelection();
                 return true;
             case R.id.action_classify_selected_labels:
                 new AlertDialog.Builder(context).setTitle(R.string.download_labels_sort_name)
@@ -439,7 +432,9 @@ public class DownloadLabelsScene extends ToolbarScene {
     private void updateSelectionUi(boolean notifyItems) {
         boolean hasSelection = !mSelectedLabelIds.isEmpty();
         boolean hasContext = hasSelectionContext();
-        setTitle(hasContext ? "" : getString(R.string.download_labels));
+        // Only the count while selecting: leaving goes through the navigation button.
+        setTitle(!hasContext ? getString(R.string.download_labels)
+                : hasSelection ? String.valueOf(mSelectedLabelIds.size()) : "");
         if (mAddItem != null) {
             mAddItem.setVisible(!hasContext);
         }
@@ -451,9 +446,6 @@ public class DownloadLabelsScene extends ToolbarScene {
         if (mSelectRangeItem != null) {
             mSelectRangeItem.setVisible(true);
             mSelectRangeItem.setEnabled(mList != null && !mList.isEmpty());
-        }
-        if (mCancelSelectionItem != null) {
-            mCancelSelectionItem.setVisible(hasContext);
         }
         if (mClassifySelectionItem != null) {
             mClassifySelectionItem.setVisible(hasSelection);

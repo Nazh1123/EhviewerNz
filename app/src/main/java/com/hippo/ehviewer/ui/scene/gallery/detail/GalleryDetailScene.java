@@ -245,7 +245,6 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private static final String KEY_OFFLINE = "offline";
     private static final String KEY_OFFLINE_ERROR = "offline_error";
     private static final String KEY_LOCAL_SOURCE = "local_source";
-    private static final int LOCAL_CATEGORY_COLOR = 0xFF4CAF50;
     private static final String KEY_REQUEST_ID = "request_id";
     private static final String KEY_GALLERY_UPDATE_SESSION_GID = "gallery_update_session_gid";
     private static final String KEY_GALLERY_UPDATE_BUTTON_STATE = "gallery_update_button_state";
@@ -964,6 +963,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         ensureActionDrawable(context);
 
         mOfflineNotice = belowHeader.findViewById(R.id.offline_notice);
+        if (isLocalGallery()) {
+            // The notice shows the source location: tapping it copies the path.
+            Ripple.addRipple(mOfflineNotice, isDarkTheme);
+            mOfflineNotice.setOnClickListener(this);
+        }
         mTags = (LinearLayout) ViewUtils.$$(belowHeader, R.id.tags);
         mNoTags = (TextView) ViewUtils.$$(mTags, R.id.no_tags);
 
@@ -1992,12 +1996,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private void bindLocalKind(LocalGalleryKind kind) {
         if (mUploader == null || mCategory == null) return;
         mUploader.setText(getLocalLabelText());
-        // No exhaustive enum switch: it needs java.lang.MatchException, absent from Android.
-        mCategory.setText(kind == LocalGalleryKind.FOLDER ? R.string.imported_folder_category
-                : kind == LocalGalleryKind.ARCHIVE ? R.string.local_gallery_kind_archive
-                : R.string.local_gallery_kind_album);
-        // Same color as the download list.
-        mCategory.setTextColor(LOCAL_CATEGORY_COLOR);
+        mCategory.setText(com.hippo.ehviewer.ui.LocalGalleryLauncher.getCategoryText(kind));
+        mCategory.setTextColor(com.hippo.ehviewer.ui.LocalGalleryLauncher.CATEGORY_COLOR);
     }
 
     /** The label of the list entry now: it can be renamed or moved while this page is open. */
@@ -3589,6 +3589,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             searchLocalCover();
             return true;
         }
+        if (mOfflineNotice == v) {
+            copyLocalSourcePath();
+            return true;
+        }
         // The information row has nothing more to show; the source is in the notice.
         return mInfo == v || mUploader == v || mCategory == v || mDownload == v || mComments == v
                 || mPreviews == v;
@@ -3954,16 +3958,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 if (local.firstImage == null || !local.sourceAvailable) showNoLocalGalleryFiles();
                 else openLocalGalleryImage(local.firstImage);
                 break;
-            case LOCAL_ACTION_COPY_PATH: {
-                String path = formatLocalSource(context, local);
-                if (TextUtils.isEmpty(path)) {
-                    Toast.makeText(context, R.string.cannot_get_local_gallery_path, Toast.LENGTH_SHORT).show();
-                } else {
-                    ClipboardUtil.copyText(path);
-                    Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show();
-                }
+            case LOCAL_ACTION_COPY_PATH:
+                copyLocalSourcePath(context, local);
                 break;
-            }
             case LOCAL_ACTION_VIEW_SIZE:
                 if (!local.sourceAvailable) {
                     showNoLocalGalleryFiles();
@@ -4135,6 +4132,24 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             ExceptionUtils.throwIfFatal(e);
             Toast.makeText(context, R.string.cannot_open_local_gallery,
                     Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void copyLocalSourcePath() {
+        Context context = getEHContext();
+        OfflineGalleryDetail local = mOfflineDetail;
+        if (context != null && local != null && local.isLocalGallery()) {
+            copyLocalSourcePath(context, local);
+        }
+    }
+
+    private static void copyLocalSourcePath(Context context, OfflineGalleryDetail local) {
+        String path = formatLocalSource(context, local);
+        if (TextUtils.isEmpty(path)) {
+            Toast.makeText(context, R.string.cannot_get_local_gallery_path, Toast.LENGTH_SHORT).show();
+        } else {
+            ClipboardUtil.copyText(path);
+            Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show();
         }
     }
 

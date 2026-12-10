@@ -2,7 +2,6 @@
 <resources>
     <string name="watch_later">稍后再看</string>
     <string name="watch_later_title_count">稍后再看 (%d)</string>
-    <string name="watch_later_selected_count">已选 %d 项</string>
     <string name="watch_later_add">加入稍后再看</string>
     <string name="watch_later_remove">移出稍后再看</string>
     <string name="watch_later_added">已加入稍后再看</string>

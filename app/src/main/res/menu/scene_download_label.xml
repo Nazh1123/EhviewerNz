@@ -58,11 +58,4 @@
         android:visible="false"
         app:showAsAction="always" />
 
-    <item
-        android:id="@+id/action_cancel_label_selection"
-        android:icon="@drawable/v_return_curve_dark_x24"
-        android:title="@string/cancel_label_selection"
-        android:visible="false"
-        app:showAsAction="always" />
-
 </menu>

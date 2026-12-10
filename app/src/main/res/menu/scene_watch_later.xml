@@ -24,11 +24,6 @@
         android:id="@+id/group_watch_later_select"
         android:visible="false">
         <item
-            android:id="@+id/action_cancel_select"
-            android:icon="@drawable/v_close_dark_x24"
-            android:title="@string/cancel"
-            app:showAsAction="always" />
-        <item
             android:id="@+id/action_select_range"
             android:icon="@drawable/v_select_range_dark_x24"
             android:title="@string/select_label_range"

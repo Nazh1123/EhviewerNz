@@ -942,7 +942,6 @@
     <string name="bookmark_subscription_enabled">„%s“ wurde bereits zum Lesezeichen-Abonnement hinzugefügt</string>
     <string name="bookmark_subscription_partial_failure">Einige Lesezeichenabonnements konnten nicht geladen werden</string>
     <string name="bookmark_subscription_unsupported">Diese Art von Lesezeichen kann nicht zum Abonnement hinzugefügt werden</string>
-    <string name="cancel_label_selection">Abwählen</string>
     <string name="cannot_get_local_gallery_path">Der lokale Galeriepfad kann nicht abgerufen werden</string>
     <string name="cannot_open_local_gallery">Es gibt keine Anwendung, die dieses lokale Galerieelement öffnen kann</string>
     <string name="classify_selected_labels">Klassifizierung durchführen</string>

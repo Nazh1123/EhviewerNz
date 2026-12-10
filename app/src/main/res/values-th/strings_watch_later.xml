@@ -2,7 +2,6 @@
 <resources>
     <string name="watch_later">ดูภายหลัง</string>
     <string name="watch_later_title_count">ดูภายหลัง (%d)</string>
-    <string name="watch_later_selected_count">เลือก %d รายการ</string>
     <string name="watch_later_add">เพิ่มไปยังดูภายหลัง</string>
     <string name="watch_later_remove">นำออกจากดูภายหลัง</string>
     <string name="watch_later_added">เพิ่มไปยังดูภายหลังแล้ว</string>

@@ -1011,7 +1011,6 @@
     <string name="bookmark_subscription_enabled">Ya se agregó "%s" a la suscripción a favoritos</string>
     <string name="bookmark_subscription_partial_failure">Algunas suscripciones a marcadores no se pudieron cargar</string>
     <string name="bookmark_subscription_unsupported">Este tipo de marcador no se puede agregar a la suscripción.</string>
-    <string name="cancel_label_selection">Deseleccionar</string>
     <string name="cannot_get_local_gallery_path">No se puede obtener la ruta local de la galería</string>
     <string name="cannot_open_local_gallery">No hay ninguna aplicación que pueda abrir este elemento de la galería local.</string>
     <string name="classify_selected_labels">Realizar clasificación</string>

@@ -955,7 +955,6 @@
     <string name="bookmark_subscription_enabled">すでに「%s」をブックマーク登録に追加しています</string>
     <string name="bookmark_subscription_partial_failure">一部のブックマーク サブスクリプションの読み込みに失敗しました</string>
     <string name="bookmark_subscription_unsupported">このタイプのブックマークはサブスクリプションに追加できません</string>
-    <string name="cancel_label_selection">選択を解除します</string>
     <string name="cannot_get_local_gallery_path">ギャラリーのローカル パスを取得できません</string>
     <string name="cannot_open_local_gallery">このローカル ギャラリー アイテムを開くことができるアプリケーションはありません</string>
     <string name="classify_selected_labels">分類を実行する</string>

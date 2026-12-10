@@ -937,7 +937,6 @@
     <string name="bookmark_subscription_enabled">"%s" a déjà été ajouté à l\'abonnement aux favoris</string>
     <string name="bookmark_subscription_partial_failure">Certains abonnements aux favoris n\'ont pas pu être chargés</string>
     <string name="bookmark_subscription_unsupported">Ce type de marque-page ne peut pas être ajouté à l\'abonnement</string>
-    <string name="cancel_label_selection">Désélectionner</string>
     <string name="cannot_get_local_gallery_path">Impossible d\'obtenir le chemin local de la galerie</string>
     <string name="cannot_open_local_gallery">Aucune application ne peut ouvrir cet élément de la galerie locale</string>
     <string name="classify_selected_labels">Effectuer un classement</string>

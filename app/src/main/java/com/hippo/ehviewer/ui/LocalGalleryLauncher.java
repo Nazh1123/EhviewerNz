@@ -7,11 +7,13 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 
 import com.hippo.ehviewer.Analytics;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.gallery.LocalFolderGallerySource;
+import com.hippo.ehviewer.gallery.LocalGalleryKind;
 import com.hippo.ehviewer.gallery.ReadingHistory;
 
 import java.io.InputStream;
@@ -19,6 +21,18 @@ import java.io.InputStream;
 /** Builds the reader intent for a download, shared by the download list and the detail page. */
 public final class LocalGalleryLauncher {
     private LocalGalleryLauncher() {}
+
+    /** Category color of imported galleries, the same as in the download list. */
+    public static final int CATEGORY_COLOR = 0xFF4CAF50;
+
+    /** Category text of an imported gallery, shown in place of the website category. */
+    @StringRes
+    public static int getCategoryText(@NonNull LocalGalleryKind kind) {
+        // No exhaustive enum switch: it needs java.lang.MatchException, absent from Android.
+        return kind == LocalGalleryKind.FOLDER ? R.string.imported_folder_category
+                : kind == LocalGalleryKind.ARCHIVE ? R.string.local_gallery_kind_archive
+                : R.string.local_gallery_kind_album;
+    }
 
     /** Returns null after telling the user why an imported archive cannot be opened. */
     @Nullable
