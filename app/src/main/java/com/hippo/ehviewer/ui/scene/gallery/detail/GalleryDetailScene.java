@@ -902,6 +902,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mHaveNewVersion.setOnClickListener(this);
         mRead.setOnClickListener(this);
         mUpdateGallery.setOnClickListener(this);
+        mUpdateGallery.setOnLongClickListener(this);
         mGalleryHistory.setOnClickListener(this);
         mTitle.setOnClickListener(this);
         mTitle.setOnLongClickListener(this);
@@ -3826,6 +3827,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 //            }
             onDownload();
             return true;
+        } else if (mUpdateGallery == v) {
+            return startUpdateWithoutPreview();
         } else if (mWatchLater == v) {
             // Tapping adds or removes the gallery; holding opens the list.
             startScene(new Announcer(WatchLaterScene.class));
@@ -4716,6 +4719,40 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
         GalleryUpdateManager.notifyUpdateStateChanged(target.gid, GalleryUpdateManager.UPDATE_STATE_PREPARING);
         CommonOperations.startGalleryUpdate(activity, target, sourceGid, awaitCheck);
+    }
+
+    /**
+     * Holding "Update" starts the update straight away: the same check the preview window runs is
+     * handed to the download service, which starts the update once the check succeeds. Returns
+     * false whenever the button does something other than start an update, so a tap behaves as usual.
+     */
+    private boolean startUpdateWithoutPreview() {
+        GalleryDetail detail = mGalleryDetail;
+        if (detail == null || TextUtils.isEmpty(detail.parent) || isLocalGallery()
+                || isGalleryUpdateRunning() || updatePreview != null) {
+            return false;
+        }
+        GalleryUpdateRecordStore.ActionSnapshot snapshot = getCompletedUpdateSnapshot(mContext, detail);
+        if (snapshot != null && snapshot.readable()) return false;
+        if (mGalleryUpdateRecord != null && mGalleryUpdateRecord.targetGid == detail.gid
+                && !mGalleryUpdateRecord.isFailure()
+                && GalleryUpdateManager.getPlan(detail.gid) == null) {
+            return false;
+        }
+        if (GalleryUpdateManager.getPlan(detail.gid) != null) {
+            startConfirmedUpdate(detail, 0, false);
+            return true;
+        }
+        DownloadInfo source = findLocalUpdateSource(EhApplication.getDownloadManager(mContext), detail);
+        if (source == null || source.token == null) {
+            showTip(R.string.gallery_update_no_downloaded_parent, LENGTH_SHORT);
+            return true;
+        }
+        GalleryUpdatePreviewCheck check = new GalleryUpdatePreviewCheck(mContext, source, detail);
+        check.start(result -> { });
+        check.handOff();
+        startConfirmedUpdate(detail, source.gid, true);
+        return true;
     }
 
     private final class UpdatePreview {
