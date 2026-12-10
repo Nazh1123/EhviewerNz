@@ -173,6 +173,8 @@ public class DownloadsScene extends ToolbarScene
     public static final int LOCAL_GALLERY_INFO_CHANGE = 909;
 
     private static final long ANIMATE_TIME = 300L;
+    /** Lets the located gallery settle on screen before its card lights up. */
+    private static final long LOCATE_FLASH_DELAY_MS = 250L;
     private static final int FAB_SELECT_RANGE = 1;
     private static final int FAB_DELETE_TRANSLATIONS = 5;
     private static final int FAB_DRAG = 8;
@@ -279,7 +281,8 @@ public class DownloadsScene extends ToolbarScene
     private DownloadLabelDraw downloadLabelDraw;
     public String searchKey = null;
 
-    private int mInitPosition = -1;
+    /** A gallery another page asked to show: scrolled to and flashed once the list is on screen. */
+    private long mPendingLocateGid = -1L;
     private int mContinuousRestorePosition = RecyclerView.NO_POSITION;
     private int mContinuousRestoreOffset;
 
@@ -335,19 +338,10 @@ public class DownloadsScene extends ToolbarScene
         if (null != mDownloadManager && -1L != (gid = args.getLong(KEY_GID, -1L))) {
             DownloadInfo info = mDownloadManager.getDownloadInfo(gid);
             if (null != info) {
-                mLabel = info.getLabel();
-                updateForLabel();
-                updateView();
-
-                // Get position
-                if (null != mList) {
-                    int position = mList.indexOf(info);
-                    if (position >= 0 && null != mRecyclerView) {
-                        initPage(position);
-                    } else {
-                        mInitPosition = position;
-                    }
-                }
+                showLocatedDownload(info);
+                mPendingLocateGid = gid;
+                // A page already on screen scrolls now; otherwise onResume does once the list is laid out.
+                if (isResumed()) scrollToPendingDownload();
                 return true;
             }
         }
@@ -357,6 +351,83 @@ public class DownloadsScene extends ToolbarScene
     @Override
     public void onNewArguments(@NonNull Bundle args) {
         handleArguments(args);
+    }
+
+    /**
+     * Shows the whole label holding {@code info}: an earlier search, category filter or
+     * selection would hide it, and in continuous browsing a folded label or folder lists none
+     * of its galleries.
+     */
+    private void showLocatedDownload(@NonNull DownloadInfo info) {
+        searchKey = null;
+        mSearchController.clearSearchText();
+        mSelectedCategory = EhUtils.ALL_CATEGORY;
+        if (mCategorySpinner != null) mCategorySpinner.setSelection(0);
+        if (mRecyclerView != null && mRecyclerView.isInCustomChoice()) {
+            mRecyclerView.outOfCustomChoiceMode();
+        }
+        // The located gallery replaces the place this page would otherwise return to.
+        mContinuousRestorePosition = RecyclerView.NO_POSITION;
+        mLabel = info.getLabel();
+        updateForLabel();
+        expandLabelOf(info.getLabel());
+        updateView();
+    }
+
+    private void expandLabelOf(@Nullable String label) {
+        if (!mContinuousLabelBrowse || mList == null || mDownloadManager == null) return;
+        boolean changed = false;
+        DownloadLabel downloadLabel = mDownloadManager.findDownloadLabel(label);
+        if (downloadLabel != null && downloadLabel.getParentId() != null) {
+            for (DownloadLabel folder : mDownloadManager.getLabelList()) {
+                if (Objects.equals(folder.getId(), downloadLabel.getParentId())
+                        && !Settings.isDownloadLabelExpanded(folder.getId(), folder.getLabel())) {
+                    Settings.setDownloadLabelExpanded(folder.getId(), folder.getLabel(), true);
+                    changed = true;
+                }
+            }
+        }
+        Long labelId = downloadLabel != null ? downloadLabel.getId() : null;
+        if (!Settings.isDownloadLabelExpanded(labelId, label)) {
+            Settings.setDownloadLabelExpanded(labelId, label, true);
+            changed = true;
+        }
+        if (!changed) return;
+        rebuildContinuousItems(new ArrayList<>(mList), true);
+        if (mAdapter != null) mAdapter.notifyDataSetChanged();
+        if (downloadLabelDraw != null) downloadLabelDraw.updateDownloadLabels();
+    }
+
+    /** Scrolls the located gallery into the upper part of the list, then flashes its card. */
+    private void scrollToPendingDownload() {
+        long gid = mPendingLocateGid;
+        MyEasyRecyclerView recyclerView = mRecyclerView;
+        if (gid == -1L || recyclerView == null || mDownloadManager == null) return;
+        mPendingLocateGid = -1L;
+        DownloadInfo info = mDownloadManager.getDownloadInfo(gid);
+        if (info == null) return;
+        // The list mode can change while this page is away, which rebuilds the list.
+        if (mList == null || listIndexInPage(mList.indexOf(info)) < 0) showLocatedDownload(info);
+        recyclerView.post(() -> {
+            if (mRecyclerView != recyclerView || mList == null) return;
+            int position = mList.indexOf(info);
+            if (position < 0) return;
+            if (!mContinuousLabelBrowse) mPaginationController.initPage(position);
+            int adapterPosition = listIndexInPage(position);
+            if (adapterPosition < 0) return;
+            recyclerView.stopScroll();
+            if (mLayoutManager != null) {
+                mLayoutManager.scrollToPositionWithOffset(adapterPosition, recyclerView.getHeight() / 4);
+            } else {
+                recyclerView.scrollToPosition(adapterPosition);
+            }
+            recyclerView.postDelayed(() -> {
+                if (mRecyclerView == recyclerView && mOriginalAdapter != null
+                        && !recyclerView.isInCustomChoice()) {
+                    mOriginalAdapter.flashGallery(gid);
+                }
+            }, LOCATE_FLASH_DELAY_MS);
+        });
     }
 
     @Override
@@ -776,17 +847,6 @@ public class DownloadsScene extends ToolbarScene
                 // 忽略硬件位图相关错误
                 android.util.Log.w("DownloadsScene", "Error attaching drag manager: " + e.getMessage());
             }
-        }
-
-        if (mInitPosition >= 0) {
-            if (!mContinuousLabelBrowse && mPaginationController.indexPage != 1) {
-                initPage(mInitPosition);
-            }
-            int adapterPosition = listIndexInPage(mInitPosition);
-            if (adapterPosition >= 0) {
-                mRecyclerView.scrollToPosition(adapterPosition);
-            }
-            mInitPosition = -1;
         }
 
         fastScroller.attachToRecyclerView(mRecyclerView);
@@ -1295,6 +1355,7 @@ public class DownloadsScene extends ToolbarScene
             applyDownloadListMode(continuousLabelBrowse);
         }
         restoreContinuousScrollPosition();
+        scrollToPendingDownload();
         if (mOriginalAdapter != null) mOriginalAdapter.startObservingProcessingProgress();
     }
 

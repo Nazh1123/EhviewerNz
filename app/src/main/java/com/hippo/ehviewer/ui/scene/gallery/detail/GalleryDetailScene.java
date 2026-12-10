@@ -332,6 +332,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Nullable
     private TextView mArchiver;
     private TextView mRangeDownload;
+    /** Shown while this gallery has its own entry in the download list. */
+    @Nullable
+    private TextView mLocateInDownloads;
     @Nullable
     private TextView mShare;
     @Nullable
@@ -930,6 +933,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mHaH = (TextView) ViewUtils.$$(mActions, R.id.h_h);
         mArchiver = (TextView) ViewUtils.$$(mActions, R.id.archiver);
         mRangeDownload = (TextView) ViewUtils.$$(mActions, R.id.range_download);
+        mLocateInDownloads = (TextView) ViewUtils.$$(mActions, R.id.locate_in_downloads);
         mShare = (TextView) ViewUtils.$$(mActions, R.id.share);
         mWatchLater = (TextView) ViewUtils.$$(mActions, R.id.watch_later);
         mArtist = (TextView) ViewUtils.$$(mActions, R.id.artist);
@@ -941,6 +945,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Ripple.addRipple(mHaH, isDarkTheme);
         Ripple.addRipple(mArchiver, isDarkTheme);
         Ripple.addRipple(mRangeDownload, isDarkTheme);
+        Ripple.addRipple(mLocateInDownloads, isDarkTheme);
         Ripple.addRipple(mShare, isDarkTheme);
         Ripple.addRipple(mWatchLater, isDarkTheme);
         Ripple.addRipple(mRatingGroup, isDarkTheme);
@@ -954,6 +959,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mHaH.setOnClickListener(this);
         mArchiver.setOnClickListener(this);
         mRangeDownload.setOnClickListener(this);
+        mLocateInDownloads.setOnClickListener(this);
         mShare.setOnClickListener(this);
         mWatchLater.setOnClickListener(this);
         mWatchLater.setOnLongClickListener(this);
@@ -1239,6 +1245,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mHaH = null;
         mArchiver = null;
         mRangeDownload = null;
+        mLocateInDownloads = null;
         mShare = null;
         mWatchLater = null;
         mShownWatchLater = null;
@@ -1371,6 +1378,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Drawable archiver = DrawableManager.getVectorDrawable(context, R.drawable.v_archiver_primary_x48);
         if (mRangeDownload != null) setActionDrawable(mRangeDownload,
                 DrawableManager.getVectorDrawable(context, R.drawable.v_range_download_primary_x48));
+        if (mLocateInDownloads != null) setActionDrawable(mLocateInDownloads,
+                DrawableManager.getVectorDrawable(context, R.drawable.v_locate_in_downloads_primary_x48));
         if (mArchiver != null) {
             setActionDrawable(mArchiver, archiver);
         }
@@ -3171,6 +3180,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             case GalleryDetailQuickActions.TORRENT -> mTorrent;
             case GalleryDetailQuickActions.ARCHIVER -> mArchiver;
             case GalleryDetailQuickActions.RANGE_DOWNLOAD -> mRangeDownload;
+            case GalleryDetailQuickActions.LOCATE_IN_DOWNLOADS -> mLocateInDownloads;
             case GalleryDetailQuickActions.VIEW_UPDATES -> mViewUpdates;
             case GalleryDetailQuickActions.HAH -> mHaH;
             case GalleryDetailQuickActions.SEARCH_COVER -> mSearchCover;
@@ -3385,6 +3395,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             GalleryListScene.startScene(this, lub);
         } else if (mViewUpdates == v) {
             showParentUpdatePreview();
+        } else if (mLocateInDownloads == v) {
+            locateInDownloads();
         } else if (mRangeDownload == v) {
             GalleryInfo info = getGalleryInfo();
             if (info != null) com.hippo.ehviewer.ui.RangeDownloadDialog.show(mContext, info,
@@ -3909,6 +3921,26 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             mPopupMenu.getMenu().findItem(R.id.action_open_in_other_app).setVisible(online);
             mPopupMenu.getMenu().findItem(R.id.action_refresh).setVisible(online);
         }
+        if (mLocateInDownloads != null) {
+            mLocateInDownloads.setVisibility(findOwnDownload() != null ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Nullable
+    private DownloadInfo findOwnDownload() {
+        Context context = getEHContext();
+        long gid = getGid();
+        return context == null || gid == -1L
+                ? null : EhApplication.getDownloadManager(context).getDownloadInfo(gid);
+    }
+
+    /** Opens the download list at this gallery's own entry. */
+    private void locateInDownloads() {
+        DownloadInfo download = findOwnDownload();
+        if (download == null) return;
+        Bundle args = new Bundle();
+        args.putLong(DownloadsScene.KEY_GID, download.gid);
+        startScene(new Announcer(DownloadsScene.class).setArgs(args));
     }
 
     private void handleLocalGalleryAction(int action) {

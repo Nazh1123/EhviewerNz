@@ -1170,6 +1170,7 @@
     <string name="cannot_open_local_gallery">沒有可開啟該本地畫廊專案的應用</string>
     <string name="copy_local_gallery_path">複製畫廊本地路徑</string>
     <string name="view_local_gallery_size">查看本地佔用大小</string>
+    <string name="locate_in_downloads">在下載中定位</string>
     <string name="calculating_local_gallery_size">正在計算本地資料夾大小…</string>
     <string name="local_gallery_size_message">此畫廊本地資料夾大小：%1$s</string>
     <string name="cannot_get_local_gallery_size">無法計算畫廊本地資料夾大小</string>

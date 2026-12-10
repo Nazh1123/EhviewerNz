@@ -129,6 +129,16 @@
                 android:textColor="?android:attr/textColorPrimary"/>
 
             <TextView
+                android:id="@+id/locate_in_downloads"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/locate_in_downloads"
+                android:gravity="center_horizontal"
+                android:drawablePadding="6dp"
+                android:textColor="?android:attr/textColorPrimary"
+                android:visibility="gone"/>
+
+            <TextView
                 android:id="@+id/view_updates"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

@@ -1193,6 +1193,7 @@
     <string name="local_gallery_resume_action">Reprendre</string>
     <string name="update_dialog_sponsor">Offrir un cadeau à l’auteur</string>
     <string name="view_local_gallery_size">Voir la taille du stockage local</string>
+    <string name="locate_in_downloads">Localiser dans les téléchargements</string>
     <string name="calculating_local_gallery_size">Calcul de la taille du dossier local…</string>
     <string name="local_gallery_size_message">Taille du dossier des galeries locales : %1$s</string>
     <string name="cannot_get_local_gallery_size">Impossible de calculer la taille du dossier des galeries locales</string>

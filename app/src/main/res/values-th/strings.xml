@@ -1207,6 +1207,7 @@
     <string name="local_gallery_resume_action">อ่านต่อ</string>
     <string name="update_dialog_sponsor">สนับสนุนผู้พัฒนา</string>
     <string name="view_local_gallery_size">ดูขนาดพื้นที่จัดเก็บภายใน</string>
+    <string name="locate_in_downloads">ค้นหาในรายการดาวน์โหลด</string>
     <string name="calculating_local_gallery_size">กำลังคำนวณขนาดโฟลเดอร์ภายใน…</string>
     <string name="local_gallery_size_message">ขนาดโฟลเดอร์แกลเลอรีภายใน: %1$s</string>
     <string name="cannot_get_local_gallery_size">คำนวณขนาดโฟลเดอร์แกลเลอรีภายในไม่ได้</string>

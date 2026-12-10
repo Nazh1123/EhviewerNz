@@ -16,10 +16,14 @@
 
 package com.hippo.ehviewer.ui.scene.download.part;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -37,6 +41,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.cardview.widget.CardView;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
@@ -101,6 +106,8 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
     private static final String TAG = DownloadAdapter.class.getSimpleName();
     private static final int VIEW_TYPE_GALLERY = 0;
     private static final int VIEW_TYPE_LABEL_HEADER = 1;
+    /** How long a located gallery's card stays lit. */
+    private static final long FLASH_DURATION_MS = 1250L;
     public static boolean DRAG_ENABLE = false;
 
     private final LayoutInflater mInflater;
@@ -221,6 +228,61 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         }
     }
 
+    /** Lights the laid-out card of {@code gid} once with the selection highlight. */
+    public void flashGallery(long gid) {
+        RecyclerView recycler = mCallback.getRecyclerView();
+        if (recycler == null) return;
+        for (int i = 0; i < recycler.getChildCount(); i++) {
+            RecyclerView.ViewHolder raw = recycler.getChildViewHolder(recycler.getChildAt(i));
+            if (!(raw instanceof DownloadHolder holder) || holder.boundGid != gid) continue;
+            if (holder.highlightOff != null) holder.itemView.removeCallbacks(holder.highlightOff);
+            fadeActivated(holder, true);
+            Runnable off = () -> {
+                holder.highlightOff = null;
+                // A selection started meanwhile owns the activated state.
+                if (recycler instanceof EasyRecyclerView easy && easy.isInCustomChoice()) return;
+                if (holder.boundGid == gid) {
+                    fadeActivated(holder, false);
+                } else {
+                    // The row now shows another gallery: switch it off at once.
+                    if (holder.highlightFade != null) holder.highlightFade.cancel();
+                    holder.itemView.setActivated(false);
+                }
+            };
+            holder.highlightOff = off;
+            holder.itemView.postDelayed(off, FLASH_DURATION_MS);
+            return;
+        }
+    }
+
+    /** Switches the highlight with a short cross-fade of the card's background color. */
+    private static void fadeActivated(@NonNull DownloadHolder holder, boolean activated) {
+        if (holder.highlightFade != null) holder.highlightFade.cancel();
+        if (!(holder.itemView instanceof CardView card) || holder.cardColors == null) {
+            holder.itemView.setActivated(activated);
+            return;
+        }
+        ColorStateList colors = holder.cardColors;
+        int fallback = colors.getDefaultColor();
+        int from = colors.getColorForState(card.getDrawableState(), fallback);
+        card.setActivated(activated);
+        int to = colors.getColorForState(card.getDrawableState(), fallback);
+        if (from == to) return;
+        ValueAnimator fade = ValueAnimator.ofArgb(from, to);
+        fade.setDuration(card.getResources().getInteger(android.R.integer.config_shortAnimTime));
+        fade.addUpdateListener(a -> card.setCardBackgroundColor((int) a.getAnimatedValue()));
+        fade.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                // Back to the state list, which already shows the new state.
+                card.setCardBackgroundColor(colors);
+                if (holder.highlightFade == animation) holder.highlightFade = null;
+            }
+        });
+        holder.highlightFade = fade;
+        fade.start();
+    }
+
     public void stopObservingProcessingProgress() {
         mObservingProcessingProgress = false;
         mResultProgress.stop();
@@ -321,6 +383,7 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             return;
         }
         DownloadHolder holder = (DownloadHolder) rawHolder;
+        long previousGid = holder.boundGid;
         holder.boundGid = Long.MIN_VALUE;
         holder.boundInfo = null;
         holder.boundArchiveUri = null;
@@ -337,6 +400,11 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                 return;
             }
             DownloadInfo info = list.get(pos);
+            if (holder.highlightOff != null && info.gid != previousGid) {
+                // A lit row reused for another gallery must not carry the flash along.
+                holder.itemView.removeCallbacks(holder.highlightOff);
+                holder.highlightOff.run();
+            }
             holder.boundGid = info.gid;
             holder.boundInfo = info;
             holder.boundPageCount = Math.max(info.pages, info.total);
@@ -1137,6 +1205,13 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         DownloadInfo boundInfo;
         int boundPageCount;
         String boundArchiveUri;
+        /** The reactive card background, restored after each highlight fade. */
+        @Nullable
+        final ColorStateList cardColors;
+        @Nullable
+        ValueAnimator highlightFade;
+        @Nullable
+        Runnable highlightOff;
         public final LoadImageView thumb;
         public final TextView title;
         public final TextView uploader;
@@ -1155,6 +1230,7 @@ public class DownloadAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
 
         public DownloadHolder(View itemView) {
             super(itemView);
+            cardColors = itemView instanceof CardView card ? card.getCardBackgroundColor() : null;
 
             thumb = itemView.findViewById(R.id.thumb);
             title = itemView.findViewById(R.id.title);

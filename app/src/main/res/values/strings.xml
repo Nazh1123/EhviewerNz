@@ -388,6 +388,7 @@
     <string name="open_local_gallery_image">Open Local Gallery Image</string>
     <string name="copy_local_gallery_path">Copy Gallery Local Path</string>
     <string name="view_local_gallery_size">View Local Storage Size</string>
+    <string name="locate_in_downloads">Locate in Downloads</string>
     <string name="calculating_local_gallery_size">Calculating local folder size…</string>
     <string name="local_gallery_size_message">Local gallery folder size: %1$s</string>
     <string name="cannot_get_local_gallery_size">Can\'t calculate the local gallery folder size</string>

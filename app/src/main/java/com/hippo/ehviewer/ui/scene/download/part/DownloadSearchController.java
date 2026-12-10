@@ -134,6 +134,13 @@ public class DownloadSearchController implements SearchBar.Helper, SearchBarMove
                 }).show();
     }
 
+    /** Forgets the query shown in the search dialog after the search key was cleared elsewhere. */
+    public void clearSearchText() {
+        if (mSearchBar == null) return;
+        mSearchBar.setText(null);
+        mSearchBar.setTitle(R.string.download_search_hint);
+    }
+
     private void onSearchDialogDismiss(DialogInterface dialog) {
         mSearchMode = false;
     }

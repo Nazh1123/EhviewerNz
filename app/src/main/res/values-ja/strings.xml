@@ -1145,6 +1145,7 @@
     <string name="local_gallery_resume_action">再開</string>
     <string name="update_dialog_sponsor">作者を応援</string>
     <string name="view_local_gallery_size">ローカルギャラリーの容量を表示</string>
+    <string name="locate_in_downloads">ダウンロードで表示</string>
     <string name="calculating_local_gallery_size">ローカルフォルダーの容量を計算中…</string>
     <string name="local_gallery_size_message">ローカルギャラリーフォルダーの容量：%1$s</string>
     <string name="cannot_get_local_gallery_size">ローカルギャラリーフォルダーの容量を計算できません</string>

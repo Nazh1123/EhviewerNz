@@ -296,6 +296,7 @@
     <string name="open_local_gallery_image">打开本地画廊图片</string>
     <string name="copy_local_gallery_path">复制画廊本地路径</string>
     <string name="view_local_gallery_size">查看本地占用大小</string>
+    <string name="locate_in_downloads">在下载中定位</string>
     <string name="calculating_local_gallery_size">正在计算本地文件夹大小…</string>
     <string name="local_gallery_size_message">该画廊本地文件夹大小：%1$s</string>
     <string name="cannot_get_local_gallery_size">无法计算画廊本地文件夹大小</string>

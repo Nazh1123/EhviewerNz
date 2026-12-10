@@ -1221,6 +1221,7 @@
     <string name="local_gallery_resume_action">계속 읽기</string>
     <string name="update_dialog_sponsor">개발자 후원</string>
     <string name="view_local_gallery_size">로컬 저장 공간 크기 보기</string>
+    <string name="locate_in_downloads">다운로드에서 찾기</string>
     <string name="calculating_local_gallery_size">로컬 폴더 크기 계산 중…</string>
     <string name="local_gallery_size_message">로컬 갤러리 폴더 크기: %1$s</string>
     <string name="cannot_get_local_gallery_size">로컬 갤러리 폴더 크기를 계산할 수 없음</string>

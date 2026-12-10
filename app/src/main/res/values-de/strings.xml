@@ -1136,6 +1136,7 @@
     <string name="local_gallery_resume_action">Fortsetzen</string>
     <string name="update_dialog_sponsor">Dem Autor etwas spendieren</string>
     <string name="view_local_gallery_size">Größe lokaler Galerien anzeigen</string>
+    <string name="locate_in_downloads">In Downloads anzeigen</string>
     <string name="calculating_local_gallery_size">Größe des lokalen Ordners wird berechnet…</string>
     <string name="local_gallery_size_message">Größe des lokalen Galerieordners: %1$s</string>
     <string name="cannot_get_local_gallery_size">Größe des lokalen Galerieordners kann nicht berechnet werden</string>

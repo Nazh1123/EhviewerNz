@@ -1199,6 +1199,7 @@
     <string name="local_gallery_resume_action">Continuar</string>
     <string name="update_dialog_sponsor">Invitar al autor</string>
     <string name="view_local_gallery_size">Ver tamaño del almacenamiento local</string>
+    <string name="locate_in_downloads">Localizar en descargas</string>
     <string name="calculating_local_gallery_size">Calculando tamaño de la carpeta local…</string>
     <string name="local_gallery_size_message">Tamaño de la carpeta de galerías local: %1$s</string>
     <string name="cannot_get_local_gallery_size">No se puede calcular el tamaño de la carpeta de galerías local</string>

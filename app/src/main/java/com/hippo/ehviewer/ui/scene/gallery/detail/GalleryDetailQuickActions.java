@@ -62,7 +62,8 @@ final class GalleryDetailQuickActions {
     static final int TRANSLATE = 18;
     static final int PREVIEWS = 19;
     static final int WATCH_LATER = 20;
-    private static final int ACTION_COUNT = WATCH_LATER + 1;
+    static final int LOCATE_IN_DOWNLOADS = 21;
+    private static final int ACTION_COUNT = LOCATE_IN_DOWNLOADS + 1;
 
     /** The keys of {@link #snapshot}. */
     static final String KEY_VISIBLE = "visible";
@@ -96,8 +97,8 @@ final class GalleryDetailQuickActions {
      */
     private static final int[] ACTIONS = {
             DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, REFRESH, FAVORITE, RATE, SHARE,
-            WATCH_LATER, SIMILAR, ARTIST, TORRENT, ARCHIVER, RANGE_DOWNLOAD, VIEW_UPDATES, HAH, SEARCH_COVER,
-            SUPER_RESOLUTION, TRANSLATE
+            WATCH_LATER, SIMILAR, ARTIST, TORRENT, ARCHIVER, RANGE_DOWNLOAD, LOCATE_IN_DOWNLOADS,
+            VIEW_UPDATES, HAH, SEARCH_COVER, SUPER_RESOLUTION, TRANSLATE
     };
 
     interface Host {
@@ -609,6 +610,7 @@ final class GalleryDetailQuickActions {
             case TORRENT -> R.drawable.v_utorrent_primary_x48;
             case ARCHIVER -> R.drawable.v_archiver_primary_x48;
             case RANGE_DOWNLOAD -> R.drawable.v_range_download_primary_x48;
+            case LOCATE_IN_DOWNLOADS -> R.drawable.v_locate_in_downloads_primary_x48;
             case VIEW_UPDATES -> R.drawable.v_view_updates_primary_x48;
             case HAH -> R.drawable.v_archive_hh_primary_x48;
             case SEARCH_COVER -> R.drawable.v_file_find_primary_x48;
@@ -635,6 +637,7 @@ final class GalleryDetailQuickActions {
             case TORRENT -> R.string.torrents;
             case ARCHIVER -> R.string.archiver;
             case RANGE_DOWNLOAD -> R.string.range_download;
+            case LOCATE_IN_DOWNLOADS -> R.string.locate_in_downloads;
             case VIEW_UPDATES -> R.string.gallery_view_updates;
             case HAH -> R.string.h_h;
             case SEARCH_COVER -> R.string.search_cover;
