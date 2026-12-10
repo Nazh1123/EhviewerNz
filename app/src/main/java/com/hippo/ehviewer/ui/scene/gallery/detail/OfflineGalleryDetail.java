@@ -294,15 +294,36 @@ public final class OfflineGalleryDetail {
         if (!values.contains(tag)) values.add(tag);
     }
 
-    private static String language(GalleryTagGroup[] groups, String fallback) {
+    /**
+     * The language as the website's information row shows it ("Chinese"), not the raw tags
+     * ("chinese, translated"): translated and rewrite are only markers next to the name there.
+     */
+    static String language(GalleryTagGroup[] groups, String fallback) {
         for (GalleryTagGroup group : groups) if ("language".equals(group.groupName)) {
-            ArrayList<String> values = new ArrayList<>();
-            for (int i = 0; i < group.size(); i++) values.add(group.getTagAt(i));
-            return String.join(", ", values);
+            for (int i = 0; i < group.size(); i++) {
+                String tag = group.getTagAt(i).trim();
+                if (!tag.isEmpty() && !"translated".equalsIgnoreCase(tag)
+                        && !"rewrite".equalsIgnoreCase(tag)) {
+                    return capitalizeWords(tag);
+                }
+            }
         }
-        if (isEmpty(fallback)) return null;
-        Locale locale = Locale.forLanguageTag(fallback.toLowerCase(Locale.ROOT));
-        return locale.getDisplayLanguage(Locale.getDefault());
+        // Same as the pending header: galleries without a language tag are Japanese.
+        if (isEmpty(fallback)) return "Japanese";
+        Locale locale = Locale.forLanguageTag(fallback.trim().toLowerCase(Locale.ROOT));
+        String name = locale.getDisplayLanguage(Locale.ENGLISH);
+        return isEmpty(name) ? "Japanese" : name;
+    }
+
+    private static String capitalizeWords(String value) {
+        StringBuilder result = new StringBuilder(value.length());
+        boolean start = true;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            result.append(start ? Character.toUpperCase(c) : c);
+            start = c == ' ' || c == '-';
+        }
+        return result.toString();
     }
 
     private static boolean isEmpty(String value) { return value == null || value.trim().isEmpty(); }

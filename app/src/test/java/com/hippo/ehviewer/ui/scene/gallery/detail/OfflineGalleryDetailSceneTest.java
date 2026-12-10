@@ -1802,7 +1802,7 @@ public class OfflineGalleryDetailSceneTest {
         fail("Gallery removed");
         assertEquals("Saved title", text(R.id.title));
         assertEquals(context.getString(R.string.refresh), text(R.id.download));
-        assertEquals(context.getString(R.string.offline_gallery_notice) + "\nGallery removed", text(R.id.offline_notice));
+        assertEquals(context.getString(R.string.offline_gallery_notice) + "\n\nGallery removed", text(R.id.offline_notice));
         assertEquals(context.getString(R.string.offline_gallery_refresh), text(R.id.comments_text));
         for (int id : new int[]{R.id.artist, R.id.similar, R.id.comments, R.id.offline_notice}) assertEquals(View.VISIBLE, content.findViewById(id).getVisibility());
         assertEquals(View.INVISIBLE, content.findViewById(R.id.rating_group).getVisibility());
@@ -1813,6 +1813,23 @@ public class OfflineGalleryDetailSceneTest {
         assertFalse(imageNetworkLoads.contains(true));
         assertNull(ReflectionHelpers.getField(scene, "mGalleryDetail"));
         assertTrue(requests.isEmpty());
+    }
+
+    @Test public void tappingOfflineNoticeCopiesTheError() {
+        fail("Gallery removed");
+        View notice = content.findViewById(R.id.offline_notice);
+        assertTrue(notice.isClickable());
+        EhApplication previous = EhApplication.getInstance();
+        // ClipboardUtil reaches the clipboard through the application instance.
+        ReflectionHelpers.setStaticField(EhApplication.class, "instance", RuntimeEnvironment.getApplication());
+        try {
+            scene.onClick(notice);
+        } finally {
+            ReflectionHelpers.setStaticField(EhApplication.class, "instance", previous);
+        }
+        android.content.ClipboardManager clipboard = (android.content.ClipboardManager)
+                context.getSystemService(Context.CLIPBOARD_SERVICE);
+        assertEquals("Gallery removed", clipboard.getPrimaryClip().getItemAt(0).getText().toString());
     }
 
     @Test public void offlineNoticeAppearsBetweenSavedRatingAndTags() {
@@ -1848,7 +1865,7 @@ public class OfflineGalleryDetailSceneTest {
         ((EhApplication) RuntimeEnvironment.getApplication()).removeGlobalStuff(requests.get(0).getCallback());
         fail("Another error");
         assertTrue(content.findViewById(R.id.download).isEnabled());
-        assertEquals(context.getString(R.string.offline_gallery_notice) + "\nAnother error", text(R.id.offline_notice));
+        assertEquals(context.getString(R.string.offline_gallery_notice) + "\n\nAnother error", text(R.id.offline_notice));
     }
 
     @Test public void removeRecordButtonKeepsLocalFilesRegardlessOfOldPreference() throws Exception {

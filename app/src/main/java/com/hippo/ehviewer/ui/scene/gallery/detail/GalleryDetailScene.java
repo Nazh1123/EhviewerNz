@@ -963,11 +963,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         ensureActionDrawable(context);
 
         mOfflineNotice = belowHeader.findViewById(R.id.offline_notice);
-        if (isLocalGallery()) {
-            // The notice shows the source location: tapping it copies the path.
-            Ripple.addRipple(mOfflineNotice, isDarkTheme);
-            mOfflineNotice.setOnClickListener(this);
-        }
+        // Tapping the notice copies its detail: the source path of a local gallery, or why an
+        // offline page could not load the website.
+        Ripple.addRipple(mOfflineNotice, isDarkTheme);
+        mOfflineNotice.setOnClickListener(this);
+        mOfflineNotice.setClickable(isLocalGallery());
         mTags = (LinearLayout) ViewUtils.$$(belowHeader, R.id.tags);
         mNoTags = (TextView) ViewUtils.$$(mTags, R.id.no_tags);
 
@@ -2249,7 +2249,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mRatingText.setText(ratingText);
         mRating.setRating(hasRating ? info.rating : 0);
         mOfflineNotice.setText(getString(R.string.offline_gallery_notice)
-                + (TextUtils.isEmpty(mOfflineError) ? "" : "\n" + mOfflineError));
+                + (TextUtils.isEmpty(mOfflineError) ? "" : "\n\n" + mOfflineError));
+        mOfflineNotice.setClickable(local.isLocalGallery() || !TextUtils.isEmpty(mOfflineError));
         updateDownloadText();
         mRead.setEnabled(local.sourceAvailable);
         bindTags(info.tags);
@@ -3354,6 +3355,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
         } else if (mThumb == v) {
             showCoverImageDialog();
+        } else if (mOfflineNotice == v) {
+            copyOfflineError();
         } else if (mOtherActions == v) {
             ensurePopMenu();
             if (mPopupMenu != null) {
@@ -4133,6 +4136,13 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             Toast.makeText(context, R.string.cannot_open_local_gallery,
                     Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void copyOfflineError() {
+        Context context = getEHContext();
+        if (context == null || TextUtils.isEmpty(mOfflineError)) return;
+        ClipboardUtil.copyText(mOfflineError);
+        Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show();
     }
 
     private void copyLocalSourcePath() {

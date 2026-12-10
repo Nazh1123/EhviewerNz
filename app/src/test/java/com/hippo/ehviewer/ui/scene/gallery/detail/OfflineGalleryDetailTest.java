@@ -117,8 +117,24 @@ public class OfflineGalleryDetailTest {
         assertEquals(2, groups[1].size());
         assertEquals("bob", groups[1].getTagAt(1));
         OfflineGalleryDetail result = OfflineGalleryDetail.read(source(), saved, null);
-        assertEquals("chinese", result.info.language);
+        assertEquals("Chinese", result.info.language);
         assertNull(result.directory);
+    }
+
+    @Test public void languageMatchesTheOnlineInformationRow() {
+        GalleryTags saved = new GalleryTags(123);
+        saved.language = "translated, chinese";
+        assertEquals("Chinese", OfflineGalleryDetail.read(source(), saved, null).info.language);
+        saved.language = "rewrite, english";
+        assertEquals("English", OfflineGalleryDetail.read(source(), saved, null).info.language);
+        saved.language = "text cleaned";
+        assertEquals("Text Cleaned", OfflineGalleryDetail.read(source(), saved, null).info.language);
+        // Without tags: the list's language code, else the website's default.
+        GalleryInfo info = source();
+        info.simpleLanguage = "KO";
+        assertEquals("Korean", OfflineGalleryDetail.read(info, null, null).info.language);
+        info.simpleLanguage = null;
+        assertEquals("Japanese", OfflineGalleryDetail.read(info, null, null).info.language);
     }
 
     @Test public void restoredTagsPlaceParodyBeforeOtherWithoutSortingTagsWithinGroups() {
