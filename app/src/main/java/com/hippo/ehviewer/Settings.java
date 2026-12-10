@@ -795,12 +795,20 @@ public class Settings {
 
     private static int getSidebarButton(String key, boolean legacyShown) {
         if (!sSettingsPre.contains(key)) {
-            int mode = !legacyShown ? SIDEBAR_BUTTON_HIDDEN
+            // Without any old switch stored there is nothing to carry over: use the new default.
+            int mode = !hasLegacySidebarChoice() ? SIDEBAR_BUTTON_IN_HISTORY
+                    : !legacyShown ? SIDEBAR_BUTTON_HIDDEN
                     : getBoolean(KEY_LEGACY_COLLAPSE_HISTORY_IN_SIDEBAR, false)
                     ? SIDEBAR_BUTTON_IN_HISTORY : SIDEBAR_BUTTON_STANDALONE;
             putIntToStr(key, mode);
         }
         return validSidebarButton(getIntFromStr(key, SIDEBAR_BUTTON_STANDALONE));
+    }
+
+    private static boolean hasLegacySidebarChoice() {
+        return sSettingsPre.contains(KEY_RECORD_READING_HISTORY)
+                || sSettingsPre.contains(KEY_LEGACY_SHOW_UPDATE_HISTORY_IN_SIDEBAR)
+                || sSettingsPre.contains(KEY_LEGACY_COLLAPSE_HISTORY_IN_SIDEBAR);
     }
 
     private static int validSidebarButton(int mode) {

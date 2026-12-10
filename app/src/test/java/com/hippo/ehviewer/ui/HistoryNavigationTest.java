@@ -108,10 +108,17 @@ public class HistoryNavigationTest {
         assertTrue(Settings.isReadingHistoryEnabled());
     }
 
-    @Test public void freshInstallKeepsTheOldLayout() {
+    @Test public void freshInstallGroupsTheHistoryButtons() {
+        assertEquals(IN_HISTORY, Settings.getReadingHistorySidebar());
+        assertEquals(IN_HISTORY, Settings.getUpdateHistorySidebar());
+        assertEquals(STANDALONE, Settings.getWatchLaterSidebar());
+        assertTrue(Settings.isHistorySidebarGrouped());
+    }
+
+    @Test public void oldRecordingSwitchKeepsTheOldLayout() {
+        Settings.putBoolean(Settings.KEY_RECORD_READING_HISTORY, true);
         assertEquals(STANDALONE, Settings.getReadingHistorySidebar());
         assertEquals(HIDDEN, Settings.getUpdateHistorySidebar());
-        assertEquals(STANDALONE, Settings.getWatchLaterSidebar());
         assertFalse(Settings.isHistorySidebarGrouped());
     }
 

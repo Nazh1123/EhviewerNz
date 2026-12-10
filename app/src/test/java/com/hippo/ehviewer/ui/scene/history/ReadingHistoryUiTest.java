@@ -72,6 +72,12 @@ public class ReadingHistoryUiTest {
         navigation.inflateMenu(R.menu.nav_drawer_main);
         ReflectionHelpers.setField(main, "mNavView", navigation);
         ReflectionHelpers.callInstanceMethod(main, "updateHistoryNavigationItems");
+        // Fresh installs put the button in the "History" drop-down.
+        assertFalse(navigation.getMenu().findItem(R.id.nav_reading_history).isVisible());
+        assertTrue(navigation.getMenu().findItem(R.id.nav_history_group).isVisible());
+        Settings.putIntToStr(Settings.KEY_READING_HISTORY_SIDEBAR, Settings.SIDEBAR_BUTTON_STANDALONE);
+        Settings.putIntToStr(Settings.KEY_UPDATE_HISTORY_SIDEBAR, Settings.SIDEBAR_BUTTON_HIDDEN);
+        ReflectionHelpers.callInstanceMethod(main, "updateHistoryNavigationItems");
         assertTrue(navigation.getMenu().findItem(R.id.nav_reading_history).isVisible());
         // Recording only turns the feature off; the sidebar setting alone decides the button.
         settings.edit().putBoolean(Settings.KEY_RECORD_READING_HISTORY, false).apply();

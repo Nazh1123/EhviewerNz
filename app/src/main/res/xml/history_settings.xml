@@ -20,7 +20,7 @@
             app:allowDividerAbove="false" />
 
         <com.hippo.preference.ListPreference
-            android:defaultValue="1"
+            android:defaultValue="2"
             android:key="reading_history_sidebar"
             android:summary="%s"
             android:title="@string/settings_sidebar_button"
@@ -43,7 +43,7 @@
 
     <PreferenceCategory android:title="@string/settings_history_category_updates">
         <com.hippo.preference.ListPreference
-            android:defaultValue="0"
+            android:defaultValue="2"
             android:key="update_history_sidebar"
             android:summary="%s"
             android:title="@string/settings_sidebar_button"
