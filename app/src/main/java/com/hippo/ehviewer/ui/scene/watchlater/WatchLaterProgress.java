@@ -18,6 +18,14 @@ public record WatchLaterProgress(int current, int total) {
 
     /** At least this share of the pages has been reached. */
     static final int MOSTLY_READ_PERCENT = 95;
+    static final int THREE_QUARTERS_PERCENT = 75;
+    static final int HALF_PERCENT = 50;
+
+    /** Highlight levels of the progress text, from none to mostly read. */
+    static final int LEVEL_NONE = 0;
+    static final int LEVEL_HALF = 1;
+    static final int LEVEL_THREE_QUARTERS = 2;
+    static final int LEVEL_MOSTLY_READ = 3;
 
     @NonNull
     public String text() {
@@ -25,7 +33,19 @@ public record WatchLaterProgress(int current, int total) {
     }
 
     public boolean isMostlyRead() {
-        return total > 0 && current * 100L >= total * (long) MOSTLY_READ_PERCENT;
+        return reached(MOSTLY_READ_PERCENT);
+    }
+
+    /** Past 50%, 75% and 95% of the pages, the same "reached" count as {@link #isMostlyRead()}. */
+    public int level() {
+        if (reached(MOSTLY_READ_PERCENT)) return LEVEL_MOSTLY_READ;
+        if (reached(THREE_QUARTERS_PERCENT)) return LEVEL_THREE_QUARTERS;
+        if (reached(HALF_PERCENT)) return LEVEL_HALF;
+        return LEVEL_NONE;
+    }
+
+    private boolean reached(int percent) {
+        return total > 0 && current * 100L >= total * (long) percent;
     }
 
     /**

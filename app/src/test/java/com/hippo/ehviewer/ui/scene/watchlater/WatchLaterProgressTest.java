@@ -27,4 +27,15 @@ public class WatchLaterProgressTest {
         assertTrue(WatchLaterProgress.of(0, 1).isMostlyRead());
         assertFalse(WatchLaterProgress.of(0, 2).isMostlyRead());
     }
+
+    @Test
+    public void highlightLevelsAtHalfThreeQuartersAndMostlyRead() {
+        assertEquals(WatchLaterProgress.LEVEL_NONE, WatchLaterProgress.of(48, 100).level()); // 49%
+        assertEquals(WatchLaterProgress.LEVEL_HALF, WatchLaterProgress.of(49, 100).level()); // 50%
+        assertEquals(WatchLaterProgress.LEVEL_HALF, WatchLaterProgress.of(73, 100).level()); // 74%
+        assertEquals(WatchLaterProgress.LEVEL_THREE_QUARTERS, WatchLaterProgress.of(74, 100).level());
+        assertEquals(WatchLaterProgress.LEVEL_THREE_QUARTERS, WatchLaterProgress.of(93, 100).level());
+        assertEquals(WatchLaterProgress.LEVEL_MOSTLY_READ, WatchLaterProgress.of(94, 100).level());
+        assertEquals(WatchLaterProgress.LEVEL_NONE, new WatchLaterProgress(0, 0).level());
+    }
 }

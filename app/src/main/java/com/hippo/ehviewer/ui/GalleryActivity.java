@@ -97,6 +97,7 @@ import com.hippo.ehviewer.download.GalleryUpdateManager;
 import com.hippo.ehviewer.download.GalleryUpdateRecord;
 import com.hippo.ehviewer.download.GalleryUpdateRecordStore;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
+import com.hippo.ehviewer.gallery.ReaderVisits;
 import com.hippo.ehviewer.gallery.ArchiveGalleryProvider;
 import com.hippo.ehviewer.gallery.DirGalleryProvider;
 import com.hippo.ehviewer.gallery.EhGalleryProvider;
@@ -696,6 +697,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             return;
         }
         mGalleryInfo = event.galleryInfo;
+        if (mGalleryInfo != null) ReaderVisits.opened(mGalleryInfo.gid);
         mPage = event.pagePosition;
         buildProvider();
         onCreateView(null);
@@ -712,6 +714,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mFilename = intent.getStringExtra(KEY_FILENAME);
         mUri = intent.getData();
         mGalleryInfo = intent.getParcelableExtra(KEY_GALLERY_INFO);
+        if (mGalleryInfo != null) ReaderVisits.opened(mGalleryInfo.gid);
         boolean onEvent = intent.getBooleanExtra(DATA_IN_EVENT, false);
         if (!onEvent) {
             canFinish = true;

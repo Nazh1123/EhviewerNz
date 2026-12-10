@@ -1,7 +1,12 @@
 package com.hippo.ehviewer.ui.scene.watchlater;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.os.SystemClock;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Color;
@@ -19,8 +24,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.cardview.widget.CardView;
 import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
@@ -48,6 +55,7 @@ import com.hippo.ehviewer.client.EhCacheKeyFactory;
 import com.hippo.ehviewer.client.EhUtils;
 import com.hippo.ehviewer.dao.WatchLaterInfo;
 import com.hippo.ehviewer.gallery.LocalGalleryKind;
+import com.hippo.ehviewer.gallery.ReaderVisits;
 import com.hippo.ehviewer.gallery.ReadingHistory;
 import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.ui.LocalGalleryLauncher;
@@ -94,6 +102,13 @@ public class WatchLaterScene extends ToolbarScene
     private static final String KEY_SELECT_MODE = "watch_later_select_mode";
     private static final String KEY_SELECTED = "watch_later_selected";
     private static final String KEY_LAST_SELECTED = "watch_later_last_selected";
+    private static final String KEY_OPENED_GID = "watch_later_opened_gid";
+    private static final String KEY_OPENED_AT = "watch_later_opened_at";
+
+    /** Lets the page come back into view before the card lights up. */
+    private static final long FLASH_DELAY_MS = 250L;
+    /** How long the card stays lit. */
+    private static final long FLASH_DURATION_MS = 1250L;
 
     private static final DateTimeFormatter ADDED_TIME = DateTimeFormatter
             .ofPattern("uuuu-MM-dd HH:mm", Locale.ROOT);
@@ -121,6 +136,14 @@ public class WatchLaterScene extends ToolbarScene
     @Nullable
     private Long mLastSelectedGid;
     private boolean mClearReadPending;
+    /** The gallery last opened from this list, and when: read meanwhile, its card flashes. */
+    private long mOpenedGid;
+    private long mOpenedAt;
+    /** The card lit with the selection highlight after a read; 0 when none. */
+    private long mFlashGid;
+    private boolean mFlashOn;
+    @Nullable
+    private Runnable mPendingFlash;
 
     @Nullable
     private EasyRecyclerView mRecyclerView;
@@ -151,6 +174,8 @@ public class WatchLaterScene extends ToolbarScene
             }
             long last = savedInstanceState.getLong(KEY_LAST_SELECTED, 0L);
             mLastSelectedGid = last != 0L ? last : null;
+            mOpenedGid = savedInstanceState.getLong(KEY_OPENED_GID, 0L);
+            mOpenedAt = savedInstanceState.getLong(KEY_OPENED_AT, 0L);
         }
     }
 
@@ -163,6 +188,8 @@ public class WatchLaterScene extends ToolbarScene
         for (long gid : mSelected) selected[i++] = gid;
         outState.putLongArray(KEY_SELECTED, selected);
         if (mLastSelectedGid != null) outState.putLong(KEY_LAST_SELECTED, mLastSelectedGid);
+        outState.putLong(KEY_OPENED_GID, mOpenedGid);
+        outState.putLong(KEY_OPENED_AT, mOpenedAt);
     }
 
     @Nullable
@@ -241,11 +268,23 @@ public class WatchLaterScene extends ToolbarScene
         // Galleries may have been read, added or removed while another page was shown.
         invalidateProgress();
         reloadList();
+        // Shown again after reading the gallery this list opened: point at its card.
+        long opened = mOpenedGid;
+        boolean read = ReaderVisits.openedSince(opened, mOpenedAt);
+        mOpenedGid = 0;
+        if (read) scheduleFlash(opened);
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        cancelFlash(false);
     }
 
     @Override
     public void onDestroyView() {
         super.onDestroyView();
+        cancelFlash(false);
         if (mRecyclerView != null) {
             mRecyclerView.stopScroll();
             mRecyclerView = null;
@@ -413,17 +452,23 @@ public class WatchLaterScene extends ToolbarScene
         if (local != null) {
             // Folders and archives open in their own readers, as from the download list.
             Intent intent = LocalGalleryLauncher.createReadIntent(context, local, ReadingHistory.LIST);
-            if (intent != null) startActivity(intent);
+            if (intent != null) {
+                rememberOpened(info.gid);
+                startActivity(intent);
+            }
             return;
         }
         Intent intent = new Intent(context, GalleryActivity.class);
         intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.LIST);
         intent.setAction(GalleryActivity.ACTION_EH);
         intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, info);
+        rememberOpened(info.gid);
         startActivity(intent);
     }
 
     private void openDetail(@NonNull WatchLaterInfo info, @NonNull View thumb) {
+        // Reading from the details counts too: the list is shown again after both.
+        rememberOpened(info.gid);
         Bundle args = new Bundle();
         args.putString(GalleryDetailScene.KEY_ACTION, GalleryDetailScene.ACTION_GALLERY_INFO);
         args.putParcelable(GalleryDetailScene.KEY_GALLERY_INFO, info);
@@ -515,6 +560,7 @@ public class WatchLaterScene extends ToolbarScene
 
     private void enterSelectMode() {
         if (mSelectMode || mList.isEmpty()) return;
+        cancelFlash(false);
         mSelectMode = true;
         updateMenu();
         updateTitle();
@@ -681,9 +727,11 @@ public class WatchLaterScene extends ToolbarScene
         WatchLaterProgress progress = mProgress.get(info.gid);
         if (progress != null) {
             holder.readProgress.setText(progress == NO_PROGRESS ? null : progress.text());
+            bindProgressColor(holder, progress);
             return;
         }
         holder.readProgress.setText(null);
+        bindProgressColor(holder, NO_PROGRESS);
         Context context = getEHContext();
         if (context == null || !mProgressLoading.add(info.gid)) return;
         Context appContext = context.getApplicationContext();
@@ -704,6 +752,115 @@ public class WatchLaterScene extends ToolbarScene
         }
     }
 
+    /** Blue past half, amber past three quarters, green once mostly read. */
+    private static void bindProgressColor(@NonNull WatchLaterHolder holder,
+                                          @NonNull WatchLaterProgress progress) {
+        int level = progress.level();
+        if (level == WatchLaterProgress.LEVEL_NONE) {
+            holder.readProgress.setTextColor(holder.defaultProgressColors);
+            return;
+        }
+        int color = level == WatchLaterProgress.LEVEL_MOSTLY_READ ? R.color.watch_later_progress_95
+                : level == WatchLaterProgress.LEVEL_THREE_QUARTERS ? R.color.watch_later_progress_75
+                : R.color.watch_later_progress_50;
+        holder.readProgress.setTextColor(ContextCompat.getColor(holder.readProgress.getContext(), color));
+    }
+
+    /*---------------
+     Flash after reading
+     ---------------*/
+
+    private void rememberOpened(long gid) {
+        mOpenedGid = gid;
+        mOpenedAt = SystemClock.elapsedRealtime();
+    }
+
+    /** Scrolls to the gallery just read and lights its card once with the selection highlight. */
+    private void scheduleFlash(long gid) {
+        cancelFlash(false);
+        EasyRecyclerView recyclerView = mRecyclerView;
+        if (recyclerView == null || mSelectMode) return;
+        int position = indexOf(gid);
+        if (position < 0) return; // Removed from the list meanwhile.
+        recyclerView.scrollToPosition(position);
+        mFlashGid = gid;
+        Runnable off = () -> {
+            mPendingFlash = null;
+            cancelFlash(true);
+        };
+        Runnable on = () -> {
+            if (mSelectMode || indexOf(gid) < 0) {
+                cancelFlash(false);
+                return;
+            }
+            mFlashOn = true;
+            applyHighlight(gid, true);
+            mPendingFlash = off;
+            recyclerView.postDelayed(off, FLASH_DURATION_MS);
+        };
+        mPendingFlash = on;
+        recyclerView.postDelayed(on, FLASH_DELAY_MS);
+    }
+
+    /** Switches a lit card off: fading at the end of the flash, at once when interrupted. */
+    private void cancelFlash(boolean fade) {
+        if (mPendingFlash != null && mRecyclerView != null) {
+            mRecyclerView.removeCallbacks(mPendingFlash);
+        }
+        mPendingFlash = null;
+        long gid = mFlashGid;
+        boolean wasOn = mFlashOn;
+        mFlashGid = 0;
+        mFlashOn = false;
+        if (gid != 0 && wasOn) applyHighlight(gid, fade);
+    }
+
+    /** Same highlight as the download list: the reactive card background follows activated. */
+    private boolean isHighlighted(long gid) {
+        return mSelectMode ? mSelected.contains(gid) : mFlashOn && gid == mFlashGid;
+    }
+
+    /** Updates a laid-out card in place; one not laid out yet picks the state up when bound. */
+    private void applyHighlight(long gid, boolean fade) {
+        if (mRecyclerView == null) return;
+        RecyclerView.ViewHolder holder = mRecyclerView.findViewHolderForItemId(gid);
+        if (!(holder instanceof WatchLaterHolder watchLater)) return;
+        if (fade) {
+            fadeActivated(watchLater, isHighlighted(gid));
+        } else {
+            setActivated(watchLater, isHighlighted(gid));
+        }
+    }
+
+    private static void setActivated(@NonNull WatchLaterHolder holder, boolean activated) {
+        if (holder.highlightFade != null) holder.highlightFade.cancel();
+        holder.card.setActivated(activated);
+    }
+
+    /** Switches the highlight with a short cross-fade of the card's background color. */
+    private static void fadeActivated(@NonNull WatchLaterHolder holder, boolean activated) {
+        CardView card = holder.card;
+        if (holder.highlightFade != null) holder.highlightFade.cancel();
+        int fallback = holder.cardColors.getDefaultColor();
+        int from = holder.cardColors.getColorForState(card.getDrawableState(), fallback);
+        card.setActivated(activated);
+        int to = holder.cardColors.getColorForState(card.getDrawableState(), fallback);
+        if (from == to) return;
+        ValueAnimator fade = ValueAnimator.ofArgb(from, to);
+        fade.setDuration(card.getResources().getInteger(android.R.integer.config_shortAnimTime));
+        fade.addUpdateListener(a -> card.setCardBackgroundColor((int) a.getAnimatedValue()));
+        fade.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                // Back to the state list, which already shows the new state.
+                card.setCardBackgroundColor(holder.cardColors);
+                if (holder.highlightFade == animation) holder.highlightFade = null;
+            }
+        });
+        holder.highlightFade = fade;
+        fade.start();
+    }
+
     private void notifyGalleryChanged(long gid) {
         if (mAdapter == null) return;
         int position = indexOf(gid);
@@ -715,13 +872,19 @@ public class WatchLaterScene extends ToolbarScene
      ---------------*/
 
     private static final class WatchLaterHolder extends AbstractSwipeableItemViewHolder {
-        final View card;
+        final CardView card;
+        /** The reactive background, restored after each highlight fade. */
+        final ColorStateList cardColors;
+        @Nullable
+        ValueAnimator highlightFade;
         final LoadImageView thumb;
         final TextView title;
         final TextView uploader;
         final SimpleRatingView rating;
         final TextView category;
         final TextView readProgress;
+        /** The style's color, kept for progress below every highlight. */
+        final ColorStateList defaultProgressColors;
         final TextView simpleLanguage;
         final TextView pages;
         final TextView addedTime;
@@ -729,12 +892,14 @@ public class WatchLaterScene extends ToolbarScene
         WatchLaterHolder(View itemView) {
             super(itemView);
             card = itemView.findViewById(R.id.card);
+            cardColors = card.getCardBackgroundColor();
             thumb = itemView.findViewById(R.id.thumb);
             title = itemView.findViewById(R.id.title);
             uploader = itemView.findViewById(R.id.uploader);
             rating = itemView.findViewById(R.id.rating);
             category = itemView.findViewById(R.id.category);
             readProgress = itemView.findViewById(R.id.read_progress);
+            defaultProgressColors = readProgress.getTextColors();
             simpleLanguage = itemView.findViewById(R.id.simple_language);
             pages = itemView.findViewById(R.id.pages);
             addedTime = itemView.findViewById(R.id.added_time);
@@ -792,8 +957,7 @@ public class WatchLaterScene extends ToolbarScene
             holder.pages.setText(info.pages > 0 ? info.pages + "P" : null);
             holder.addedTime.setText(info.time > 0 ? ADDED_TIME.format(
                     Instant.ofEpochMilli(info.time).atZone(ZoneId.systemDefault())) : null);
-            // Same highlight as the download list: the reactive card background follows activated.
-            holder.card.setActivated(mSelectMode && mSelected.contains(info.gid));
+            setActivated(holder, isHighlighted(info.gid));
             ViewCompat.setTransitionName(holder.thumb,
                     TransitionNameFactory.getThumbTransitionName(info.gid));
             bindProgress(holder, info);

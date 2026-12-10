@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lighter tones that stay readable on dark cards. -->
+    <color name="watch_later_progress_50">#FF64B5F6</color>
+    <color name="watch_later_progress_75">#FFFFB74D</color>
+    <color name="watch_later_progress_95">#FF81C784</color>
+</resources>
