@@ -1291,6 +1291,7 @@
     <string name="animated_webp_progress">動圖播放進度</string>
     <string name="animated_webp_play_pause">播放或暫停動圖</string>
     <string name="gallery_detail_back_to_top">回到最上方</string>
+    <string name="gallery_detail_quick_actions_more">更多</string>
     <string name="gallery_detail_pull_to_preview">繼續上拉進入預覽頁</string>
     <string name="gallery_detail_release_to_preview">放開進入預覽頁</string>
     <string name="title_keyword_search_action">搜尋關鍵字</string>

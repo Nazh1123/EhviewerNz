@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- One chevron of v_chevron_double_up_x24, same stroke, turned downward and centered -->
+    <path
+        android:fillColor="?attr/drawableColorPrimary"
+        android:pathData="M16.59,8.59L12,13.17L7.41,8.59L6,10L12,16L18,10z" />
+</vector>

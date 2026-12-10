@@ -1309,6 +1309,7 @@
     <string name="animated_webp_long_press_speed_value">%1$sx</string>
     <string name="settings_animated_webp_long_press_speed_invalid">Enter a value from 0.1 to 3.0 with at most one decimal place</string>
     <string name="gallery_detail_back_to_top">Back to top</string>
+    <string name="gallery_detail_quick_actions_more">More</string>
     <string name="gallery_detail_pull_to_preview">Pull up to open previews</string>
     <string name="gallery_detail_release_to_preview">Release to open previews</string>
     <string name="sync_local_folder">Sync</string>

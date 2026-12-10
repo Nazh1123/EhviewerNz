@@ -1255,6 +1255,7 @@
     <string name="animated_webp_progress">ความคืบหน้าของภาพเคลื่อนไหว</string>
     <string name="animated_webp_play_pause">เล่นหรือหยุดภาพเคลื่อนไหวชั่วคราว</string>
     <string name="gallery_detail_back_to_top">กลับไปด้านบน</string>
+    <string name="gallery_detail_quick_actions_more">เพิ่มเติม</string>
     <string name="gallery_detail_pull_to_preview">ดึงขึ้นเพื่อเปิดหน้าตัวอย่าง</string>
     <string name="gallery_detail_release_to_preview">ปล่อยเพื่อเปิดหน้าตัวอย่าง</string>
     <string name="sync_local_folder">ซิงค์</string>

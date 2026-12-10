@@ -1246,6 +1246,7 @@
     <string name="animated_webp_progress">Progression de l’image animée</string>
     <string name="animated_webp_play_pause">Lire ou mettre en pause l’image animée</string>
     <string name="gallery_detail_back_to_top">Retour en haut</string>
+    <string name="gallery_detail_quick_actions_more">Plus</string>
     <string name="gallery_detail_pull_to_preview">Tirez vers le haut pour ouvrir les aperçus</string>
     <string name="gallery_detail_release_to_preview">Relâchez pour ouvrir les aperçus</string>
     <string name="sync_local_folder">Synchroniser</string>

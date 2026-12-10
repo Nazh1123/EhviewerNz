@@ -34,6 +34,7 @@ import com.hippo.lib.yorozuya.ResourcesUtils;
 
 import java.util.Arrays;
 import java.util.function.IntSupplier;
+import java.util.stream.IntStream;
 
 /**
  * Two-column grid of the detail actions, shown in the right drawer of a gallery detail page.
@@ -90,16 +91,26 @@ final class GalleryDetailQuickActions {
     private static final int BAR_GAP_DP = 6;
     private static final int BAR_ROW_PADDING_DP = 6;
     private static final float BAR_TEXT_SP = 15f;
+    /** The lines on both sides of the More chevron. */
+    private static final int MORE_LINE_DP = 1;
+    private static final float MORE_LINE_ALPHA = 0.4f;
 
     /**
      * The grid. Back to top runs from the bar over the grid and the previews open from the bar
      * under it, so neither has a button of its own.
      */
-    private static final int[] ACTIONS = {
-            DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, REFRESH, FAVORITE, RATE, SHARE,
-            WATCH_LATER, SIMILAR, ARTIST, TORRENT, ARCHIVER, RANGE_DOWNLOAD, LOCATE_IN_DOWNLOADS,
-            VIEW_UPDATES, HAH, SEARCH_COVER, SUPER_RESOLUTION, TRANSLATE
+    private static final int[] MAIN_ACTIONS = {
+            DOWNLOAD, READ, UPDATE, UPDATE_HISTORY, REFRESH, FAVORITE, WATCH_LATER, ARTIST,
+            LOCATE_IN_DOWNLOADS, VIEW_UPDATES, SUPER_RESOLUTION, TRANSLATE
     };
+    /** The actions under the More toggle at the end of the grid, collapsed until it is tapped. */
+    private static final int[] MORE_ACTIONS = {
+            RATE, SHARE, SIMILAR, TORRENT, ARCHIVER, RANGE_DOWNLOAD, HAH, SEARCH_COVER
+    };
+    /** Every action, the main ones first; indexes from {@link #MORE_START} are under More. */
+    private static final int[] ACTIONS = IntStream.concat(
+            Arrays.stream(MAIN_ACTIONS), Arrays.stream(MORE_ACTIONS)).toArray();
+    private static final int MORE_START = MAIN_ACTIONS.length;
 
     interface Host {
         void onQuickAction(int action);
@@ -157,6 +168,13 @@ final class GalleryDetailQuickActions {
     private TextView mProgressText;
     @Nullable
     private ImageView[] mProgressIcons;
+    /** The full-width More row after the main buttons; its chevron turns up when expanded. */
+    @Nullable
+    private View mMoreToggle;
+    @Nullable
+    private ImageView mMoreIcon;
+    private boolean mMoreExpanded;
+    private boolean mPlacedMoreExpanded;
 
     GalleryDetailQuickActions(@NonNull Host host) {
         mHost = host;
@@ -240,6 +258,7 @@ final class GalleryDetailQuickActions {
             button.setOnLongClickListener(v -> v.isEnabled() && mHost.onQuickActionLongClick(action));
             mButtons[i] = button;
         }
+        mMoreToggle = createMoreToggle(context, textColor);
         FrameLayout root = new FrameLayout(context);
         root.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -252,6 +271,98 @@ final class GalleryDetailQuickActions {
                 Gravity.BOTTOM));
         sync();
         return root;
+    }
+
+    /** A full-width row that reads "More v" and folds the {@link #MORE_ACTIONS} in and out. */
+    private View createMoreToggle(Context context, @Nullable ColorStateList textColor) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        int padding = dp(context, CELL_PADDING_DP);
+        row.setPadding(0, padding, 0, padding);
+        row.setBackground(resolveItemBackground(context));
+        row.setOnClickListener(v -> toggleMore());
+
+        // "------ v ------": a line on each side of the chevron, in the faded action color.
+        int lineColor = mTint != null ? mTint.getDefaultColor() : Color.GRAY;
+        lineColor = withAlpha(lineColor, Math.round(Color.alpha(lineColor) * MORE_LINE_ALPHA));
+        int lineHeight = Math.max(1, dp(context, MORE_LINE_DP));
+        int gap = dp(context, BAR_GAP_DP);
+
+        row.addView(createMoreLine(context, lineColor), createMoreLineParams(lineHeight, gap, true));
+
+        ImageView icon = new ImageView(context);
+        Context iconContext = mIconContext != null ? mIconContext : context;
+        Drawable drawable = AppCompatResources.getDrawable(iconContext, R.drawable.v_chevron_single_down_x24);
+        if (drawable != null) {
+            drawable = drawable.mutate();
+            drawable.setTintList(mTint);
+            icon.setImageDrawable(drawable);
+        }
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int iconSize = dp(context, BAR_ICON_DP);
+        row.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+        mMoreIcon = icon;
+
+        row.addView(createMoreLine(context, lineColor), createMoreLineParams(lineHeight, gap, false));
+        row.setContentDescription(context.getText(R.string.gallery_detail_quick_actions_more));
+        syncMoreToggle();
+        return row;
+    }
+
+    private static View createMoreLine(Context context, int color) {
+        View line = new View(context);
+        line.setBackgroundColor(color);
+        line.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return line;
+    }
+
+    /** A line that fills its half of the row, kept {@code gap} away from the chevron. */
+    private static LinearLayout.LayoutParams createMoreLineParams(int height, int gap, boolean start) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, height, 1f);
+        if (start) {
+            params.setMarginEnd(gap);
+        } else {
+            params.setMarginStart(gap);
+        }
+        return params;
+    }
+
+    private void toggleMore() {
+        mMoreExpanded = !mMoreExpanded;
+        syncMoreToggle();
+        placeButtons(mPlaced.clone());
+        if (mMoreExpanded) revealMore();
+    }
+
+    private void syncMoreToggle() {
+        if (mMoreIcon != null) mMoreIcon.setRotation(mMoreExpanded ? 180f : 0f);
+    }
+
+    /**
+     * After expanding, scrolls just far enough to show the last row of More, but never so far
+     * that the More row slips under the back to top bar.
+     */
+    private void revealMore() {
+        ColumnScrollView scrollView = mScrollView;
+        LinearLayout grid = mGrid;
+        View toggle = mMoreToggle;
+        if (scrollView == null || grid == null || toggle == null) return;
+        scrollView.post(() -> {
+            int count = grid.getChildCount();
+            if (count == 0 || toggle.getParent() != grid) return;
+            View last = grid.getChildAt(count - 1);
+            int topInset = mTopBar != null && mTopBar.getVisibility() == View.VISIBLE
+                    ? mTopBar.getHeight() : 0;
+            int bottomInset = mProgressBar != null && mProgressBar.getVisibility() == View.VISIBLE
+                    ? mProgressBar.getHeight() : 0;
+            int edge = grid.getPaddingLeft();
+            int lastBottom = grid.getTop() + last.getBottom();
+            int toShowLast = lastBottom + edge - (scrollView.getHeight() - bottomInset);
+            int toggleAtTop = grid.getTop() + toggle.getTop() - edge - topInset;
+            int target = Math.min(toShowLast, toggleAtTop);
+            if (target > scrollView.getScrollY()) scrollView.smoothScrollTo(0, target);
+        });
     }
 
     /** A bar pinned to the top that reads "^^ Back to top ^^" and runs back to top. */
@@ -413,11 +524,16 @@ final class GalleryDetailQuickActions {
                 }
             }
         }
-        if (!Arrays.equals(visible, mPlaced)) placeButtons(visible);
+        if (!Arrays.equals(visible, mPlaced) || mPlacedMoreExpanded != mMoreExpanded) {
+            placeButtons(visible);
+        }
         syncReadProgress();
     }
 
-    /** Lays the visible buttons out left to right, then top to bottom. */
+    /**
+     * Lays the visible main buttons out left to right, then top to bottom, followed by the More
+     * row and, when it is expanded, the visible buttons under it.
+     */
     private void placeButtons(boolean[] visible) {
         LinearLayout grid = mGrid;
         if (grid == null) return;
@@ -427,10 +543,28 @@ final class GalleryDetailQuickActions {
             }
         }
         grid.removeAllViews();
+        System.arraycopy(visible, 0, mPlaced, 0, ACTIONS.length);
+        mPlacedMoreExpanded = mMoreExpanded;
+        placeRows(grid, visible, 0, MORE_START);
+        boolean anyMore = false;
+        for (int i = MORE_START; i < ACTIONS.length; i++) {
+            if (visible[i] && mButtons[i] != null) {
+                anyMore = true;
+                break;
+            }
+        }
+        View toggle = mMoreToggle;
+        if (!anyMore || toggle == null) return;
+        grid.addView(toggle, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (mMoreExpanded) placeRows(grid, visible, MORE_START, ACTIONS.length);
+    }
+
+    /** Adds the visible buttons in [from, to) to the grid, {@link #COLUMNS} to a row. */
+    private void placeRows(LinearLayout grid, boolean[] visible, int from, int to) {
         LinearLayout row = null;
         int inRow = 0;
-        for (int i = 0; i < ACTIONS.length; i++) {
-            mPlaced[i] = visible[i];
+        for (int i = from; i < to; i++) {
             if (!visible[i] || mButtons[i] == null) continue;
             if (row == null || inRow == COLUMNS) {
                 row = new LinearLayout(grid.getContext());
