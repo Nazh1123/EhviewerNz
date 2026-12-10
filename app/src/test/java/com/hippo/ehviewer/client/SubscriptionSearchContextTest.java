@@ -95,6 +95,32 @@ public class SubscriptionSearchContextTest {
         assertNotEquals(cache,SubscriptionSearchContext.cacheKey());
     }
 
+    @Test public void durableScopeIsSiteAndAccountWhileConditionsCoverTheRest() {
+        String scope = SubscriptionSearchContext.scope(), key = SubscriptionSearchContext.key();
+        assertEquals(scope, SubscriptionSearchContext.scopeOf(key));
+        assertNotNull(SubscriptionSearchContext.conditionsOf(key));
+        assertNull(SubscriptionSearchContext.conditionsOf(scope));
+        assertEquals("plain", SubscriptionSearchContext.scopeOf("plain"));
+
+        Filter filter = new Filter();
+        filter.mode = EhFilter.MODE_TAG;
+        filter.enable = true;
+        filter.text = "excluded";
+        EhFilter.getInstance().getTagFilterList().add(filter);
+        cookie(EhCookieStore.KEY_IPD_PASS_HASH, "reissued");
+        cookie("sp", "other-profile");
+        Settings.putPersistentMinRatingHundredths(450);
+        assertNotEquals(key, SubscriptionSearchContext.key());
+        assertEquals(scope, SubscriptionSearchContext.scope());
+
+        cookie(EhCookieStore.KEY_IPD_MEMBER_ID, "456");
+        assertNotEquals(scope, SubscriptionSearchContext.scope());
+        cookie(EhCookieStore.KEY_IPD_MEMBER_ID, "123");
+        assertEquals(scope, SubscriptionSearchContext.scope());
+        Settings.putGallerySite(EhUrl.SITE_EX);
+        assertNotEquals(scope, SubscriptionSearchContext.scope());
+    }
+
     @Implements(EhApplication.class)
     public static class AppShadow {
         @Implementation protected static EhCookieStore getEhCookieStore(Context context) { return store; }

@@ -68,7 +68,9 @@ public class GalleryUpdateHistoryScene extends ToolbarScene implements GalleryUp
     private int openGeneration;
 
     @Override public int getNavCheckedItem() {
-        return Settings.getShowUpdateHistoryInSidebar() ? R.id.nav_update_history : R.id.nav_downloads;
+        // Without its own button the page belongs to the download list, whose menu opens it.
+        return Settings.getUpdateHistorySidebar() != Settings.SIDEBAR_BUTTON_HIDDEN
+                ? R.id.nav_update_history : R.id.nav_downloads;
     }
 
     @Nullable
@@ -355,13 +357,18 @@ public class GalleryUpdateHistoryScene extends ToolbarScene implements GalleryUp
             boolean known = entry.complete() && !entry.failure();
             boolean additionsKnown = known && entry.addedPages() >= 0;
             SpannableStringBuilder counts = new SpannableStringBuilder();
-            String added = entry.localCoverage()
-                    ? context.getString(R.string.gallery_update_page_count, entry.addedPages())
-                    : "+" + (additionsKnown ? entry.addedPages() : "—");
-            appendCount(counts, added, context.getColor(R.color.deep_green_600));
-            counts.append("  ");
-            appendCount(counts, "-" + (known && entry.deletedPages() >= 0 ? entry.deletedPages() : "—"),
-                    context.getColor(R.color.red_500));
+            // A known zero count is hidden; an unknown count stays visible as "—".
+            boolean addedCountKnown = entry.localCoverage() || additionsKnown;
+            if (!addedCountKnown || entry.addedPages() > 0) {
+                appendCount(counts, "+" + (addedCountKnown ? entry.addedPages() : "—"),
+                        context.getColor(R.color.deep_green_600));
+            }
+            boolean deletionsKnown = known && entry.deletedPages() >= 0;
+            if (!deletionsKnown || entry.deletedPages() > 0) {
+                if (counts.length() > 0) counts.append("  ");
+                appendCount(counts, "-" + (deletionsKnown ? entry.deletedPages() : "—"),
+                        context.getColor(R.color.red_500));
+            }
             holder.counts.setText(counts);
             holder.state.setText(entry.failure() ? R.string.gallery_update_history_failed
                     : entry.complete() ? R.string.gallery_update_history_updated

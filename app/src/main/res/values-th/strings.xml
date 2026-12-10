@@ -1013,7 +1013,6 @@
     <string name="bookmark_subscription_enabled">เพิ่ม "%s" ในการสมัครสมาชิกบุ๊กมาร์กแล้ว</string>
     <string name="bookmark_subscription_partial_failure">การสมัครบุ๊กมาร์กบางรายการไม่สามารถโหลดได้</string>
     <string name="bookmark_subscription_unsupported">ไม่สามารถเพิ่มบุ๊กมาร์กประเภทนี้ลงในการสมัครสมาชิกได้</string>
-    <string name="cancel_label_selection">ยกเลิกการเลือก</string>
     <string name="cannot_get_local_gallery_path">ไม่สามารถรับเส้นทางภายในแกลเลอรีได้</string>
     <string name="cannot_open_local_gallery">ไม่มีแอปพลิเคชันที่สามารถเปิดรายการแกลเลอรีในเครื่องนี้ได้</string>
     <string name="classify_selected_labels">ดำเนินการจำแนกประเภท</string>
@@ -1035,6 +1034,10 @@
     <string name="gallery_old_version_progress">แกลเลอรีเก่า (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">กำลังอัปเดต</string>
     <string name="gallery_update_state_updated">อัปเดตแล้ว</string>
+    <string name="gallery_update_state_failed">อัปเดตล้มเหลว</string>
+    <string name="gallery_update_preview">ตัวอย่างการอัปเดต</string>
+    <string name="gallery_update_preview_loading">กำลังดึงข้อมูลตัวอย่าง</string>
+    <string name="gallery_update_preview_unavailable">ไม่มีข้อมูลตัวอย่าง</string>
     <string name="gallery_list_downloaded_only">ดูแกลเลอรีที่ดาวน์โหลด</string>
     <string name="gallery_list_downloaded_only_empty">ไม่มีแกลเลอรีที่ดาวน์โหลดในหน้าที่โหลด คุณสามารถเลื่อนขึ้นต่อไปเพื่อค้นหาได้</string>
     <string name="gallery_list_downloaded_only_not_found">ไม่พบแกลเลอรีที่ดาวน์โหลดใหม่ในหน้า %1$d ถัดไป</string>
@@ -1162,13 +1165,18 @@
     <string name="settings_delete_old_gallery_versions_summary">สแกนสายเวอร์ชันของแกลเลอรีที่ดาวน์โหลดไว้ และเก็บแกลเลอรีล่าสุดที่สมบูรณ์และใช้งานได้</string>
     <string name="gallery_version_database_upgrade_prompt">ต้องการอัปเดตข้อมูลสายเวอร์ชันของแกลเลอรีในเบื้องหลัง เพื่อใช้ตรวจสอบขณะเรียกดูว่าแกลเลอรีสามารถอัปเดตจากเวอร์ชันเก่าได้หรือไม่ หากยกเลิก คุณสามารถอัปเดตภายหลังได้จากเมนูการตั้งค่า</string>
     <string name="gallery_version_update_in_background">อัปเดตในเบื้องหลัง</string>
-    <string name="offline_gallery_notice">- ขณะนี้เป็นหน้าออฟไลน์ -</string>
+    <string name="offline_gallery_notice">- หน้าออฟไลน์ -</string>
     <string name="offline_gallery_refresh">แตะเพื่อรีเฟรชหน้านี้</string>
     <string name="offline_gallery_refreshing">กำลังรีเฟรช…</string>
     <string name="offline_gallery_no_tags">ไม่มีแท็กที่บันทึกไว้ในเครื่อง</string>
     <string name="offline_gallery_no_images">ไม่มีรูปภาพในเครื่องที่ใช้งานได้</string>
     <string name="offline_gallery_previews">ดูตัวอย่างรูปภาพในเครื่อง</string>
     <string name="offline_gallery_local_size">ในเครื่อง: %1$s</string>
+    <string name="local_gallery_notice">- แกลเลอรีในเครื่อง -</string>
+    <string name="local_gallery_kind_archive">ไฟล์บีบอัดในเครื่อง</string>
+    <string name="local_gallery_kind_album">อัลบั้มในเครื่อง</string>
+    <string name="local_gallery_source_unavailable">ไม่สามารถเข้าถึงแหล่งที่มาในเครื่องได้ อาจถูกย้าย ลบ หรือสูญเสียสิทธิ์การเข้าถึง</string>
+    <string name="local_gallery_removed">ถูกนำออกจากรายการดาวน์โหลดแล้ว</string>
     <string name="offline_gallery_local_pages">รูปภาพในเครื่อง %1$d หน้า</string>
     <string name="offline_gallery_saved_rating">คะแนนที่บันทึกไว้</string>
     <string name="settings_fork_category_subscriptions">การสมัครรับข้อมูล</string>
@@ -1246,6 +1254,8 @@
     <string name="animated_webp_progress">ความคืบหน้าของภาพเคลื่อนไหว</string>
     <string name="animated_webp_play_pause">เล่นหรือหยุดภาพเคลื่อนไหวชั่วคราว</string>
     <string name="gallery_detail_back_to_top">กลับไปด้านบน</string>
+    <string name="gallery_detail_pull_to_preview">ดึงขึ้นเพื่อเปิดหน้าตัวอย่าง</string>
+    <string name="gallery_detail_release_to_preview">ปล่อยเพื่อเปิดหน้าตัวอย่าง</string>
     <string name="sync_local_folder">ซิงค์</string>
     <string name="sync_folder_processing">กำลังสแกนโฟลเดอร์ภายใน…</string>
     <string name="sync_folder_success">ซิงค์เสร็จ: เพิ่ม %1$d รายการ อัปเดต %2$d รายการ</string>
@@ -1266,8 +1276,6 @@
     <string name="download_redownload">ดาวน์โหลดอีกครั้ง</string>
     <string name="download_remove_files">ลบรายการและไฟล์ในเครื่อง</string>
     <string name="top_list_period_title">%1$s</string>
-    <string name="settings_subscription_homepage_scan">สแกนหน้าหลักเพื่อค้นหาอัปเดตการติดตาม</string>
-    <string name="settings_subscription_homepage_scan_summary">สแกนหน้าหลักเมื่อเช็กอัปเดตด้วยตนเองหรืออัตโนมัติ หากจำนวนบุ๊กมาร์กที่ติดตาม N &gt; 8 เวลาหลังอัปเดตครั้งก่อนเป็นนาที T &lt; 400 และ T × 0.3 &lt; N มิฉะนั้น รวมถึงการค้นหาที่ซับซ้อน จะใช้การค้นหาบุ๊กมาร์ก ความคืบหน้าจะคงอยู่เมื่อสลับวิธี และไม่เปลี่ยนวิธีเรียกดูการติดตามบุ๊กมาร์ก</string>
     <string name="open_image_folder">เปิดภาพในโฟลเดอร์เดียวกัน</string>
     <string name="select_gallery_range_same_label">เลือกจุดสิ้นสุดของช่วงในป้ายกำกับเดียวกัน</string>
     <string name="settings_update_bookmark_subscriptions_on_open">อัปเดตเมื่อเปิดการติดตาม</string>

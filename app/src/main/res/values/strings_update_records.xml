@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="gallery_update_page_count">Update pages: %1$d</string>
     <string name="gallery_update_all_pages_reusable">All pages in this update had reusable local images.</string>
     <string name="gallery_update_pages_unavailable">No local images from this update are currently readable.</string>
     <string name="gallery_updated">Updated</string>
@@ -15,7 +14,7 @@
     <string name="gallery_update_history_missing_token">Gallery GID %1$d has no saved gallery token, so its details cannot be loaded.</string>
     <string name="settings_gallery_update_record_limit">Update record count</string>
     <string name="settings_fork_category_read">Reading</string>
-    <string name="gallery_read_updates">Read updates only</string>
+    <string name="gallery_read_updates">Read updates</string>
     <string name="gallery_read_full">Read full gallery</string>
     <string name="gallery_update_record_invalid">Invalid update record</string>
     <string name="gallery_update_log">Update log</string>
@@ -24,14 +23,14 @@
     <string name="gallery_update_log_legacy_notice">This older record has no saved page identifiers, so its update pages cannot be opened.</string>
     <string name="gallery_update_log_no_added">This update has no pages to read.</string>
     <string name="gallery_update_log_additions_unknown">Some page identifiers are missing from the latest local version, so the update pages cannot be confirmed yet.</string>
-    <string name="gallery_update_log_added">Update pages:</string>
+    <string name="gallery_update_log_added">Added:</string>
     <string name="gallery_update_log_deleted">Deleted:</string>
     <string name="gallery_update_log_none">None</string>
     <string name="gallery_update_log_incomplete">Page information is incomplete. The pages updated or deleted cannot be identified reliably.</string>
     <string name="gallery_update_log_versions">View version chain history</string>
     <string name="gallery_update_log_loading">Loading update record…</string>
     <string name="gallery_update_log_unavailable">Update record is no longer available</string>
-    <string name="gallery_update_reader_progress">Updates %1$d/%2$d · p%3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">%1$d/%2$d · p%3$d/%4$d</string>
     <string name="gallery_update_finalizing">Finishing gallery update</string>
     <string name="gallery_update_finalization_failed">Download completed, but update finalization failed. Retry from the gallery detail page.</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -87,4 +86,8 @@
     <string name="gallery_update_preview_deleted">Removed from the old version</string>
     <string name="gallery_update_preview_totals">Old version: %1$d pages · New version: %2$d pages</string>
     <string name="gallery_update_preview_source_changed">The local source version changed. Check for updates again.</string>
+    <string name="gallery_view_updates">View updates</string>
+    <string name="gallery_view_updates_close">Close</string>
+    <string name="gallery_view_updates_progress">Getting page list: %1$d · page %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">Compared with: %1$s</string>
 </resources>

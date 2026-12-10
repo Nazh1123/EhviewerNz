@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_show_update_history_in_sidebar">Show button in sidebar</string>
-    <string name="settings_show_update_history_in_sidebar_summary">Show an Update records button in the left sidebar when enabled</string>
-    <string name="settings_collapse_history_in_sidebar">Group history entries</string>
-    <string name="settings_collapse_history_in_sidebar_summary">Put History, Reading history and Update records in a collapsible menu in the left sidebar when enabled</string>
+    <string name="settings_sidebar_button">Show button in sidebar</string>
+    <string name="sidebar_button_hidden">Hidden</string>
+    <string name="sidebar_button_standalone">Standalone</string>
+    <string name="sidebar_button_in_history">In the History drop-down</string>
+    <string name="settings_view_watch_later">View watch later</string>
+    <string name="settings_view_watch_later_summary">Open by long-pressing the Watch later button</string>
     <string name="browsing_history">Browsing history</string>
     <string name="history_sidebar_expand">Expand History</string>
     <string name="history_sidebar_collapse">Collapse History</string>

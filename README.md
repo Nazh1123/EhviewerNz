@@ -7,9 +7,9 @@ EhViewerNz 是基于 [Ehviewer_CN_SXJ](https://github.com/xiaojieonly/Ehviewer_C
 
 ||||
 | :--- | :---: | :---: |
-| 发布分支:|[BiLi_PC_Gamer](https://github.com/Nazh1123/EhviewerNz)|<img align="center" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fapi.github.com%2Frepos%2FNazh1123%2FEhviewerNz%2Fcommits%2FBiLi_PC_Gamer&amp;search=%22committer%22%5Cs*%3A%5Cs*%5C%7B%5B%5E%7D%5D*%22date%22%5Cs*%3A%5Cs*%22(%5B0-9%5D%7B4%7D-%5B0-9%5D%7B2%7D-%5B0-9%5D%7B2%7D)&amp;replace=%241&amp;label=last%20commit" alt="最近提交日期"> |
-| 开发分支:|[Dev_Test](https://github.com/Nazh1123/EhviewerNz/tree/Dev_Test)|<img align="center" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fapi.github.com%2Frepos%2FNazh1123%2FEhviewerNz%2Fcommits%2FDev_Test&amp;search=%22committer%22%5Cs*%3A%5Cs*%5C%7B%5B%5E%7D%5D*%22date%22%5Cs*%3A%5Cs*%22(%5B0-9%5D%7B4%7D-%5B0-9%5D%7B2%7D-%5B0-9%5D%7B2%7D)&amp;replace=%241&amp;label=last%20commit" alt="最近提交日期"> |
-||[最新发布](https://github.com/Nazh1123/EhviewerNz/releases/latest)|<a href="https://github.com/Nazh1123/EhviewerNz/releases/latest"><img align="center" src="https://img.shields.io/github/release/Nazh1123/EhviewerNz?label=latest%20release" alt="Latest release"></a> |
+| 发布分支:|[BiLi_PC_Gamer](https://github.com/Nzh1123/EhviewerNz)|<img align="center" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fapi.github.com%2Frepos%2FNzh1123%2FEhviewerNz%2Fcommits%2FBiLi_PC_Gamer&amp;search=%22committer%22%5Cs*%3A%5Cs*%5C%7B%5B%5E%7D%5D*%22date%22%5Cs*%3A%5Cs*%22(%5B0-9%5D%7B4%7D-%5B0-9%5D%7B2%7D-%5B0-9%5D%7B2%7D)&amp;replace=%241&amp;label=last%20commit" alt="最近提交日期"> |
+| 开发分支:|[Dev_Test](https://github.com/Nzh1123/EhviewerNz/tree/Dev_Test)|<img align="center" src="https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fapi.github.com%2Frepos%2FNzh1123%2FEhviewerNz%2Fcommits%2FDev_Test&amp;search=%22committer%22%5Cs*%3A%5Cs*%5C%7B%5B%5E%7D%5D*%22date%22%5Cs*%3A%5Cs*%22(%5B0-9%5D%7B4%7D-%5B0-9%5D%7B2%7D-%5B0-9%5D%7B2%7D)&amp;replace=%241&amp;label=last%20commit" alt="最近提交日期"> |
+| 最新发布:|[Latest Release](https://github.com/Nzh1123/EhviewerNz/releases/latest)|<a href="https://github.com/Nzh1123/EhviewerNz/releases/latest"><img align="center" src="https://img.shields.io/github/release/Nzh1123/EhviewerNz?label=latest%20release" alt="Latest release"></a> |
 ||||
 
 ## 主要功能
@@ -27,8 +27,10 @@ EhViewerNz 是基于 [Ehviewer_CN_SXJ](https://github.com/xiaojieonly/Ehviewer_C
 ### 画廊详情
 
 - [“书签订阅”](#书签订阅)，合并所有订阅书签的搜索结果，在单一页面中以发布时间排序，并自动更新。
-- [“画廊更新”](#画廊更新)，画廊可复用旧画廊内容 (基于画廊最初版本GID 和图片pToken) 进行更新，提供仅阅读更新途径。
-- 预览页面支持左滑快速进入，页内支持双指缩放，即时调整每行图片(缩略图) 数量。
+- [“画廊更新”](#画廊更新)，画廊可复用旧画廊内容 (基于画廊最初版本GID 和图片pToken) 进行更新，提供阅读更新途径。
+- [“快捷按钮栏”](#详细页)，向左滑动打开，以双列集中显示详情页按钮。
+- 预览页面支持左滑或底部上拉快速进入，页内支持双指缩放，即时调整每行图片(缩略图) 数量。
+- [“稍后再看”](#稍后再看)，将画廊加入待看列表，并显示阅读进度。
 - “作者”按钮，搜索画廊[作者关键词](#关键词提取)；长按按钮可将完整标题拆解，以供用户选择组合进行搜索。
 - [查看](#详细页) 画廊详细页更多操作功能。
 
@@ -135,7 +137,8 @@ EhViewerNz 是基于 [Ehviewer_CN_SXJ](https://github.com/xiaojieonly/Ehviewer_C
 - “更新预览”与“更新记录”显示画廊更新时间、增减页码等数据。
 - “版本历史”展示画廊版本链列表，并标识其中已下载画廊。
 - “更新日志”记录更新时间、新增页和删除页，支持浏览当前画廊的所有更新历史。
-- “仅阅读更新”浏览本次更新时所下载的页面；阅读时同时显示更新页序号和画廊页码，长按可在“阅读完整画廊”和“仅阅读更新”之间切换，并按当前画廊页码定位。
+- “查看更新”按钮，无需下载即可对比新旧版本，查看新增和删除的页码。
+- “阅读更新”浏览当次更新时所下载的页面；阅读时显示更新页序号和画廊页码；长按可在“阅读完整画廊”和“阅读更新”之间切换，并按当前画廊页码定位。
 - "查看更新历史记录"，在下载列表右上角更多菜单或左侧边栏进入，浏览按时间排序的所有画廊更新记录。
 - “删除旧版本画廊”按钮，扫描拥有相同 first_gid 的画廊并保留可阅读的完整最新版本画廊，删除同版本链旧画廊。
 
@@ -180,10 +183,12 @@ EhViewerNz 是基于 [Ehviewer_CN_SXJ](https://github.com/xiaojieonly/Ehviewer_C
 ### 详细页
 
 - 优先使用列表和本地已有信息展示详情页内容，避免加载时黑屏。
+- “快捷按钮栏”，在详情页向左滑动打开，以双列显示下载、阅读、更新、收藏、评分、分享、超分、翻译等按钮；顶部固定“回到顶部”栏，底部固定显示阅读进度与画廊页数，点击或继续左滑进入画廊预览；
+- 导入的本地文件夹、压缩包和相册可打开本地详情页，显示类型、导入时间、阅读进度、占用体积、标签与来源位置，不请求网站。
 - 详细页支持删除画廊的本地文件。
 - “回到最上方”按钮，在详情页可快速返回页面顶部。
 - “画廊预览立即跳转”，开启后详情页底部的预览入口或向下滑动将直接跳转到第二页的新内容。
-- 向左滑动可快速进入画廊预览，并自动判断是否跳转第二页。
+- 通过快捷按钮栏或底部上拉可快速进入画廊预览，并自动判断是否跳转第二页。
 - 长按预览图放大显示(当预览图加载失败时，长按优先进行重载)。
 - 预览入口底部显示当前已展示的预览数量与画廊总页数。
 - 右上角更多菜单提供：本地打开画廊、本地路径复制、本地占用体积。
@@ -216,7 +221,7 @@ EhViewerNz 是基于 [Ehviewer_CN_SXJ](https://github.com/xiaojieonly/Ehviewer_C
   - 尝试提取画廊中括号`[]` `()`内文本，并忽略特定黑名单文本；
   - 无可用括号内文本时尝试获取标题的第一个单词。
 - 全部失效时使用画廊上传者作为关键词。
-- 长按“作者”按钮支持按词组分割原标题和日文标题，可选择文本组合进行搜索或复制。
+- 长按“作者”按钮按来源显示作者、Coser、标题提取和上传者关键词，并支持按词组分割原标题和日文标题，可选择文本组合进行搜索或复制。
 
 ### 热门与排行榜
 
@@ -231,6 +236,13 @@ EhViewerNz 是基于 [Ehviewer_CN_SXJ](https://github.com/xiaojieonly/Ehviewer_C
   - 点击记录按原进入方式的进度继续阅读；
   - 可在 `设置 - 历史` 中关闭记录或调整保留数量，支持长按删除单条记录或通过菜单清空。
 
+### 稍后再看
+
+- 可在详情页、画廊列表与历史记录的长按菜单中将画廊加入“稍后再看”。
+- 点击卡片继续阅读，点击封面进入详情页，左滑移出列表。
+- 列表显示加入时间与阅读进度；从阅读器返回时闪烁提醒所阅读画廊的位置。
+- 支持多选、区间选择、清除阅读进度超过 95% 的画廊或清空列表。
+
 ### 杂项
 
 - “自动翻页”，支持设定毫秒值，支持输入 `20 ~ 30000 ms`，或通过滑动条设置 `100 ~ 15000 ms`。
@@ -243,4 +255,4 @@ EhViewerNz 是基于 [Ehviewer_CN_SXJ](https://github.com/xiaojieonly/Ehviewer_C
 - 应用更新界面支持 Markdown 格式，显示当前与最新版本之间的更新说明，支持打开 Release 页面或在应用内下载并安装 APK。
 
 
-#### 更多内容，[查看](https://github.com/Nazh1123/EhviewerNz/releases) 完整版本更新历史
+#### 更多内容，[查看](https://github.com/Nzh1123/EhviewerNz/releases) 完整版本更新历史

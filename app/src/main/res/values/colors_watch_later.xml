@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Watch later reading progress: past 50%, 75% and 95% of the pages. -->
+    <color name="watch_later_progress_50">#FF1E88E5</color>
+    <color name="watch_later_progress_75">#FFF57C00</color>
+    <color name="watch_later_progress_95">#FF43A047</color>
+</resources>

@@ -85,6 +85,10 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
     @Nullable
     private SpiderQueen mSpiderQueen;
     private final long mUpdateRecordTime;
+    // Online comparison with a parent version: only its added pages, nothing saved as progress.
+    private final long mPreviewSourceGid;
+    @Nullable
+    private final String mPreviewSourceToken;
     private volatile int[] mUpdatePages;
     private volatile int mInitialUpdateReadingPage;
     private long mUpdateProgressSequence;
@@ -96,9 +100,26 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
     }
 
     public EhGalleryProvider(Context context, GalleryInfo galleryInfo, long updateRecordTime) {
+        this(context, galleryInfo, updateRecordTime, 0L, null);
+    }
+
+    private EhGalleryProvider(Context context, GalleryInfo galleryInfo, long updateRecordTime,
+                              long previewSourceGid, @Nullable String previewSourceToken) {
         mContext = context;
         mGalleryInfo = galleryInfo;
         mUpdateRecordTime = updateRecordTime;
+        mPreviewSourceGid = previewSourceGid;
+        mPreviewSourceToken = previewSourceToken;
+    }
+
+    /** Read only the pages added since {@code sourceGid}, as found by "View updates". */
+    public static EhGalleryProvider forParentPreview(Context context, GalleryInfo galleryInfo,
+                                                     long sourceGid, String sourceToken) {
+        return new EhGalleryProvider(context, galleryInfo, 0L, sourceGid, sourceToken);
+    }
+
+    private boolean isUpdatesOnly() {
+        return mUpdateRecordTime > 0 || mPreviewSourceGid > 0;
     }
 
     @Override
@@ -107,14 +128,31 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
 
         mSpiderQueen = SpiderQueen.obtainSpiderQueen(mContext, mGalleryInfo, SpiderQueen.MODE_READ);
         mSpiderQueen.addOnSpiderListener(this);
-        if (mUpdateRecordTime > 0 && mUpdatePages == null) {
+        if (mPreviewSourceGid > 0 && mUpdatePages == null) {
             Context application = mContext.getApplicationContext();
             EhApplication.getExecutorService(application).execute(() -> {
                 try {
+                    GalleryUpdateRecord record = GalleryUpdateRecordStore.get(application).findParentPreview(
+                            mGalleryInfo.gid, mGalleryInfo.token, mPreviewSourceGid, mPreviewSourceToken);
+                    if (record == null || record.addedPages.length == 0) {
+                        mUpdateError = application.getString(R.string.gallery_update_log_unavailable);
+                    } else {
+                        mUpdatePages = record.addedPages.clone();
+                    }
+                } catch (RuntimeException e) {
+                    mUpdateError = application.getString(R.string.gallery_update_log_unavailable);
+                }
+                if (!mStopped) notifyDataChanged();
+            });
+        } else if (mUpdateRecordTime > 0 && mUpdatePages == null) {
+            Context application = mContext.getApplicationContext();
+            EhApplication.getExecutorService(application).execute(() -> {
+                try {
+                    // A running update is read from its draft, which has the same time as the final record.
                     GalleryUpdateRecord record = GalleryUpdateRecordStore.get(application)
-                            .find(mGalleryInfo.gid);
-                    if (record == null || record.completedAt != mUpdateRecordTime
-                            || !record.complete || record.addedPages.length == 0) {
+                            .findReadable(mGalleryInfo.gid, mUpdateRecordTime);
+                    if (record == null || !record.complete || !record.hasTokenSnapshot()
+                            || record.addedPages.length == 0) {
                         mUpdateError = application.getString(R.string.gallery_update_log_unavailable);
                     } else {
                         mInitialUpdateReadingPage = record.readingPage;
@@ -143,7 +181,7 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
 
     @Override
     public int getStartPage() {
-        if (mUpdateRecordTime > 0) return mInitialUpdateReadingPage;
+        if (isUpdatesOnly()) return mInitialUpdateReadingPage;
         if (mSpiderQueen != null) {
             return mSpiderQueen.getStartPage();
         } else {
@@ -193,6 +231,7 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
 
     @Override
     public synchronized void putStartPage(int page) {
+        if (mPreviewSourceGid > 0) return;
         if (mUpdateRecordTime > 0) {
             int[] pages = mUpdatePages;
             if (pages == null || page < 0 || page >= pages.length) return;
@@ -215,7 +254,7 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
     @Override
     public GalleryProvider2 createTranslationProvider(Context context) {
         EhGalleryProvider provider = new EhGalleryProvider(context.getApplicationContext(),
-                mGalleryInfo, mUpdateRecordTime);
+                mGalleryInfo, mUpdateRecordTime, mPreviewSourceGid, mPreviewSourceToken);
         int[] pages = mUpdatePages;
         if (pages != null) provider.mUpdatePages = pages.clone();
         provider.mInitialUpdateReadingPage = mInitialUpdateReadingPage;
@@ -225,7 +264,8 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
     @Override
     public String getTranslationIdentity() {
         return "eh:" + mGalleryInfo.gid
-                + (mUpdateRecordTime > 0 ? ":update:" + mUpdateRecordTime : "");
+                + (mUpdateRecordTime > 0 ? ":update:" + mUpdateRecordTime : "")
+                + (mPreviewSourceGid > 0 ? ":since:" + mPreviewSourceGid : "");
     }
 
     @Override
@@ -236,8 +276,16 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
 
     public GalleryInfo getPreviewGalleryInfo() { return mGalleryInfo; }
 
+    @Override
+    public int getSourcePageCount() {
+        if (!isUpdatesOnly()) return size();
+        // The added pages are shown against the whole gallery's page count.
+        int sourceSize = mSpiderQueen != null ? mSpiderQueen.size() : GalleryProvider.STATE_ERROR;
+        return sourceSize > 0 ? sourceSize : size();
+    }
+
     private int readerIndex(int sourcePage) {
-        if (mUpdateRecordTime <= 0) return sourcePage;
+        if (!isUpdatesOnly()) return sourcePage;
         int[] pages = mUpdatePages;
         return pages != null ? Arrays.binarySearch(pages, sourcePage) : -1;
     }
@@ -249,7 +297,7 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
 
     @Override
     public int size() {
-        if (mUpdateRecordTime > 0) {
+        if (isUpdatesOnly()) {
             if (mUpdateError != null) return GalleryProvider.STATE_ERROR;
             if (mUpdatePages == null) return GalleryProvider.STATE_WAIT;
             int sourceSize = mSpiderQueen != null ? mSpiderQueen.size() : GalleryProvider.STATE_ERROR;

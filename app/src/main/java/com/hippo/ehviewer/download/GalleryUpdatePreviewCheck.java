@@ -12,7 +12,9 @@ import com.hippo.ehviewer.client.EhUrl;
 import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.PreviewSet;
+import com.hippo.ehviewer.client.exception.ParseException;
 import com.hippo.ehviewer.client.parser.GalleryDetailParser;
+import com.hippo.ehviewer.client.parser.GalleryMultiPageViewerParser;
 import com.hippo.ehviewer.client.parser.GalleryPageUrlParser;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.spider.SpiderQueen;
@@ -26,7 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 import org.jsoup.Jsoup;
 import org.json.JSONArray;
@@ -40,13 +44,23 @@ public final class GalleryUpdatePreviewCheck {
         Result(GalleryUpdateRecord record, String error) { this(record, error, null, null); }
     }
 
+    /** Page-list progress of an online comparison: preview page {@code page} of {@code total}. */
+    public interface Progress {
+        void onProgress(long gid, int page, int total);
+    }
+
     private record Source(GalleryInfo gallery, GalleryPageRange range, boolean editing) {
         int totalPages() { return range != null ? range.totalPages : gallery.pages; }
     }
     private static final Map<Long, GalleryUpdatePreviewCheck> confirmed = new HashMap<>();
+    private static final Pattern P_TOKEN = Pattern.compile("[0-9a-f]{10}");
+    // Remembered for the process lifetime so each comparison does not repeat a refused request.
+    private static final Set<String> MPV_UNAVAILABLE_HOSTS = ConcurrentHashMap.newKeySet();
     private final Context context;
     private final GalleryInfo source;
     private final GalleryDetail target;
+    private final boolean online;
+    private Progress progress;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean cancelled;
     private volatile Call call;
@@ -54,9 +68,26 @@ public final class GalleryUpdatePreviewCheck {
     private Result result;
 
     public GalleryUpdatePreviewCheck(Context context, GalleryInfo source, GalleryDetail target) {
+        this(context, source, target, false);
+    }
+
+    private GalleryUpdatePreviewCheck(Context context, GalleryInfo source, GalleryDetail target, boolean online) {
         this.context = context.getApplicationContext();
         this.source = source;
         this.target = target;
+        this.online = online;
+    }
+
+    /**
+     * Compare the target with any one parent version using page identities only. Nothing local is
+     * required or reused; page identities fetched here are kept in the online reading cache.
+     */
+    public static GalleryUpdatePreviewCheck parent(Context context, GalleryInfo parent, GalleryDetail target) {
+        return new GalleryUpdatePreviewCheck(context, parent, target, true);
+    }
+
+    public void setProgress(Progress progress) {
+        this.progress = progress;
     }
 
     public void start(Consumer<Result> listener) {
@@ -64,7 +95,7 @@ public final class GalleryUpdatePreviewCheck {
         EhApplication.getExecutorService(context).execute(() -> {
             Result loaded;
             try {
-                loaded = compare();
+                loaded = online ? compareOnline() : compare();
             } catch (Exception e) {
                 if (cancelled) return;
                 loaded = new Result(null, context.getString(R.string.gallery_update_log_incomplete)
@@ -99,6 +130,7 @@ public final class GalleryUpdatePreviewCheck {
     public void cancel() {
         cancelled = true;
         listener = null;
+        progress = null;
         confirmed.remove(target.gid, this);
         Call active = call;
         if (active != null) active.cancel();
@@ -200,6 +232,36 @@ public final class GalleryUpdatePreviewCheck {
         return new Result(record, null, signature, old);
     }
 
+    private Result compareOnline() throws Exception {
+        GalleryUpdateRecordStore store = GalleryUpdateRecordStore.get(context);
+        GalleryUpdateRecord cached = store.findParentPreview(target.gid, target.token, source.gid, source.token);
+        if (cached != null && (target.pages <= 0 || target.pages == cached.newPages)) {
+            return new Result(cached, null);
+        }
+        SpiderInfo updated = load(target, 0, null, false);
+        if (!GalleryUpdateRecord.hasAllTokens(updated))
+            throw new IOException(context.getString(R.string.gallery_update_history_incomplete));
+        SpiderQueen.mergePageTokensIntoCache(context, updated);
+        if (cancelled) throw new CancellationException();
+        SpiderInfo old = load(source, 0, null, false);
+        if (!GalleryUpdateRecord.hasAllTokens(old))
+            throw new IOException(context.getString(R.string.gallery_update_history_incomplete));
+        SpiderQueen.mergePageTokensIntoCache(context, old);
+        GalleryUpdateRecord record = GalleryUpdateRecord.compareSources(target.gid, source.gid,
+                List.of(new GalleryUpdateRecord.Source(source.gid, old.pages, null, old)), updated)
+                .withFirstGid(family(target));
+        if (!cancelled) store.saveParentPreview(record, source.token);
+        return new Result(record, null);
+    }
+
+    private void report(long gid, int page, int total) {
+        if (progress == null || cancelled) return;
+        main.post(() -> {
+            Progress callback = progress;
+            if (callback != null && !cancelled) callback.onProgress(gid, page, total);
+        });
+    }
+
     private SpiderInfo load(GalleryInfo gallery, int expectedRangeTotal, GalleryPageRange range,
                             boolean allowPartial) throws Exception {
         if (cancelled) throw new CancellationException();
@@ -235,12 +297,23 @@ public final class GalleryUpdatePreviewCheck {
             if (GalleryUpdateRecord.hasTokens(info, range)) return info;
             if (covered(info, 0, selected)) next = 1;
         }
+        boolean triedMultiPageViewer = false;
         // Older local metadata can be missing an entire preview page. The site can also
         // change its page size, so only skip a request when all its positions are known.
         while (next == 0 || next < info.previewPages) {
             if (cancelled) throw new CancellationException();
+            // The multi-page viewer lists every page identity in one request. Use it only when it
+            // replaces at least two preview pages; a single missing page keeps the smaller request.
+            if (!triedMultiPageViewer && uncoveredPreviewPages(info, next, selected) >= 2) {
+                triedMultiPageViewer = true;
+                if (fetchMultiPageViewer(info, expectedRangeTotal)
+                        && GalleryUpdateRecord.hasTokens(info, range)) {
+                    return info;
+                }
+            }
             if (next == 0 || !covered(info, next, selected)) {
                 try {
+                    report(gallery.gid, next + 1, Math.max(next + 1, info.previewPages));
                     fetch(info, next, expectedRangeTotal);
                 } catch (Exception e) {
                     if (cancelled || e instanceof CancellationException) throw new CancellationException();
@@ -254,6 +327,16 @@ public final class GalleryUpdatePreviewCheck {
             next++;
         }
         return info;
+    }
+
+    /** Preview pages from {@code from} still to request; 0 while the preview layout is unknown. */
+    private static int uncoveredPreviewPages(SpiderInfo info, int from, int[] selected) {
+        if (info.previewPages <= 0 || info.previewPerPage <= 0) return 0;
+        int count = 0;
+        for (int page = from; page < info.previewPages; page++) {
+            if (page == 0 || !covered(info, page, selected)) count++;
+        }
+        return count;
     }
 
     private static boolean covered(SpiderInfo info, int index, int[] selected) {
@@ -272,6 +355,49 @@ public final class GalleryUpdatePreviewCheck {
             }
         }
         return true;
+    }
+
+    /**
+     * Fill every page identity from the multi-page viewer. Returns false, leaving {@code info}
+     * unchanged, when the viewer is unavailable or disagrees with the known page count.
+     */
+    private boolean fetchMultiPageViewer(SpiderInfo info, int expectedRangeTotal) throws Exception {
+        String host = EhUrl.getHost();
+        if (MPV_UNAVAILABLE_HOSTS.contains(host)) return false;
+        Call request = EhApplication.getBrowsingOkHttpClient(context).newCall(new EhRequestBuilder(
+                EhUrl.getGalleryMultiPageViewerUrl(info.gid, info.token),
+                EhUrl.getGalleryDetailUrl(info.gid, info.token)).build());
+        call = request;
+        try {
+            if (cancelled) throw new CancellationException();
+            List<String> tokens;
+            try (Response response = request.execute()) {
+                if (!response.isSuccessful() || response.body() == null) return false;
+                tokens = GalleryMultiPageViewerParser.parsePToken(response.body().string());
+            } catch (ParseException e) {
+                // Accounts without viewer access receive a page without the image list.
+                MPV_UNAVAILABLE_HOSTS.add(host);
+                return false;
+            }
+            int pages = tokens.size();
+            if (pages == 0 || (info.pages > 0 && pages != info.pages)
+                    || (expectedRangeTotal > 0 && pages != expectedRangeTotal)) {
+                return false;
+            }
+            if (pages != info.pages) info.pTokenMap.clear();
+            info.pages = pages;
+            for (int i = 0; i < pages; i++) {
+                String token = tokens.get(i);
+                if (token != null && P_TOKEN.matcher(token).matches()) info.pTokenMap.put(i, token);
+            }
+            return true;
+        } catch (IOException e) {
+            if (cancelled) throw new CancellationException();
+            android.util.Log.w("GalleryUpdatePreview", "Multi-page viewer unavailable for " + info.gid, e);
+            return false;
+        } finally {
+            call = null;
+        }
     }
 
     private void fetch(SpiderInfo info, int page, int expectedRangeTotal) throws Exception {

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_later">Ver más tarde</string>
+    <string name="watch_later_title_count">Ver más tarde (%d)</string>
+    <string name="watch_later_add">Añadir a Ver más tarde</string>
+    <string name="watch_later_remove">Quitar de Ver más tarde</string>
+    <string name="watch_later_added">Añadida a Ver más tarde</string>
+    <string name="watch_later_removed">Quitada de Ver más tarde</string>
+    <string name="watch_later_added_count">%d galerías añadidas a Ver más tarde</string>
+    <string name="watch_later_none_added">Todas las galerías seleccionadas ya están en la lista</string>
+    <string name="watch_later_clear_read" formatted="false">Quitar leídas más del 95%</string>
+    <string name="watch_later_clear_read_confirm">¿Quitar %d galerías leídas más del 95%%?</string>
+    <string name="watch_later_clear_read_none" formatted="false">No hay galerías leídas más del 95%</string>
+    <string name="watch_later_clear_all_confirm">¿Vaciar Ver más tarde?</string>
+    <string name="watch_later_delete_confirm">¿Quitar %d galerías seleccionadas?</string>
+    <string name="watch_later_select_older">Seleccionar todas las anteriores</string>
+    <string name="watch_later_select_older_hint">Selecciona primero una galería</string>
+    <string name="watch_later_empty">Ver más tarde está vacío</string>
+</resources>

@@ -24,6 +24,7 @@ import android.content.Intent;
 import android.content.res.Resources;
 import android.os.Bundle;
 import android.util.Pair;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.MotionEvent;
@@ -47,6 +48,7 @@ import com.hippo.ehviewer.gallery.ReadingHistory;
 import com.hippo.ehviewer.client.EhClient;
 import com.hippo.ehviewer.client.EhRequest;
 import com.hippo.ehviewer.client.EhUrl;
+import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.GalleryPreview;
 import com.hippo.ehviewer.client.data.PreviewSet;
@@ -54,6 +56,7 @@ import com.hippo.ehviewer.client.exception.EhException;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
+import com.hippo.ehviewer.ui.scene.gallery.detail.GalleryPreviewsQuickActions;
 import com.hippo.ehviewer.widget.HoldThumbnailPreview;
 import com.hippo.scene.SceneFragment;
 import com.hippo.widget.ContentLayout;
@@ -99,6 +102,9 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private GalleryPreviewAdapter mAdapter;
     @Nullable
     private GalleryPreviewHelper mHelper;
+    // The helper of the destroyed view, kept so its parked data can be released with the scene.
+    @Nullable
+    private GalleryPreviewHelper mSavedStateHelper;
     @Nullable
     private AutoGridLayoutManager mLayoutManager;
     @Nullable
@@ -106,6 +112,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     @Nullable
     private RecyclerView.OnItemTouchListener mScaleTouchListener;
     private final HoldThumbnailPreview mThumbnailPreview = new HoldThumbnailPreview();
+    @Nullable
+    private GalleryPreviewsQuickActions mQuickActions;
 
     private int mPreviewColumnWidth = COLUMN_WIDTH_UNSET;
     private float mPreviewColumnWidthExact = COLUMN_WIDTH_UNSET;
@@ -115,6 +123,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
     private boolean mCompactPreviewGrid;
 
     private boolean mHasFirstRefresh = false;
+    // The detail scene already parsed page 0; the first load shows it instead of fetching it again.
+    private boolean mDetailFirstPageAvailable = true;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -262,6 +272,8 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
 
         mHelper = new GalleryPreviewHelper();
         contentLayout.setHelper(mHelper);
+        // The new view restores the parked data, so the old helper no longer owns any.
+        mSavedStateHelper = null;
 
         // Only refresh for the first time
         if (!mHasFirstRefresh) {
@@ -271,10 +283,24 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                         ContentLayout.ContentHelper.REFRESH_TYPE_PROGRESS_VIEW);
             } else {
                 mHelper.firstRefresh();
+                if (mHelper.size() > 0) {
+                    // Page 0 came from the detail scene in the same call: skip the progress fade.
+                    mHelper.showContent(false);
+                }
             }
         }
 
         return contentLayout;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (mSavedStateHelper != null && isLeavingForGood()) {
+            // Saving the view state parks the previews in the application until a restore claims them.
+            mSavedStateHelper.releaseSavedData();
+        }
+        mSavedStateHelper = null;
+        super.onDestroy();
     }
 
     @Override
@@ -287,6 +313,7 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 mHasFirstRefresh = false;
             }
         }
+        mSavedStateHelper = mHelper;
         mHelper = null;
         if (mLocalDirectory != null) mHasFirstRefresh = false;
         if (null != mRecyclerView) {
@@ -409,6 +436,50 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         onBackPressed();
     }
 
+    /** The quick actions of the detail page that opened the previews. */
+    @Override
+    public View onCreateDrawerView(LayoutInflater inflater, @Nullable ViewGroup container,
+                                   @Nullable Bundle savedInstanceState) {
+        mQuickActions = GalleryPreviewsQuickActions.from(getArguments(),
+                new GalleryPreviewsQuickActions.Callback() {
+                    @Override
+                    public void onBackToTop() {
+                        closeDrawer(Gravity.RIGHT);
+                        if (mRecyclerView != null) {
+                            mRecyclerView.stopScroll();
+                            mRecyclerView.scrollToPosition(0);
+                        }
+                    }
+
+                    @Override
+                    public void onDetailAction(int action, boolean longClick) {
+                        closeDrawer(Gravity.RIGHT);
+                        setResult(RESULT_OK, GalleryPreviewsQuickActions.result(action, longClick));
+                        finish();
+                    }
+                });
+        return mQuickActions != null ? mQuickActions.create(inflater.getContext()) : null;
+    }
+
+    /** Asked before the drawer view is created. */
+    @Override
+    public int getDrawerFixedWidth() {
+        Context context = getEHContext();
+        return context != null && GalleryPreviewsQuickActions.isAvailable(getArguments())
+                ? GalleryPreviewsQuickActions.getWidth(context) : 0;
+    }
+
+    @Override
+    public void onRightDrawerSlide(float percent) {
+        if (mQuickActions != null) mQuickActions.onDrawerSlide(percent);
+    }
+
+    @Override
+    public void onDestroyDrawerView() {
+        mQuickActions = null;
+        super.onDestroyDrawerView();
+    }
+
     @Override
     public boolean onItemClick(EasyRecyclerView parent, View view, int position, long id) {
         Context context = getEHContext();
@@ -503,6 +574,9 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
                 });
                 return;
             }
+            if (consumeDetailFirstPage(taskId, page)) {
+                return;
+            }
             MainActivity activity = getActivity2();
             if (null == activity || null == mClient || null == mGalleryInfo) {
                 try {
@@ -580,16 +654,39 @@ public class GalleryPreviewsScene extends ToolbarScene implements EasyRecyclerVi
         }
     }
 
+    /**
+     * Only the first load of page 0 may use the detail scene's copy; later refreshes still fetch
+     * the page so the user can pull for fresh data.
+     */
+    private boolean consumeDetailFirstPage(int taskId, int page) {
+        if (!mDetailFirstPageAvailable) {
+            return false;
+        }
+        mDetailFirstPageAvailable = false;
+        if (page != 0 || mHelper == null || !(mGalleryInfo instanceof GalleryDetail detail)) {
+            return false;
+        }
+        PreviewSet previewSet = detail.previewSet;
+        if (previewSet == null || previewSet.size() == 0 || detail.previewPages <= 0) {
+            return false;
+        }
+        mHelper.onGetPageData(taskId, detail.previewPages, 0, toPreviewList(previewSet));
+        return true;
+    }
+
+    @NonNull
+    private ArrayList<GalleryPreview> toPreviewList(@NonNull PreviewSet previewSet) {
+        int size = previewSet.size();
+        ArrayList<GalleryPreview> list = new ArrayList<>(size);
+        for (int i = 0; i < size; i++) {
+            list.add(previewSet.getGalleryPreview(mGalleryInfo.gid, i));
+        }
+        return list;
+    }
+
     private void onGetPreviewSetSuccess(Pair<PreviewSet, Integer> result, int taskId) {
         if (null != mHelper && mHelper.isCurrentTask(taskId) && null != mGalleryInfo) {
-            PreviewSet previewSet = result.first;
-            int size = previewSet.size();
-            ArrayList<GalleryPreview> list = new ArrayList<>(size);
-            for (int i = 0; i < size; i++) {
-                list.add(previewSet.getGalleryPreview(mGalleryInfo.gid, i));
-            }
-
-            mHelper.onGetPageData(taskId, result.second, 0, list);
+            mHelper.onGetPageData(taskId, result.second, 0, toPreviewList(result.first));
         }
     }
 

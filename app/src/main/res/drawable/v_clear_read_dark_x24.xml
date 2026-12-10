@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Clear read: the clear all bars with a check knocked out of their middle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:fillColor="@color/primary_drawable_dark"
+        android:pathData="M7.17,9L8.21,7.96L9.24,9L11.76,9L13.76,7L7,7L7,9ZM21,7L17.83,7L19.83,9L21,9ZM19,11L18.24,11L16.24,13L19,13ZM6.76,15L3,15L3,17L8.76,17ZM17,15L14.24,15L12.24,17L17,17ZM17.21,9.21L15.79,7.79L10.5,13.09L8.21,10.79L6.79,12.21L10.5,15.91Z" />
+
+</vector>

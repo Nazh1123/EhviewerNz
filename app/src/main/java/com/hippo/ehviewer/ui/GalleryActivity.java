@@ -97,6 +97,7 @@ import com.hippo.ehviewer.download.GalleryUpdateManager;
 import com.hippo.ehviewer.download.GalleryUpdateRecord;
 import com.hippo.ehviewer.download.GalleryUpdateRecordStore;
 import com.hippo.ehviewer.event.GalleryActivityEvent;
+import com.hippo.ehviewer.gallery.ReaderVisits;
 import com.hippo.ehviewer.gallery.ArchiveGalleryProvider;
 import com.hippo.ehviewer.gallery.DirGalleryProvider;
 import com.hippo.ehviewer.gallery.EhGalleryProvider;
@@ -183,6 +184,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     public static final String KEY_UPDATE_RECORD_TIME = "update_record_time";
     public static final String KEY_UPDATE_RECORD_GID = "update_record_gid";
     public static final String KEY_RANGE_READER_MODE = "range_reader_mode";
+    /** "View updates": read only the pages added since this parent version, loaded online. */
+    public static final String KEY_PARENT_PREVIEW_GID = "parent_preview_gid";
+    public static final String KEY_PARENT_PREVIEW_TOKEN = "parent_preview_token";
     private static final String KEY_RANGE_SOURCE_PAGE = "range_source_page";
     private boolean mRangeReaderMode;
     private static final String KEY_UPDATE_SOURCE_PAGE = "update_source_page";
@@ -191,6 +195,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private static final String KEY_READER_MODE_SWITCH = "reader_mode_switch";
     private long mUpdateRecordGid;
     private long mUpdateRecordTime;
+    private long mParentPreviewGid;
+    @Nullable private String mParentPreviewToken;
     private boolean mPendingUpdateStart;
     @Nullable private GalleryUpdateRecord mReaderUpdateRecord;
     private boolean mReaderUpdateRecordLoaded;
@@ -505,11 +511,20 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         } else if (ACTION_EH.equals(mAction)) {
             if (mGalleryInfo != null) {
                 GalleryDownloadRangeStore.get(this);
-                mRangeReaderMode = mUpdateRecordTime <= 0 && (getIntent().hasExtra(KEY_RANGE_READER_MODE)
+                mRangeReaderMode = mUpdateRecordTime <= 0 && mParentPreviewGid <= 0
+                        && (getIntent().hasExtra(KEY_RANGE_READER_MODE)
                         ? getIntent().getBooleanExtra(KEY_RANGE_READER_MODE, false)
                         : GalleryDownloadRangeStore.isRange(mGalleryInfo.gid));
                 getIntent().putExtra(KEY_RANGE_READER_MODE, mRangeReaderMode);
-                mGalleryProvider = mUpdateRecordTime > 0
+                // While the update is running, new pages are fetched on demand like a normal download.
+                boolean updateRunning = mUpdateRecordTime > 0
+                        && GalleryUpdateManager.getPlan(mGalleryInfo.gid) != null;
+                mGalleryProvider = mParentPreviewGid > 0
+                        ? EhGalleryProvider.forParentPreview(this, mGalleryInfo,
+                                mParentPreviewGid, mParentPreviewToken)
+                        : updateRunning
+                        ? new EhGalleryProvider(this, mGalleryInfo, mUpdateRecordTime)
+                        : mUpdateRecordTime > 0
                         ? new UpdatedGalleryProvider(this, mGalleryInfo,
                                 mUpdateRecordGid, mUpdateRecordTime,
                                 getIntent().getIntExtra(KEY_UPDATE_SOURCE_PAGE, -1))
@@ -642,6 +657,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     }
 
     private void persistReadingHistoryProgressNow() {
+        // Reading the added pages of "View updates" keeps no progress: its positions are not gallery pages.
+        if (mParentPreviewGid > 0) return;
         if (mGalleryProvider == null || mGalleryProvider.size() <= 0) return;
         int page = mGalleryView == null ? mCurrentIndex : mGalleryView.getCurrentIndex();
         if (page < 0) page = mCurrentIndex;
@@ -680,6 +697,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             return;
         }
         mGalleryInfo = event.galleryInfo;
+        if (mGalleryInfo != null) ReaderVisits.opened(mGalleryInfo.gid);
         mPage = event.pagePosition;
         buildProvider();
         onCreateView(null);
@@ -696,6 +714,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mFilename = intent.getStringExtra(KEY_FILENAME);
         mUri = intent.getData();
         mGalleryInfo = intent.getParcelableExtra(KEY_GALLERY_INFO);
+        if (mGalleryInfo != null) ReaderVisits.opened(mGalleryInfo.gid);
         boolean onEvent = intent.getBooleanExtra(DATA_IN_EVENT, false);
         if (!onEvent) {
             canFinish = true;
@@ -703,7 +722,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mPage = intent.getIntExtra(KEY_PAGE, -1);
         mUpdateRecordTime = intent.getLongExtra(KEY_UPDATE_RECORD_TIME, 0L);
         mUpdateRecordGid = intent.getLongExtra(KEY_UPDATE_RECORD_GID, 0L);
-        mPendingUpdateStart = mUpdateRecordTime > 0;
+        mParentPreviewGid = mUpdateRecordTime > 0 ? 0L : intent.getLongExtra(KEY_PARENT_PREVIEW_GID, 0L);
+        mParentPreviewToken = mParentPreviewGid > 0 ? intent.getStringExtra(KEY_PARENT_PREVIEW_TOKEN) : null;
+        mPendingUpdateStart = mUpdateRecordTime > 0 || mParentPreviewGid > 0;
         buildProvider();
     }
 
@@ -719,6 +740,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mCacheFileName = savedInstanceState.getString("save_to_cache_file");
         mUpdateRecordTime = savedInstanceState.getLong(KEY_UPDATE_RECORD_TIME, 0L);
         mUpdateRecordGid = savedInstanceState.getLong(KEY_UPDATE_RECORD_GID, 0L);
+        mParentPreviewGid = savedInstanceState.getLong(KEY_PARENT_PREVIEW_GID, 0L);
+        mParentPreviewToken = savedInstanceState.getString(KEY_PARENT_PREVIEW_TOKEN);
         mPendingUpdateStart = false;
         if (savedInstanceState.containsKey(KEY_RANGE_SOURCE_PAGE)) getIntent().putExtra(KEY_RANGE_SOURCE_PAGE,
                 savedInstanceState.getInt(KEY_RANGE_SOURCE_PAGE));
@@ -743,6 +766,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         outState.putString("save_to_cache_file", mCacheFileName);
         outState.putLong(KEY_UPDATE_RECORD_TIME, mUpdateRecordTime);
         outState.putLong(KEY_UPDATE_RECORD_GID, mUpdateRecordGid);
+        outState.putLong(KEY_PARENT_PREVIEW_GID, mParentPreviewGid);
+        outState.putString(KEY_PARENT_PREVIEW_TOKEN, mParentPreviewToken);
         if (mRangeReaderMode && mGalleryProvider != null) outState.putInt(KEY_RANGE_SOURCE_PAGE,
                 mGalleryProvider.getSourcePage(mCurrentIndex));
         outState.putBoolean(KEY_ANIMATED_WEBP_GALLERY_PLAYING,
@@ -1889,14 +1914,18 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (mSize <= 0 || mCurrentIndex < 0) {
             mProgress.setText(null);
         } else {
-            if ((mUpdateRecordTime > 0 || mRangeReaderMode) && mGalleryProvider != null) {
+            if ((mUpdateRecordTime > 0 || mParentPreviewGid > 0 || mRangeReaderMode)
+                    && mGalleryProvider != null) {
                 int format = mRangeReaderMode ? R.string.range_reader_progress
                         : R.string.gallery_update_reader_progress;
+                // The counter is marked with a language-neutral icon instead of a translated word.
                 mProgress.setText(com.hippo.ehviewer.widget.ReaderProgressText.centerSeparator(
                         getString(format,
                         mCurrentIndex + 1, mSize,
                         mGalleryProvider.getSourcePage(mCurrentIndex) + 1,
-                        mGalleryProvider.getSourcePageCount())));
+                        mGalleryProvider.getSourcePageCount()),
+                        androidx.appcompat.content.res.AppCompatResources.getDrawable(this,
+                                mRangeReaderMode ? R.drawable.v_download_x24 : R.drawable.v_updatable_x24)));
             } else {
                 mProgress.setText((mCurrentIndex + 1) + "/" + mSize);
             }
@@ -3052,7 +3081,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     private void addReaderModeActions() {
         if (mPageDialogItems == null || !ACTION_EH.equals(mAction) || mGalleryInfo == null) return;
         if (canSwitchReaderMode()) {
-            String action = getString(mUpdateRecordTime > 0 ? R.string.gallery_read_full
+            String action = getString(mUpdateRecordTime > 0 || mParentPreviewGid > 0
+                    ? R.string.gallery_read_full
                     : R.string.gallery_read_updates);
             if (mPageDialogItems.getPosition(action) < 0) mPageDialogItems.add(action);
         }
@@ -3093,13 +3123,15 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         intent.putExtra(KEY_PAGE, range ? -1 : sourcePage);
         intent.putExtra(KEY_UPDATE_RECORD_TIME, 0L);
         intent.putExtra(KEY_UPDATE_RECORD_GID, 0L);
+        intent.removeExtra(KEY_PARENT_PREVIEW_GID);
+        intent.removeExtra(KEY_PARENT_PREVIEW_TOKEN);
         intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.DOWNLOAD);
         return intent;
     }
 
     private boolean canSwitchReaderMode() {
         return ACTION_EH.equals(mAction) && mGalleryInfo != null && mGalleryInfo.gid > 0
-                && (mUpdateRecordTime > 0 || mReaderUpdateRecord != null
+                && (mUpdateRecordTime > 0 || mParentPreviewGid > 0 || mReaderUpdateRecord != null
                 || (mReaderUpdateRecordLoaded
                 && getIntent().getLongExtra(KEY_READER_UPDATE_RECORD_TIME, 0L) > 0));
     }
@@ -3108,6 +3140,10 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         if (!canSwitchReaderMode() || mReaderModeSwitchLoading || mPendingReaderModeSwitch != null
                 || mGalleryProvider == null || page < 0 || page >= mGalleryProvider.size()) return;
         int sourcePage = mGalleryProvider.getSourcePage(page);
+        if (mParentPreviewGid > 0) {
+            restartReaderForMode(readerModeIntent(false, sourcePage, 0L, 0L));
+            return;
+        }
         if (mUpdateRecordTime > 0) {
             Intent intent = readerModeIntent(false, sourcePage, mUpdateRecordGid, mUpdateRecordTime);
             restartReaderForMode(intent);
@@ -3156,6 +3192,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         intent.putExtra(KEY_READER_UPDATE_RECORD_TIME, time);
         intent.putExtra(KEY_UPDATE_RECORD_GID, updates ? gid : 0L);
         intent.putExtra(KEY_UPDATE_RECORD_TIME, updates ? time : 0L);
+        intent.removeExtra(KEY_PARENT_PREVIEW_GID);
+        intent.removeExtra(KEY_PARENT_PREVIEW_TOKEN);
         intent.putExtra(KEY_PAGE, updates ? -1 : sourcePage);
         if (updates) {
             intent.putExtra(KEY_UPDATE_SOURCE_PAGE, sourcePage);

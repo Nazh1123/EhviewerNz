@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_collapse_history_in_sidebar">履歴の項目をまとめる</string>
-    <string name="settings_collapse_history_in_sidebar_summary">有効にすると、左サイドバーの履歴、閲覧履歴、更新履歴を折りたたみメニューにまとめます</string>
     <string name="browsing_history">ギャラリー閲覧履歴</string>
     <string name="history_sidebar_expand">履歴メニューを展開</string>
     <string name="history_sidebar_collapse">履歴メニューを折りたたむ</string>
-    <string name="settings_show_update_history_in_sidebar">サイドバーにボタンを表示</string>
-    <string name="settings_show_update_history_in_sidebar_summary">有効にすると、左サイドバーに「更新履歴」ボタンを表示します</string>
+    <string name="settings_sidebar_button">サイドバーにボタンを表示</string>
+    <string name="sidebar_button_hidden">表示しない</string>
+    <string name="sidebar_button_standalone">単独で表示</string>
+    <string name="sidebar_button_in_history">「履歴」メニューに入れる</string>
+    <string name="settings_view_watch_later">「後で見る」を表示</string>
+    <string name="settings_view_watch_later_summary">「後で見る」ボタンを長押しして開きます</string>
     <string name="settings_history">履歴</string>
     <string name="settings_history_category_updates">更新履歴</string>
     <string name="settings_history_category_gallery_info">ギャラリー情報</string>

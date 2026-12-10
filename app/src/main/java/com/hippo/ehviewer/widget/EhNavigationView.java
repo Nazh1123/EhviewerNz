@@ -30,6 +30,7 @@ public class EhNavigationView extends LinearLayout implements DrawerLayoutChild 
     private static final int SCRIM_COLOR = 0x44000000;
     private static final boolean DRAW_SCRIM = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP;
     private Paint mPaint;
+    private DrawerOutline mOutline;
     private int mWindowPaddingTop;
     private int mWindowPaddingBottom;
 
@@ -49,7 +50,8 @@ public class EhNavigationView extends LinearLayout implements DrawerLayoutChild 
     }
 
     private void init() {
-        if (DRAW_SCRIM) {
+        mOutline = DrawerOutline.from(getContext());
+        if (DRAW_SCRIM || mOutline != null) {
             setWillNotDraw(false);
         }
     }
@@ -64,6 +66,10 @@ public class EhNavigationView extends LinearLayout implements DrawerLayoutChild 
                 mPaint.setColor(SCRIM_COLOR);
             }
             canvas.drawRect(0, 0, getWidth(), mWindowPaddingTop, mPaint);
+        }
+        if (mOutline != null) {
+            // The navigation drawer opens from the left, so its right edge meets the content.
+            mOutline.draw(canvas, this, true);
         }
     }
 

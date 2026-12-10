@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_detail_quick_actions_title">Actions rapides</string>
+    <string name="guide_detail_quick_actions_text">Faites glisser vers la gauche pour ouvrir la barre d\'actions rapides\nBarre ouverte, faites de nouveau glisser vers la gauche pour ouvrir les aperçus de la galerie</string>
+</resources>

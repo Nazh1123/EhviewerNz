@@ -127,6 +127,7 @@ import com.hippo.ehviewer.download.DownloadService;
 import com.hippo.ehviewer.event.SomethingNeedRefresh;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.GalleryRangeSelection;
+import com.hippo.ehviewer.ui.WatchLaterOperations;
 import com.hippo.ehviewer.ui.DownloadRemovalDialog;
 import com.hippo.ehviewer.ui.GalleryActivity;
 import com.hippo.ehviewer.ui.MainActivity;
@@ -239,15 +240,16 @@ public class GalleryListScene extends BaseScene
     private static final int FAB_MULTI_SELECT_RANGE = 0;
     private static final int FAB_MULTI_SELECT_DOWNLOAD = 1;
     private static final int FAB_MULTI_SELECT_DELETE = 2;
-    private static final int FAB_MULTI_SELECT = 3;
-    private static final int FAB_TAG_FILTER = 4;
-    private static final int FAB_GO_TO = 5;
-    private static final int FAB_REFRESH = 6;
-    private static final int FAB_RANDOM = 7;
-    private static final int FAB_DOWNLOADED_ONLY = 8;
-    private static final int FAB_POPULAR_UPDATES = 9;
-    private static final int FAB_POPULAR_PREVIOUS = 10;
-    private static final int FAB_RATING_SORT = 11;
+    private static final int FAB_MULTI_SELECT_WATCH_LATER = 3;
+    private static final int FAB_MULTI_SELECT = 4;
+    private static final int FAB_TAG_FILTER = 5;
+    private static final int FAB_GO_TO = 6;
+    private static final int FAB_REFRESH = 7;
+    private static final int FAB_RANDOM = 8;
+    private static final int FAB_DOWNLOADED_ONLY = 9;
+    private static final int FAB_POPULAR_UPDATES = 10;
+    private static final int FAB_POPULAR_PREVIOUS = 11;
+    private static final int FAB_RATING_SORT = 12;
 
     private static final int RATING_SORT_SHORTCUT_VIEWPORT_PERCENT = 70;
     private static final int DOWNLOADED_SCAN_PAGE_LIMIT = 5;
@@ -744,6 +746,10 @@ public class GalleryListScene extends BaseScene
 
     @Override
     public void onDestroy() {
+        if (mHelper != null && isLeavingForGood()) {
+            // Saving the view state parks the list in the application until a restore claims it.
+            mHelper.releaseSavedData();
+        }
         super.onDestroy();
         if (mBookmarkSubscriptionCoordinator != null) {
             mBookmarkSubscriptionCoordinator.cancel();
@@ -2016,7 +2022,10 @@ public class GalleryListScene extends BaseScene
                 && mBookmarkSubscriptionCoordinator != null
                 && mBookmarkSubscriptionCoordinator.hasSearchForGallery(gi.gid);
 
-        int menuSize = hasMatchingBookmark ? 4 : 3;
+        boolean watchLater = WatchLaterOperations.canAdd(gi) || EhDB.containWatchLater(gi.gid);
+        final int watchLaterIndex = watchLater ? 3 : -1;
+        final int bookmarkIndex = hasMatchingBookmark ? (watchLater ? 4 : 3) : -1;
+        int menuSize = 3 + (watchLater ? 1 : 0) + (hasMatchingBookmark ? 1 : 0);
         CharSequence[] items = new CharSequence[menuSize];
         items[0] = context.getString(R.string.read);
         items[1] = context.getString(downloaded
@@ -2029,9 +2038,13 @@ public class GalleryListScene extends BaseScene
         icons[1] = downloaded ? R.drawable.v_delete_x24 : R.drawable.v_download_x24;
         icons[2] = favourited ? R.drawable.v_heart_broken_x24 : R.drawable.v_heart_x24;
 
+        if (watchLater) {
+            items[watchLaterIndex] = context.getString(WatchLaterOperations.menuLabel(gi.gid));
+            icons[watchLaterIndex] = WatchLaterOperations.menuIcon(gi.gid);
+        }
         if (hasMatchingBookmark) {
-            items[3] = context.getString(R.string.search_corresponding_bookmarks);
-            icons[3] = R.drawable.v_magnify_x24;
+            items[bookmarkIndex] = context.getString(R.string.search_corresponding_bookmarks);
+            icons[bookmarkIndex] = R.drawable.v_magnify_x24;
         }
 
         @SuppressLint("InflateParams") LinearLayout linearLayout = (LinearLayout) getLayoutInflater2().inflate(R.layout.gallery_item_dialog_coustom_title, null);
@@ -2061,6 +2074,18 @@ public class GalleryListScene extends BaseScene
 //                .setView(imageViewNew)
                 .setCustomTitle(linearLayout)
                 .setAdapter(new SelectItemWithIconAdapter(context, items, icons), (dialog, which) -> {
+                    if (which == watchLaterIndex) {
+                        WatchLaterOperations.toggle(context, gi);
+                        return;
+                    }
+                    if (which == bookmarkIndex) {
+                        if (mBookmarkSubscriptionCoordinator != null) {
+                            ListUrlBuilder builder = mBookmarkSubscriptionCoordinator.searchForGallery(gi.gid);
+                            if (builder != null) searchMatchingBookmarks(builder);
+                            else showTip(R.string.gallery_list_no_more_data, LENGTH_SHORT);
+                        }
+                        return;
+                    }
                     switch (which) {
                         case 0: // Read
                             Intent intent = new Intent(activity, GalleryActivity.class);
@@ -2081,22 +2106,6 @@ public class GalleryListScene extends BaseScene
                                 CommonOperations.removeFromFavorites(activity, gi, new RemoveFromFavoriteListener(context, activity.getStageId(), getTag()));
                             } else {
                                 CommonOperations.addToFavorites(activity, gi, new AddToFavoriteListener(context, activity.getStageId(), getTag()), false);
-                            }
-                            break;
-                        case 3: // Search matching bookmark subscriptions
-                            if (hasMatchingBookmark && mBookmarkSubscriptionCoordinator != null) {
-                                mBookmarkSubscriptionCoordinator.resolveSearchForGallery(gi.gid,
-                                        new EhClient.Callback<ListUrlBuilder>() {
-                                            @Override public void onSuccess(ListUrlBuilder builder) {
-                                                if (getActivity2() == null) return;
-                                                if (builder != null) searchMatchingBookmarks(builder);
-                                                else showTip(R.string.gallery_list_no_more_data, LENGTH_SHORT);
-                                            }
-                                            @Override public void onFailure(Exception error) {
-                                                if (getActivity2() != null) showTip(error.getMessage(), LENGTH_LONG);
-                                            }
-                                            @Override public void onCancel() { }
-                                        });
                             }
                             break;
                     }
@@ -2922,6 +2931,7 @@ public class GalleryListScene extends BaseScene
             fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_RANGE, true);
             fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_DOWNLOAD, true);
             fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_DELETE, true);
+            fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_WATCH_LATER, true);
             fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT, true);
             fabLayout.setSecondaryFabVisibilityAt(FAB_TAG_FILTER, false);
             fabLayout.setSecondaryFabVisibilityAt(FAB_GO_TO, false);
@@ -2951,6 +2961,7 @@ public class GalleryListScene extends BaseScene
         fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_RANGE, false);
         fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_DOWNLOAD, false);
         fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_DELETE, false);
+        fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT_WATCH_LATER, false);
         fabLayout.setSecondaryFabVisibilityAt(FAB_MULTI_SELECT, true);
         fabLayout.setSecondaryFabVisibilityAt(FAB_TAG_FILTER, !isPopularMode());
         fabLayout.setSecondaryFabVisibilityAt(FAB_GO_TO, !mDownloadedOnlyMode && !isPopularMode());
@@ -2992,7 +3003,7 @@ public class GalleryListScene extends BaseScene
     }
 
     @NonNull
-    private List<GalleryInfo> getSelectedGalleriesOldestFirst() {
+    private List<GalleryInfo> getSelectedGalleriesInDisplayOrder() {
         List<GalleryInfo> galleries = new ArrayList<>();
         if (mHelper == null) {
             return galleries;
@@ -3004,6 +3015,12 @@ public class GalleryListScene extends BaseScene
                 galleries.add(galleryInfo);
             }
         }
+        return galleries;
+    }
+
+    @NonNull
+    private List<GalleryInfo> getSelectedGalleriesOldestFirst() {
+        List<GalleryInfo> galleries = getSelectedGalleriesInDisplayOrder();
         Collections.sort(galleries, (first, second) -> {
             if (TextUtils.isEmpty(first.posted)) {
                 return TextUtils.isEmpty(second.posted) ? 0 : -1;
@@ -3173,6 +3190,17 @@ public class GalleryListScene extends BaseScene
                 Context context = getEHContext();
                 if (mMultiSelectMode && context != null) {
                     showBatchDeleteDownloadDialog(context);
+                }
+                return;
+            }
+            case FAB_MULTI_SELECT_WATCH_LATER: {
+                Context context = getEHContext();
+                if (mMultiSelectMode && context != null) {
+                    List<GalleryInfo> galleries = getSelectedGalleriesInDisplayOrder();
+                    if (!galleries.isEmpty()) {
+                        WatchLaterOperations.addAll(context, galleries);
+                        exitMultiSelectMode();
+                    }
                 }
                 return;
             }

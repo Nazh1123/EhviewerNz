@@ -189,8 +189,31 @@ public abstract class BaseScene extends SceneFragment {
         return false;
     }
 
+    /** A fixed right drawer width in pixels, or 0 for the default width. */
+    public int getDrawerFixedWidth() {
+        return 0;
+    }
+
     /** Called only when this scene's right drawer has completely opened. */
     public void onDrawerOpened() {
+    }
+
+    /** Called while this scene's right drawer slides, with 0 for closed and 1 for open. */
+    public void onRightDrawerSlide(float percent) {
+    }
+
+    /**
+     * Returns the page panel a further leftward drag over the open right drawer pulls in,
+     * or null when the drawer leads nowhere.
+     */
+    @Nullable
+    public View onCreateDrawerPushPanel(LayoutInflater inflater, ViewGroup parent) {
+        return null;
+    }
+
+    /** The pushed panel covers the screen; return true once the matching scene is started. */
+    public boolean onDrawerPushCommitted() {
+        return false;
     }
 
     public final void destroyDrawerView() {

@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- An up arrow and a down arrow, offset so the icon's center lies past both arrowheads,
+         each followed at a small distance by a rounded square. -->
+    <path android:fillColor="?attr/drawableColorThemePrimary"
+        android:pathData="M 7.5 3.5 L 11.5 7.5 H 3.5 Z M 6.5 7.5 h 2.1 v 7 h -2.1 Z M 8.2 16 q 0.6 0 0.6 0.6 v 1.4 q 0 0.6 -0.6 0.6 h -1.4 q -0.6 0 -0.6 -0.6 v -1.4 q 0 -0.6 0.6 -0.6 Z Z M 15.4 9.5 h 2.1 v 7 h -2.1 Z M 17.2 5.4 q 0.6 0 0.6 0.6 v 1.4 q 0 0.6 -0.6 0.6 h -1.4 q -0.6 0 -0.6 -0.6 v -1.4 q 0 -0.6 0.6 -0.6 Z M 16.5 20.5 L 12.5 16.5 h 8 Z" />
+</vector>

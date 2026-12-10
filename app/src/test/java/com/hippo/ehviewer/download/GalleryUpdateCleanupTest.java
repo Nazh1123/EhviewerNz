@@ -366,6 +366,47 @@ public class GalleryUpdateCleanupTest {
         assertArrayEquals(new int[]{4}, checked.record().sourceDeletions.get(1).pages());
     }
 
+    @Test public void earlierRangePreviewUsesMultiPageViewerInsteadOfSeveralPreviewPages() throws Exception {
+        disk(sourceDir, metadata(100, 0, "1111111111", "2222222222"));
+        addSource(140, new String[8]);
+        limitSource(140, "3-8", 8);
+        addSource(160, "1111111111", "2222222222");
+        SpiderInfo updated = metadata(200, 0, "1111111111", "2222222222", "3333333333");
+        disk(targetDir, updated);
+        var target = new com.hippo.ehviewer.client.data.GalleryDetail();
+        target.gid = 200;
+        target.token = updated.token;
+        target.pages = updated.pages;
+        target.firstGid = 100L;
+        var requests = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        var client = new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> {
+            var request = chain.request();
+            assertTrue(request.url().encodedPath().contains("/140/"));
+            if (request.url().encodedPath().startsWith("/mpv/")) {
+                requests.add("mpv");
+                StringBuilder list = new StringBuilder("var imagelist = [");
+                for (int page = 1; page <= 8; page++) {
+                    if (page > 1) list.append(',');
+                    list.append("{\"n\":\"").append(page).append(".jpg\",\"k\":\"000000000")
+                            .append(page).append("\",\"t\":\"\"}");
+                }
+                list.append("];");
+                return new okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200).message("MPV").body(okhttp3.ResponseBody.create(null, list.toString())).build();
+            }
+            String value = request.url().queryParameter("p");
+            int previewPage = value != null ? Integer.parseInt(value) : 0;
+            requests.add("p" + previewPage);
+            return sourcePageResponse(request, previewPage, 200);
+        }).build();
+        ReflectionHelpers.setField(context, "mBrowsingOkHttpClient", client);
+        var checked = checkPreview(new GalleryUpdatePreviewCheck(context, manager.getDownloadInfo(160), target));
+        // Page 0 reveals three more preview pages; one viewer request replaces all of them.
+        assertEquals(List.of("p0", "mpv"), requests);
+        assertTrue(checked.record().sourceDeletions.get(1).complete());
+        assertArrayEquals(new int[]{2, 3, 4, 5, 6, 7}, checked.record().sourceDeletions.get(1).pages());
+    }
+
     @Test public void latestRangePreviewListsUncoveredPagesAndRefreshesCoverageFromDisk() throws Exception {
         disk(sourceDir, metadata(100, 0, "1111111111", "2222222222", null));
         limitSource(100, "2", 3);
@@ -709,7 +750,7 @@ public class GalleryUpdateCleanupTest {
         assertEquals(activity.getString(com.hippo.ehviewer.R.string.gallery_update_error_log), log.getText());
         assertEquals(android.view.View.VISIBLE, log.getVisibility());
         assertTrue(retry.isEnabled());
-        assertEquals(activity.getString(com.hippo.ehviewer.R.string.download_state_failed), retry.getText());
+        assertEquals(activity.getString(com.hippo.ehviewer.R.string.gallery_update_state_failed), retry.getText());
         ReflectionHelpers.callInstanceMethod(scene, "showGalleryUpdateLog");
         androidx.appcompat.app.AlertDialog dialog = ReflectionHelpers.getField(scene, "mUpdateLogDialog");
         assertNotNull(dialog); assertTrue(dialog.isShowing());

@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /** Displays the same shared parent-chain result used by gallery-update detection. */
 public final class GalleryParentChainDialog {
@@ -74,9 +75,22 @@ public final class GalleryParentChainDialog {
     @Nullable
     private ArrayList<GalleryUpdateTask.ParentGallery> cachedItems;
     private boolean destroyed;
+    @Nullable
+    private final Consumer<GalleryUpdateTask.ParentGallery> onPick;
 
     public GalleryParentChainDialog(@NonNull SceneFragment host, @NonNull Context context,
                                     @NonNull GalleryDetail currentGallery) {
+        this(host, context, currentGallery, null);
+    }
+
+    /**
+     * With {@code onPick}, tapping a version picks it (for example to compare with it) instead of
+     * opening it. A long press always opens the version's detail page.
+     */
+    public GalleryParentChainDialog(@NonNull SceneFragment host, @NonNull Context context,
+                                    @NonNull GalleryDetail currentGallery,
+                                    @Nullable Consumer<GalleryUpdateTask.ParentGallery> onPick) {
+        this.onPick = onPick;
         this.host = host;
         this.context = context;
         this.currentGallery = currentGallery;
@@ -103,7 +117,14 @@ public final class GalleryParentChainDialog {
         addHalfLineDividerSpacing(listView);
         adapter = new ParentAdapter();
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((parent, view, position, id) -> openGallery(position));
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            if (onPick != null) pickGallery(position);
+            else openGallery(position);
+        });
+        listView.setOnItemLongClickListener((parent, view, position, id) -> {
+            openGallery(position);
+            return true;
+        });
 
         AlertDialog newDialog = new AlertDialog.Builder(context)
                 .setTitle(R.string.gallery_history_title)
@@ -253,6 +274,17 @@ public final class GalleryParentChainDialog {
         if (dialog != null) {
             dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setVisibility(View.VISIBLE);
         }
+    }
+
+    private void pickGallery(int position) {
+        if (onPick == null || adapter == null || position < 0 || position >= adapter.getCount()) {
+            return;
+        }
+        GalleryUpdateTask.ParentGallery item = adapter.getItem(position);
+        if (dialog != null) {
+            dialog.dismiss();
+        }
+        onPick.accept(item);
     }
 
     private void openGallery(int position) {

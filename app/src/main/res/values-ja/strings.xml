@@ -955,7 +955,6 @@
     <string name="bookmark_subscription_enabled">すでに「%s」をブックマーク登録に追加しています</string>
     <string name="bookmark_subscription_partial_failure">一部のブックマーク サブスクリプションの読み込みに失敗しました</string>
     <string name="bookmark_subscription_unsupported">このタイプのブックマークはサブスクリプションに追加できません</string>
-    <string name="cancel_label_selection">選択を解除します</string>
     <string name="cannot_get_local_gallery_path">ギャラリーのローカル パスを取得できません</string>
     <string name="cannot_open_local_gallery">このローカル ギャラリー アイテムを開くことができるアプリケーションはありません</string>
     <string name="classify_selected_labels">分類を実行する</string>
@@ -977,6 +976,10 @@
     <string name="gallery_old_version_progress">旧ギャラリー (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">更新中</string>
     <string name="gallery_update_state_updated">更新済み</string>
+    <string name="gallery_update_state_failed">更新失敗</string>
+    <string name="gallery_update_preview">更新プレビュー</string>
+    <string name="gallery_update_preview_loading">プレビュー情報を取得中</string>
+    <string name="gallery_update_preview_unavailable">プレビュー情報を利用できません</string>
     <string name="gallery_list_downloaded_only">ダウンロードしたギャラリーを表示する</string>
     <string name="gallery_list_downloaded_only_empty">読み込まれたページにはダウンロードされたギャラリーがありません。上にスクロールし続けると見つけられます。</string>
     <string name="gallery_list_downloaded_only_not_found">次の %1$d ページには新しくダウンロードされたギャラリーが見つかりません</string>
@@ -1100,13 +1103,18 @@
     <string name="import_album_no_images">選択したフォルダに対応する画像がありません</string>
     <string name="import_album_already_imported">アルバムは既にインポートされています</string>
     <string name="import_album_success">%d 枚の画像をインポートしました</string>
-    <string name="offline_gallery_notice">- 現在はオフラインページです -</string>
+    <string name="offline_gallery_notice">- オフラインページ -</string>
     <string name="offline_gallery_refresh">タップしてページを再読み込み</string>
     <string name="offline_gallery_refreshing">再読み込み中…</string>
     <string name="offline_gallery_no_tags">ローカルに保存されたタグはありません</string>
     <string name="offline_gallery_no_images">利用可能なローカル画像はありません</string>
     <string name="offline_gallery_previews">ローカルのプレビューを表示</string>
     <string name="offline_gallery_local_size">ローカル：%1$s</string>
+    <string name="local_gallery_notice">- ローカルギャラリー -</string>
+    <string name="local_gallery_kind_archive">ローカルアーカイブ</string>
+    <string name="local_gallery_kind_album">ローカルアルバム</string>
+    <string name="local_gallery_source_unavailable">ローカルの保存元にアクセスできません。移動、削除、または権限が失われた可能性があります</string>
+    <string name="local_gallery_removed">ダウンロード一覧から削除されました</string>
     <string name="offline_gallery_local_pages">ローカル画像 %1$d ページ</string>
     <string name="offline_gallery_saved_rating">保存された評価</string>
     <string name="settings_fork_category_subscriptions">購読</string>
@@ -1182,6 +1190,8 @@
     <string name="animated_webp_progress">アニメーション画像の再生位置</string>
     <string name="animated_webp_play_pause">アニメーション画像を再生／一時停止</string>
     <string name="gallery_detail_back_to_top">先頭に戻る</string>
+    <string name="gallery_detail_pull_to_preview">引き上げてプレビューを開く</string>
+    <string name="gallery_detail_release_to_preview">指を離してプレビューを開く</string>
     <string name="sync_local_folder">同期</string>
     <string name="sync_folder_processing">ローカルフォルダーを確認中…</string>
     <string name="sync_folder_success">同期完了：%1$d 件追加、%2$d 件更新</string>
@@ -1202,8 +1212,6 @@
     <string name="download_redownload">再ダウンロード</string>
     <string name="download_remove_files">記録とローカルファイルを削除</string>
     <string name="top_list_period_title">%1$s</string>
-    <string name="settings_subscription_homepage_scan">ホームから購読の更新を確認</string>
-    <string name="settings_subscription_homepage_scan_summary">手動・自動の更新確認時、購読中のブックマーク数 N &gt; 8、前回更新からの経過分数 T &lt; 400、T × 0.3 &lt; N の場合にホームを走査します。それ以外や複雑な検索ではブックマーク検索を使います。方式を切り替えても確認の進捗は保持されます。ブックマーク購読の閲覧方法は変わりません。</string>
     <string name="open_image_folder">同じフォルダーの画像を開く</string>
     <string name="select_gallery_range_same_label">同じラベル内で範囲の終了点を選択してください</string>
     <string name="settings_update_bookmark_subscriptions_on_open">購読を開くときに更新</string>

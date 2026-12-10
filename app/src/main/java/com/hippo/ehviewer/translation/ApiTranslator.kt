@@ -39,13 +39,42 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
         translateDetailed(queries) { }
 
     override suspend fun translateDetailed(queries: List<String>, onCompleted: suspend (Map<Int, String>) -> Unit):
-        LlmTranslator.TranslateResult = LlmBatching.translateIndexed(queries, onAccepted = { batch, offset, result ->
-        if (result.error == null && result.missingIndices.isEmpty()) {
-            val completed = batch.indices.filter { batch[it].isNotBlank() }
-                .associate { index -> (offset + index) to result.translations[index] }
-            if (completed.isNotEmpty()) onCompleted(completed)
+        LlmTranslator.TranslateResult {
+        val shifted = sortedSetOf<Int>()
+        val result = LlmBatching.translateIndexed(queries, onAccepted = { batch, offset, accepted ->
+            if (accepted.error == null && accepted.missingIndices.isEmpty()) {
+                val completed = batch.indices.filter { batch[it].isNotBlank() }
+                    .associate { index -> (offset + index) to accepted.translations[index] }
+                if (completed.isNotEmpty()) onCompleted(completed)
+            }
+        }) { batch, offset ->
+            val parsed = delegate.translateDetailed(batch)
+            val regions = batch.indices.filter { batch[it].isNotBlank() }
+            if (!missingSuffix(regions, parsed.missingIndices)) parsed else {
+                // Every later ID may belong to the following source; no region of this reply is reliable.
+                regions.mapTo(shifted) { offset + it }
+                parsed.copy(translations = batch, error = null, missingIndices = regions.toSet())
+            }
         }
-    }) { batch, _ -> delegate.translateDetailed(batch) }
+        if (shifted.isEmpty()) return result
+        // One source per request has an unambiguous destination. Retry outside LlmBatching so a
+        // checkpoint failure is not mistaken for an exhausted output budget.
+        val translations = result.translations.toMutableList()
+        val missing = result.missingIndices.toMutableSet()
+        val errors = listOfNotNull(result.error).toMutableList()
+        var usage = result.usage
+        for (index in shifted) {
+            val single = LlmBatching.translate(listOf(queries[index])) { delegate.translateDetailed(it) }
+            usage = LlmBatching.addUsage(usage, single.usage)
+            if (single.error == null && single.missingIndices.isEmpty()) {
+                translations[index] = single.translations.single()
+                missing.remove(index)
+                onCompleted(mapOf(index to translations[index]))
+            } else errors.add(single.error ?: "API returned no translation for an isolated region")
+        }
+        return LlmTranslator.TranslateResult(translations, usage,
+            errors.distinct().takeIf { it.isNotEmpty() }?.joinToString("; "), missing)
+    }
 
     /** Settings diagnostics use the same single-sentence protocol as native GGUF. */
     internal suspend fun translateSample(source: String): LlmTranslator.TranslateResult =
@@ -117,4 +146,11 @@ class ApiTranslator(private val options: TranslationOptions) : DetailedTranslato
     }
 
     private class UnsupportedTemperature : IOException("API does not accept temperature")
+
+    private companion object {
+        /** A complete reply with only IDs 1..k usually merged two sources and shifted later IDs. */
+        fun missingSuffix(regions: List<Int>, missing: Set<Int>): Boolean =
+            missing.isNotEmpty() && missing.size < regions.size &&
+                missing == regions.subList(regions.size - missing.size, regions.size).toSet()
+    }
 }

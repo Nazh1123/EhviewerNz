@@ -8,11 +8,15 @@ import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.util.Log;
 
+import androidx.annotation.VisibleForTesting;
+
 import com.hippo.ehviewer.EhApplication;
 
+import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.ListUrlBuilder;
+import com.hippo.ehviewer.dao.QuickSearch;
 
 import java.net.URI;
 import java.util.ArrayList;
@@ -22,21 +26,53 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /** Query-local checkpoints/browsing and shared notification confirmations. No per-check history is retained. */
 public final class SearchUpdateStore extends SQLiteOpenHelper {
     public static final String DATABASE = "search-updates.db";
     public static final int HISTORY_LIMIT = 1000;
     private static Context defaultContext;
+    private static SearchUpdateStore shared;
+    private final Context appContext;
 
-    public static void initialize(Context context) { defaultContext = context.getApplicationContext(); }
+    public static synchronized void initialize(Context context) { defaultContext = context.getApplicationContext(); }
 
     public SearchUpdateStore(Context context) {
-        super(context.getApplicationContext(), DATABASE, null, 2);
+        super(context.getApplicationContext(), DATABASE, null, 3);
+        appContext = context.getApplicationContext();
     }
 
-    public static SearchUpdateStore open() {
-        return new SearchUpdateStore(defaultContext != null ? defaultContext : Settings.getApplicationContext());
+    /** One helper per process: its synchronized ledger methods only exclude each other when callers
+     * share the instance, and reopening the database for every page check is wasted work. */
+    public static synchronized SearchUpdateStore open() {
+        Context context = (defaultContext != null ? defaultContext : Settings.getApplicationContext())
+                .getApplicationContext();
+        if (shared == null || shared.appContext != context) {
+            if (shared != null) shared.release();
+            shared = new SearchUpdateStore(context);
+        }
+        return shared;
+    }
+
+    /** The shared instance stays open for the life of the process; try-with-resources callers are no-ops. */
+    @Override public void close() {
+        synchronized (SearchUpdateStore.class) {
+            if (this == shared) return;
+        }
+        super.close();
+    }
+
+    private void release() { super.close(); }
+
+    /** Closes the shared connection first: an open database file cannot be deleted on every platform. */
+    @VisibleForTesting
+    public static synchronized boolean deleteDatabase(Context context) {
+        if (shared != null) {
+            shared.release();
+            shared = null;
+        }
+        return context.deleteDatabase(DATABASE);
     }
 
     public static void saveBrowsingInBackground(Runnable save) {
@@ -54,7 +90,8 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 + "version INTEGER NOT NULL DEFAULT 0, checked INTEGER NOT NULL DEFAULT 0, viewed INTEGER NOT NULL DEFAULT 0, "
                 + "initialized INTEGER NOT NULL DEFAULT 0, head INTEGER NOT NULL DEFAULT 0, "
                 + "floor INTEGER NOT NULL DEFAULT 0, complete INTEGER NOT NULL DEFAULT 0, "
-                + "exhausted INTEGER NOT NULL DEFAULT 0, touched INTEGER NOT NULL DEFAULT 0)");
+                + "exhausted INTEGER NOT NULL DEFAULT 0, touched INTEGER NOT NULL DEFAULT 0, "
+                + "conditions TEXT NOT NULL DEFAULT '')");
         db.execSQL("CREATE TABLE galleries (query_id TEXT NOT NULL, gid INTEGER NOT NULL, "
                 + "posted INTEGER NOT NULL, qualified INTEGER NOT NULL DEFAULT 0, "
                 + "active INTEGER NOT NULL DEFAULT 0, "
@@ -67,14 +104,102 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion == 1 && newVersion == 2) {
+        if (oldVersion < 1 || oldVersion > 2 || newVersion != 3) {
+            throw new IllegalStateException("Unsupported search state version: " + oldVersion);
+        }
+        if (oldVersion == 1) {
             db.execSQL("ALTER TABLE galleries ADD COLUMN browsed INTEGER NOT NULL DEFAULT 0");
             // Recover query-local browsing from its own frontier, never from shared acknowledgements.
             db.execSQL("UPDATE galleries SET browsed=1 WHERE EXISTS (SELECT 1 FROM queries q "
                     + "WHERE q.id=galleries.query_id AND q.viewed>0 AND galleries.detected<=q.viewed)");
-        } else {
-            throw new IllegalStateException("Unsupported search state version: " + oldVersion);
         }
+        if (!hasColumn(db, "queries", "conditions")) {
+            db.execSQL("ALTER TABLE queries ADD COLUMN conditions TEXT NOT NULL DEFAULT ''");
+        }
+        migrateScopes(db);
+    }
+
+    private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
+        try (Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null)) {
+            int name = c.getColumnIndexOrThrow("name");
+            while (c.moveToNext()) if (column.equals(c.getString(name))) return true;
+        }
+        return false;
+    }
+
+    /** Inputs for moving version 2 rows, keyed by the single-layer context, to the durable scope. */
+    record ScopeMigration(String scope, String conditions, String legacyKey, Set<String> queries) { }
+
+    @VisibleForTesting
+    static Supplier<ScopeMigration> scopeMigration = SearchUpdateStore::currentScopeMigration;
+
+    static ScopeMigration currentScopeMigration() {
+        Set<String> queries = new HashSet<>();
+        for (QuickSearch bookmark : EhDB.getAllQuickSearch()) {
+            ListUrlBuilder builder = new ListUrlBuilder(); builder.set(bookmark);
+            queries.add(queryKey(builder));
+        }
+        ListUrlBuilder eh = new ListUrlBuilder();
+        eh.setMode(ListUrlBuilder.MODE_SUBSCRIPTION);
+        queries.add(queryKey(eh));
+        String key = SubscriptionSearchContext.key();
+        return new ScopeMigration(SubscriptionSearchContext.scopeOf(key), SubscriptionSearchContext.conditionsOf(key),
+                SubscriptionSearchContext.legacyKey(), queries);
+    }
+
+    /**
+     * Version 2 keyed every row by the whole context, so any filter or setting change started an
+     * empty scope. Keep the scope that was in use (the one written most recently) under the durable
+     * scope; the other scopes are unreachable leftovers. Ordinary searches cannot be re-keyed because
+     * only their hashes were stored, so their divider state starts over once.
+     */
+    private static void migrateScopes(SQLiteDatabase db) {
+        ScopeMigration migration;
+        try {
+            migration = scopeMigration.get();
+        } catch (RuntimeException error) {
+            Log.w("SearchUpdateStore", "Search state kept under legacy scopes", error);
+            return;
+        }
+        try {
+            moveLatestScope(db, migration);
+        } catch (RuntimeException error) {
+            // Never leave the database unopenable: starting over only costs one baseline check.
+            Log.w("SearchUpdateStore", "Unable to migrate search state; starting over", error);
+            db.execSQL("DELETE FROM galleries");
+            db.execSQL("DELETE FROM queries");
+        }
+    }
+
+    private static void moveLatestScope(SQLiteDatabase db, ScopeMigration migration) {
+        String latest = null;
+        try (Cursor c = db.rawQuery("SELECT q.scope FROM galleries g JOIN queries q ON q.id=g.query_id "
+                + "ORDER BY g.touched DESC LIMIT 1", null)) {
+            if (c.moveToFirst()) latest = c.getString(0);
+        }
+        // Only initialized-empty queries: fall back to the scope the current settings produced.
+        if (latest == null) latest = migration.legacyKey();
+        // Rows written under other conditions than the current ones rebase on their next check.
+        String conditions = latest.equals(migration.legacyKey()) ? migration.conditions() : "";
+        Set<String> queries = new HashSet<>(migration.queries());
+        queries.add("eh-subscription");
+        queries.add("legacy-unread:eh");
+        queries.add("legacy-unread:bookmark");
+        for (String query : queries) {
+            String from = SubscriptionProgressStore.key(latest, query);
+            String to = id(migration.scope(), query);
+            ContentValues state = new ContentValues();
+            state.put("id", to); state.put("scope", migration.scope()); state.put("conditions", conditions);
+            db.delete("galleries", "query_id=?", new String[]{to});
+            db.delete("queries", "id=?", new String[]{to});
+            if (db.update("queries", state, "id=?", new String[]{from}) == 0) continue;
+            ContentValues owner = new ContentValues();
+            owner.put("query_id", to);
+            db.update("galleries", owner, "query_id=?", new String[]{from});
+        }
+        db.execSQL("DELETE FROM galleries WHERE query_id NOT IN (SELECT id FROM queries WHERE scope=?)",
+                new Object[]{migration.scope()});
+        db.execSQL("DELETE FROM queries WHERE scope<>?", new Object[]{migration.scope()});
     }
 
     /** Pagination and presentation do not define the identity of a logical search. */
@@ -93,8 +218,13 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 + "#rating=" + rating);
     }
 
+    /** Rows belong to the durable scope; callers may pass a full context key. */
+    private static String durable(String scope) {
+        return SubscriptionSearchContext.scopeOf(scope);
+    }
+
     private static String id(String scope, String query) {
-        return SubscriptionProgressStore.key(scope, query);
+        return SubscriptionProgressStore.key(durable(scope), query);
     }
 
     public boolean isInitializedEmpty(String scope, String query) {
@@ -108,22 +238,39 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                          long snapshot, boolean active, boolean browsed) { }
 
     public static final class Snapshot {
+        /** Durable scope owning the rows. */
         public final String scope;
+        /** The context the caller read with: a full key, or a plain scope. */
+        public final String context;
         public final String query;
         public final boolean initialized;
         /** version is an optimistic revision; checked/viewed are independent committed frontiers. */
         public final long version, checked, viewed, head, floor;
         public final boolean complete, exhausted;
+        /** Conditions of the stored checkpoint, and those this pass's results are fetched under. */
+        public final String conditions;
+        @androidx.annotation.Nullable public final String expectedConditions;
         private final Map<Long, Entry> entries;
         private final Set<Long> confirmed;
 
-        private Snapshot(String scope, String query, boolean initialized, long version,
+        private Snapshot(String scope, String context, String query, boolean initialized, long version,
                          long checked, long viewed, long head, long floor, boolean complete, boolean exhausted,
+                         String conditions, @androidx.annotation.Nullable String expectedConditions,
                          Map<Long, Entry> entries, Set<Long> confirmed) {
-            this.scope = scope; this.query = query; this.initialized = initialized;
+            this.scope = scope; this.context = context; this.query = query; this.initialized = initialized;
             this.version = version; this.checked = checked; this.viewed = viewed; this.head = head; this.floor = floor;
             this.complete = complete; this.exhausted = exhausted;
+            this.conditions = conditions; this.expectedConditions = expectedConditions;
             this.entries = entries; this.confirmed = confirmed;
+        }
+
+        /**
+         * The checkpoint was made under other filters or search settings. Results older than its
+         * newest gallery may only have become visible now, so this pass rebases the timeline:
+         * only later arrivals are new, and the progress itself is kept.
+         */
+        public boolean rebasing() {
+            return initialized && expectedConditions != null && !expectedConditions.equals(conditions);
         }
 
         public boolean isNew(GalleryInfo gallery) {
@@ -135,6 +282,11 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             Entry entry = entries.get(gallery.gid);
             if (entry != null && entry.qualified) return false;
             long posted = GallerySeenState.postedMinute(gallery.posted);
+            if (rebasing()) {
+                // A gallery recorded at the head minute was seen then (filtered out locally, if not
+                // qualified); an unrecorded one in that minute may have arrived after the check.
+                return head > 0 && (posted > head || posted == head && entry == null);
+            }
             // An initialized empty query has already covered its entire (empty) result set.
             return posted == 0 || floor == 0 || posted > floor || (complete && posted == floor);
         }
@@ -184,28 +336,33 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         }
     }
 
+    /** A full context key also states the conditions under which the caller fetches results. */
     public synchronized Snapshot read(String scope, String query) {
         SQLiteDatabase db = getReadableDatabase();
         db.beginTransactionNonExclusive();
         try {
-            Snapshot result = readSnapshot(scope, query);
+            Snapshot result = readSnapshot(durable(scope), scope, query,
+                    SubscriptionSearchContext.conditionsOf(scope));
             db.setTransactionSuccessful();
             return result;
         } finally { db.endTransaction(); }
     }
 
-    private Snapshot readSnapshot(String scope, String query) {
+    private Snapshot readSnapshot(String scope, String context, String query,
+                                  @androidx.annotation.Nullable String expectedConditions) {
         SQLiteDatabase db = getReadableDatabase();
         String key = id(scope, query);
         long version = 0, checked = 0, viewed = 0, head = 0, floor = 0;
         boolean initialized = false, complete = false, exhausted = false;
-        try (Cursor c = db.rawQuery("SELECT version,viewed,initialized,head,floor,complete,exhausted,checked "
+        String conditions = "";
+        try (Cursor c = db.rawQuery("SELECT version,viewed,initialized,head,floor,complete,exhausted,checked,conditions "
                 + "FROM queries WHERE id=?", new String[]{key})) {
             if (c.moveToFirst()) {
                 version = c.getLong(0); viewed = c.getLong(1); initialized = c.getInt(2) != 0;
                 head = c.getLong(3); floor = c.getLong(4); complete = c.getInt(5) != 0;
                 exhausted = c.getInt(6) != 0;
                 checked = c.getLong(7);
+                conditions = c.getString(8);
             }
         }
         Map<Long, Entry> entries = new HashMap<>();
@@ -221,8 +378,8 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 + "AND g.gid IN (SELECT gid FROM galleries WHERE query_id=?)", new String[]{scope,key})) {
             while (c.moveToNext()) confirmed.add(c.getLong(0));
         }
-        return new Snapshot(scope, query, initialized, version, checked, viewed, head, floor,
-                complete, exhausted, entries, confirmed);
+        return new Snapshot(scope, context, query, initialized, version, checked, viewed, head, floor,
+                complete, exhausted, conditions, expectedConditions, entries, confirmed);
     }
 
     /** A pass owns the immutable baseline captured before its first request. */
@@ -260,9 +417,10 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             int number = pageChanges == null ? 1 : pageChanges.number + 1;
             pageChanges = new PageChanges(number, pageChanges, Set.copyOf(pendingGids));
             pendingGids.clear();
-            Pass copy = new Pass(new Snapshot(baseline.scope, baseline.query, baseline.initialized,
+            Pass copy = new Pass(new Snapshot(baseline.scope, baseline.context, baseline.query, baseline.initialized,
                     baseline.version, baseline.checked, baseline.viewed, baseline.head, baseline.floor,
-                    baseline.complete, baseline.exhausted, baseline.entries, new HashSet<>(baseline.confirmed)),
+                    baseline.complete, baseline.exhausted, baseline.conditions, baseline.expectedConditions,
+                    baseline.entries, new HashSet<>(baseline.confirmed)),
                     commitVersion);
             copy.raw.putAll(raw);
             copy.eligible.putAll(eligible);
@@ -304,11 +462,16 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             if (first) { floor = tail; first = false; }
             if (floor == 0 && tail > 0) floor = tail;
             exhausted = !hasMore;
-            long required = baseline.initialized && baseline.floor > 0
-                    ? Math.min(baseline.floor, floor) : floor;
+            long required;
+            if (baseline.rebasing()) {
+                // Only arrivals after the old head can be new, so the scan need not reach the old floor.
+                required = baseline.head > 0 ? Math.min(baseline.head, floor) : floor;
+            } else {
+                required = baseline.initialized && baseline.floor > 0 ? Math.min(baseline.floor, floor) : floor;
+            }
             done = !hasMore || (tail > 0 && required > 0 && tail < required);
             // An empty baseline needs to cover every newly matching old result, not just page one.
-            if (baseline.initialized && baseline.floor == 0 && hasMore) done = false;
+            if (baseline.initialized && !baseline.rebasing() && baseline.floor == 0 && hasMore) done = false;
         }
 
         public boolean complete() { return done; }
@@ -381,7 +544,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         boolean stale;
         db.beginTransaction();
         try {
-            Snapshot current = readSnapshot(pass.baseline.scope, pass.baseline.query);
+            Snapshot current = readSnapshot(pass.baseline.scope, pass.baseline.scope, pass.baseline.query, null);
             version = current.version + 1;
             boolean conflict = current.version != progress.expected;
             // Later pages of a superseded pass can acknowledge what they show but cannot
@@ -469,6 +632,8 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 state.put("floor", pass.exhausted && pass.raw.isEmpty() ? 0 : pass.floor);
                 state.put("complete", pass.complete() ? 1 : 0);
                 state.put("exhausted", pass.exhausted ? 1 : 0);
+                // The new checkpoint is interpreted under the conditions its results were fetched with.
+                if (pass.baseline.expectedConditions != null) state.put("conditions", pass.baseline.expectedConditions);
                 if (!browsing) db.execSQL("UPDATE galleries SET snapshot=0 WHERE query_id=? AND snapshot<>0 AND snapshot<>?",
                         new Object[]{key, version});
             }
@@ -517,6 +682,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     }
 
     public Set<Long> unread(String scope, List<String> queries) {
+        scope = durable(scope);
         Set<Long> result = new HashSet<>();
         for (int start = 0; start < queries.size(); start += 400) {
             List<String> keys = new ArrayList<>();
@@ -534,6 +700,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     }
 
     Set<Long> confirmed(String scope, Set<Long> gids) {
+        scope = durable(scope);
         List<Long> ids = new ArrayList<>(gids);
         Set<Long> result = new HashSet<>();
         for (int start = 0; start < ids.size(); start += 400) {
@@ -551,6 +718,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
 
     void acknowledgeSnapshot(String scope, Set<String> queries, Set<Long> captured) {
         if (captured.isEmpty()) return;
+        scope = durable(scope);
         SQLiteDatabase db = getWritableDatabase();
         List<Long> gids = new ArrayList<>(captured);
         db.beginTransaction();
@@ -585,6 +753,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
 
     /** Ordinary queries use the existing history LRU budget; bookmarks are retained. */
     public synchronized void trim(String scope, Set<String> bookmarkQueries, int limit) {
+        scope = durable(scope);
         SQLiteDatabase db = getWritableDatabase();
         List<String> remove = new ArrayList<>();
         int ordinary = 0;
@@ -612,6 +781,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
 
     /** Legacy unread IDs have no exact bookmark attribution: retain them once per scope/group. */
     public synchronized void migrateUnread(String scope, String group, Set<Long> gids) {
+        scope = durable(scope);
         String query = "legacy-unread:" + group;
         if (read(scope, query).initialized) return;
         SQLiteDatabase db = getWritableDatabase();

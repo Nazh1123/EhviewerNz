@@ -78,6 +78,16 @@
             style="@style/Widget.Design.FloatingActionButton.Mini"/>
 
         <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/multi_select_watch_later_fab"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone"
+            android:contentDescription="@string/watch_later_add"
+            app:srcCompat="@drawable/v_watch_later_dark_x24"
+            app:backgroundTint="?attr/widgetColorThemeAccent"
+            style="@style/Widget.Design.FloatingActionButton.Mini"/>
+
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/multi_select_fab"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

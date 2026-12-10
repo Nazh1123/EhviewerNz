@@ -80,6 +80,45 @@ public class GalleryUpdateRecordStoreTest {
         assertNull(store.findPreview(200, "target", 100, "source"));
     }
 
+    @Test public void parentPreviewsAreKeptPerParentAndApartFromUpdatePreviews() {
+        SpiderInfo target = new SpiderInfo();
+        target.gid = 300;
+        target.token = "target";
+        target.pages = 3;
+        target.pTokenMap = new android.util.SparseArray<>();
+        target.pTokenMap.put(0, "a");
+        target.pTokenMap.put(1, "b");
+        target.pTokenMap.put(2, "c");
+        SpiderInfo parent = new SpiderInfo();
+        parent.gid = 200;
+        parent.token = "parent";
+        parent.pages = 2;
+        parent.pTokenMap = new android.util.SparseArray<>();
+        parent.pTokenMap.put(0, "a");
+        parent.pTokenMap.put(1, "x");
+        SpiderInfo first = new SpiderInfo();
+        first.gid = 100;
+        first.token = "first";
+        first.pages = 1;
+        first.pTokenMap = new android.util.SparseArray<>();
+        first.pTokenMap.put(0, "a");
+        var sinceParent = GalleryUpdateRecord.compareSources(300, 200,
+                List.of(new GalleryUpdateRecord.Source(200, 2, null, parent)), target);
+        var sinceFirst = GalleryUpdateRecord.compareSources(300, 100,
+                List.of(new GalleryUpdateRecord.Source(100, 1, null, first)), target);
+        store.saveParentPreview(sinceParent, "parent");
+        store.saveParentPreview(sinceFirst, "first");
+        store.close();
+        store = new GalleryUpdateRecordStore(context);
+
+        assertArrayEquals(new int[]{1, 2}, store.findParentPreview(300, "target", 200, "parent").addedPages);
+        assertArrayEquals(new int[]{1}, store.findParentPreview(300, "target", 200, "parent").deletedPages);
+        assertArrayEquals(new int[]{1, 2}, store.findParentPreview(300, "target", 100, "first").addedPages);
+        assertNull(store.findParentPreview(300, "other", 200, "parent"));
+        assertNull(store.findParentPreview(300, "target", 200, "other"));
+        assertNull(store.findPreview(300, "target", 200, "parent"));
+    }
+
     @Test public void versionFiveUpgradeClearsOldPreviewsButKeepsHistoryAndConfirmedDrafts() throws Exception {
         SpiderInfo source = new SpiderInfo();
         source.gid = 100;
@@ -238,7 +277,7 @@ public class GalleryUpdateRecordStoreTest {
             db.setVersion(1);
         }
         store = new GalleryUpdateRecordStore(context);
-        assertEquals(6, store.getReadableDatabase().getVersion());
+        assertEquals(7, store.getReadableDatabase().getVersion());
         assertEquals(123, store.find(200).completedAt);
         assertEquals(2, store.find(200).readingPage);
         assertEquals(0, store.find(200).firstGid);
@@ -256,6 +295,27 @@ public class GalleryUpdateRecordStoreTest {
         assertEquals(1, store.find(200).readingPage);
         store.discardPending(200);
         assertNotNull(store.find(200));
+    }
+
+    @Test public void confirmedTimeIdentifiesRunningUpdateAndKeepsItsReadingProgress() {
+        GalleryUpdateManager.UpdatePlan plan = new GalleryUpdateManager.UpdatePlan(200, 100, List.of(100L));
+        assertTrue(store.stage(plan, () -> new GalleryUpdateRecord(200, 100, 0,
+                2, 5, true, new int[]{1, 3, 4}, new int[0], 0), 777L));
+        assertNull(store.find(200));
+        assertEquals(777L, store.findPending(200).completedAt);
+        assertNotNull(store.findReadable(200, 777L));
+        assertNull(store.findReadable(200, 778L));
+        store.saveReadingPage(200, 777L, 2);
+        assertEquals(2, store.findPending(200).readingPage);
+
+        // A failed attempt shares the time but is never readable; the draft still is.
+        assertTrue(store.saveFailure(GalleryUpdateRecord.failure(200, 100, 777L, "", "Failed", new long[0])));
+        assertTrue(store.findReadable(200, 777L).complete);
+
+        assertTrue(store.complete(200, 100));
+        assertEquals(777L, store.find(200).completedAt);
+        assertEquals(2, store.find(200).readingPage);
+        assertArrayEquals(new int[]{1, 3, 4}, store.findReadable(200, 777L).addedPages);
     }
 
     @Test public void eachGidHasOneRecordAndRelatedVersionsRemainIndependent() {

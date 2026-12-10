@@ -1003,7 +1003,6 @@
     <string name="bookmark_subscription_enabled">북마크 구독에 이미 "%s"를 추가했습니다.</string>
     <string name="bookmark_subscription_partial_failure">일부 북마크 구독을 로드하지 못했습니다.</string>
     <string name="bookmark_subscription_unsupported">이 유형의 북마크는 구독에 추가할 수 없습니다.</string>
-    <string name="cancel_label_selection">선택 취소</string>
     <string name="cannot_get_local_gallery_path">갤러리 로컬 경로를 가져올 수 없습니다.</string>
     <string name="cannot_open_local_gallery">이 로컬 갤러리 항목을 열 수 있는 애플리케이션이 없습니다.</string>
     <string name="classify_selected_labels">분류 수행</string>
@@ -1025,6 +1024,10 @@
     <string name="gallery_old_version_progress">이전 갤러리 (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">업데이트 중</string>
     <string name="gallery_update_state_updated">업데이트됨</string>
+    <string name="gallery_update_state_failed">업데이트 실패</string>
+    <string name="gallery_update_preview">업데이트 미리보기</string>
+    <string name="gallery_update_preview_loading">미리보기 정보를 가져오는 중</string>
+    <string name="gallery_update_preview_unavailable">미리보기 정보를 사용할 수 없음</string>
     <string name="gallery_list_downloaded_only">다운로드한 갤러리 보기</string>
     <string name="gallery_list_downloaded_only_empty">로드된 페이지에 다운로드된 갤러리가 없습니다. 계속 위로 스크롤하여 찾을 수 있습니다.</string>
     <string name="gallery_list_downloaded_only_not_found">다음 %1$d 페이지에는 새로 다운로드한 갤러리가 없습니다.</string>
@@ -1176,13 +1179,18 @@
     <string name="settings_delete_old_gallery_versions_summary">다운로드한 갤러리의 버전 체인을 검사하고 완전하게 사용 가능한 최신 갤러리를 유지합니다</string>
     <string name="gallery_version_database_upgrade_prompt">갤러리를 탐색할 때 이전 버전에서 업데이트할 수 있는지 판단하기 위해 갤러리 버전 체인 정보를 백그라운드에서 업데이트하시겠습니까? 취소하면 나중에 설정 메뉴에서 업데이트할 수 있습니다.</string>
     <string name="gallery_version_update_in_background">백그라운드에서 업데이트</string>
-    <string name="offline_gallery_notice">- 현재 오프라인 페이지입니다 -</string>
+    <string name="offline_gallery_notice">- 오프라인 페이지 -</string>
     <string name="offline_gallery_refresh">탭하여 페이지 새로고침</string>
     <string name="offline_gallery_refreshing">새로고침 중…</string>
     <string name="offline_gallery_no_tags">로컬에 저장된 태그가 없습니다</string>
     <string name="offline_gallery_no_images">사용 가능한 로컬 이미지가 없습니다</string>
     <string name="offline_gallery_previews">로컬 미리 보기</string>
     <string name="offline_gallery_local_size">로컬: %1$s</string>
+    <string name="local_gallery_notice">- 로컬 갤러리 -</string>
+    <string name="local_gallery_kind_archive">로컬 압축 파일</string>
+    <string name="local_gallery_kind_album">로컬 앨범</string>
+    <string name="local_gallery_source_unavailable">로컬 원본에 접근할 수 없습니다. 이동, 삭제되었거나 권한이 없어졌을 수 있습니다</string>
+    <string name="local_gallery_removed">다운로드 목록에서 제거됨</string>
     <string name="offline_gallery_local_pages">로컬 이미지 %1$d페이지</string>
     <string name="offline_gallery_saved_rating">저장된 평점</string>
     <string name="settings_fork_category_subscriptions">구독</string>
@@ -1258,6 +1266,8 @@
     <string name="animated_webp_progress">애니메이션 이미지 진행 상황</string>
     <string name="animated_webp_play_pause">애니메이션 이미지 재생 또는 일시 정지</string>
     <string name="gallery_detail_back_to_top">맨 위로</string>
+    <string name="gallery_detail_pull_to_preview">위로 당겨 미리보기 열기</string>
+    <string name="gallery_detail_release_to_preview">손을 떼면 미리보기 열기</string>
     <string name="sync_local_folder">동기화</string>
     <string name="sync_folder_processing">로컬 폴더 검색 중…</string>
     <string name="sync_folder_success">동기화 완료: %1$d개 추가, %2$d개 업데이트</string>
@@ -1278,8 +1288,6 @@
     <string name="download_redownload">다시 다운로드</string>
     <string name="download_remove_files">기록 및 로컬 파일 삭제</string>
     <string name="top_list_period_title">%1$s</string>
-    <string name="settings_subscription_homepage_scan">홈에서 구독 업데이트 검색</string>
-    <string name="settings_subscription_homepage_scan_summary">수동 및 자동 업데이트 확인 시 구독한 북마크 수 N &gt; 8, 마지막 업데이트 후 경과 시간(분) T &lt; 400, T × 0.3 &lt; N이면 홈을 검색합니다. 그 외의 경우와 복잡한 검색에는 북마크 검색을 사용합니다. 방식을 전환해도 확인 진행 상황은 유지됩니다. 북마크 구독 탐색 방식은 바뀌지 않습니다.</string>
     <string name="open_image_folder">같은 폴더의 이미지 열기</string>
     <string name="select_gallery_range_same_label">같은 라벨에서 범위의 끝을 선택하세요</string>
     <string name="settings_update_bookmark_subscriptions_on_open">구독을 열 때 갱신</string>

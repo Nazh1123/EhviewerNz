@@ -11,24 +11,26 @@ import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.scene.history.GalleryUpdateHistoryScene;
 import com.hippo.ehviewer.ui.scene.history.ReadingHistoryScene;
+import com.hippo.ehviewer.ui.scene.watchlater.WatchLaterScene;
 import com.hippo.scene.StageActivity;
 
 public class HistoryFragment extends BasePreferenceFragmentCompat {
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
+        // Carry the old sidebar switches over before the lists would store their defaults.
+        Settings.getReadingHistorySidebar();
+        Settings.getUpdateHistorySidebar();
+        Settings.getWatchLaterSidebar();
         setPreferencesFromResource(R.xml.history_settings, rootKey);
         ReadingHistoryPreferences.bind(this);
         GalleryUpdateRecordPreferences.bind(this);
-        findPreference(Settings.KEY_COLLAPSE_HISTORY_IN_SIDEBAR).setOnPreferenceChangeListener(
-                (preference, value) -> {
-                    requireActivity().setResult(Activity.RESULT_OK);
-                    return true;
-                });
-        findPreference(Settings.KEY_SHOW_UPDATE_HISTORY_IN_SIDEBAR).setOnPreferenceChangeListener(
-                (preference, value) -> {
-                    requireActivity().setResult(Activity.RESULT_OK);
-                    return true;
-                });
+        for (String key : new String[]{Settings.KEY_READING_HISTORY_SIDEBAR,
+                Settings.KEY_UPDATE_HISTORY_SIDEBAR, Settings.KEY_WATCH_LATER_SIDEBAR}) {
+            findPreference(key).setOnPreferenceChangeListener((preference, value) -> {
+                requireActivity().setResult(Activity.RESULT_OK);
+                return true;
+            });
+        }
         findPreference(Settings.KEY_RECORD_READING_HISTORY).setOnPreferenceChangeListener(
                 (preference, value) -> {
                     requireActivity().setResult(Activity.RESULT_OK);
@@ -43,6 +45,8 @@ public class HistoryFragment extends BasePreferenceFragmentCompat {
                 openHistory(ReadingHistoryScene.class));
         findPreference("view_gallery_update_history").setOnPreferenceClickListener(preference ->
                 openHistory(GalleryUpdateHistoryScene.class));
+        findPreference("view_watch_later").setOnPreferenceClickListener(preference ->
+                openHistory(WatchLaterScene.class));
         findPreference(DownloadFragment.KEY_UPDATE_GALLERY_VERSIONS)
                 .setOnPreferenceClickListener(preference -> {
                     GalleryVersionMaintenance.showUpdateConfirmation(requireActivity());

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One shortcut type: the label and its chip share a line when they fit. -->
+<com.hippo.ehviewer.widget.AdaptiveLabelRow
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <TextView
+        android:id="@+id/artist_shortcut_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textAppearance="@style/TextAppearance.AppCompat.Caption"
+        android:textColor="?android:attr/textColorSecondary"/>
+
+    <include
+        android:id="@+id/artist_shortcut_value"
+        layout="@layout/item_title_keyword_chip"/>
+
+</com.hippo.ehviewer.widget.AdaptiveLabelRow>

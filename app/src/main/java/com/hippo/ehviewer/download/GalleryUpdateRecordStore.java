@@ -42,11 +42,12 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
     }
 
     GalleryUpdateRecordStore(Context context) {
-        super(context, "gallery_update_records.db", null, 6);
+        super(context, "gallery_update_records.db", null, 7);
     }
 
     @Override public void onCreate(SQLiteDatabase db) {
         createPreviews(db);
+        createParentPreviews(db);
         for (String table : new String[]{"records", "pending"}) {
             db.execSQL("CREATE TABLE " + table + " (gid INTEGER PRIMARY KEY, source_gid INTEGER NOT NULL, "
                     + "completed_at INTEGER NOT NULL, reading_page INTEGER NOT NULL DEFAULT 0, "
@@ -65,6 +66,14 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE pending ADD COLUMN first_gid INTEGER NOT NULL DEFAULT 0");
             db.execSQL("CREATE INDEX records_family ON records(first_gid, completed_at)");
         }
+        if (oldVersion < 7) createParentPreviews(db);
+    }
+
+    /** Online comparisons with any parent version; kept apart from the download-update previews. */
+    private static void createParentPreviews(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS parent_previews (gid INTEGER NOT NULL, source_gid INTEGER NOT NULL, "
+                + "source_token TEXT NOT NULL, target_token TEXT NOT NULL, checked_at INTEGER NOT NULL, "
+                + "payload TEXT NOT NULL, PRIMARY KEY (gid, source_gid))");
     }
 
     private static void createPreviews(SQLiteDatabase db) {
@@ -91,6 +100,42 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
         } catch (JSONException | android.database.SQLException e) {
             Log.w("GalleryUpdateRecords", "Unable to read preview for " + gid, e);
             return null;
+        }
+    }
+
+    @Nullable public synchronized GalleryUpdateRecord findParentPreview(long gid, String token, long sourceGid,
+                                                                        String sourceToken) {
+        if (token == null || sourceToken == null) return null;
+        try (Cursor row = getReadableDatabase().query("parent_previews", new String[]{"checked_at", "payload"},
+                "gid=? AND source_gid=? AND source_token=? AND target_token=?", new String[]{Long.toString(gid),
+                        Long.toString(sourceGid), sourceToken, token}, null, null, null)) {
+            if (!row.moveToFirst()) return null;
+            GalleryUpdateRecord record = GalleryUpdateRecord.fromPayload(gid, sourceGid, row.getLong(0), 0,
+                    new JSONObject(row.getString(1)));
+            return record.complete && record.hasKnownAdditions() && record.hasTokenSnapshot()
+                    && record.targetToken.equals(token) ? record : null;
+        } catch (JSONException | android.database.SQLException e) {
+            Log.w("GalleryUpdateRecords", "Unable to read parent preview for " + gid, e);
+            return null;
+        }
+    }
+
+    synchronized void saveParentPreview(GalleryUpdateRecord record, String sourceToken) {
+        if (sourceToken == null || !record.complete || !record.hasKnownAdditions() || !record.hasTokenSnapshot()) return;
+        try {
+            ContentValues values = new ContentValues();
+            values.put("gid", record.targetGid);
+            values.put("source_gid", record.sourceGid);
+            values.put("source_token", sourceToken);
+            values.put("target_token", record.targetToken);
+            values.put("checked_at", System.currentTimeMillis());
+            values.put("payload", record.toPayload().toString());
+            SQLiteDatabase db = getWritableDatabase();
+            db.insertWithOnConflict("parent_previews", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+            db.execSQL("DELETE FROM parent_previews WHERE rowid IN (SELECT rowid FROM parent_previews "
+                    + "ORDER BY checked_at DESC LIMIT -1 OFFSET 64)");
+        } catch (JSONException | android.database.SQLException e) {
+            Log.w("GalleryUpdateRecords", "Unable to cache parent preview for " + record.targetGid, e);
         }
     }
 
@@ -384,6 +429,13 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
     /** Persist before any source files are removed. A retry retains the original snapshot. */
     public synchronized boolean stage(GalleryUpdateManager.UpdatePlan plan,
                                       java.util.function.Supplier<GalleryUpdateRecord> snapshot) {
+        return stage(plan, snapshot, 0L);
+    }
+
+    /** {@code confirmedAt} becomes the record time; 0 keeps the legacy completion-time behavior. */
+    public synchronized boolean stage(GalleryUpdateManager.UpdatePlan plan,
+                                      java.util.function.Supplier<GalleryUpdateRecord> snapshot,
+                                      long confirmedAt) {
         GalleryUpdateRecord existing = read("pending", plan.targetGid);
         if (existing != null && existing.sourceGid == plan.sourceGid
                 && (existing.complete || plan.progressMigrated)) return true;
@@ -392,7 +444,26 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
             GalleryUpdateRecord source = find(record.sourceGid);
             if (source != null && source.firstGid > 0) record = record.withFirstGid(source.firstGid);
         }
-        return writePending(record, null);
+        return writePending(record, null, confirmedAt, existing != null ? existing.readingPage : 0);
+    }
+
+    /** The draft of an update that is still running, or null if it was never saved. */
+    @Nullable public synchronized GalleryUpdateRecord findPending(long gid) {
+        try {
+            GalleryUpdateRecord record = read("pending", gid);
+            return record != null && !record.isFailure() ? record : null;
+        } catch (RuntimeException e) {
+            Log.w("GalleryUpdateRecords", "Unable to read update draft for " + gid, e);
+            return null;
+        }
+    }
+
+    /** The published or still-running update with this time; failures are never readable. */
+    @Nullable public synchronized GalleryUpdateRecord findReadable(long gid, long time) {
+        GalleryUpdateRecord record = find(gid);
+        if (record != null && record.completedAt == time && !record.isFailure()) return record;
+        GalleryUpdateRecord pending = findPending(gid);
+        return pending != null && time > 0 && pending.completedAt == time ? pending : null;
     }
 
     @Nullable synchronized GalleryUpdateRecord findConfirmed(long gid, long sourceGid) {
@@ -402,17 +473,24 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
     }
 
     synchronized boolean saveConfirmed(GalleryUpdateRecord record, SpiderInfo source) {
-        return !record.sourceDeletions.isEmpty() && record.hasTokenSnapshot() && writePending(record, source);
+        return saveConfirmed(record, source, 0L);
     }
 
-    private boolean writePending(GalleryUpdateRecord record, SpiderInfo source) {
+    synchronized boolean saveConfirmed(GalleryUpdateRecord record, SpiderInfo source, long confirmedAt) {
+        return !record.sourceDeletions.isEmpty() && record.hasTokenSnapshot()
+                && writePending(record, source, confirmedAt, 0);
+    }
+
+    private boolean writePending(GalleryUpdateRecord record, SpiderInfo source, long confirmedAt,
+                                 int readingPage) {
         try {
             ContentValues values = new ContentValues();
             values.put("gid", record.targetGid);
             values.put("source_gid", record.sourceGid);
             values.put("first_gid", record.firstGid);
-            values.put("completed_at", 0);
-            values.put("reading_page", 0);
+            // The confirmation time identifies this update before and after it completes.
+            values.put("completed_at", Math.max(0L, confirmedAt));
+            values.put("reading_page", Math.max(0, readingPage));
             JSONObject payload = record.toPayload();
             if (source != null && source.pTokenMap != null) {
                 payload.put("confirmed_source_token", source.token);
@@ -439,7 +517,8 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
             return false;
         }
         SQLiteDatabase db = getWritableDatabase();
-        long completedAt = System.currentTimeMillis();
+        // Keep the confirmation time so links and reading progress from the running update stay valid.
+        long completedAt = record.completedAt > 0 ? record.completedAt : System.currentTimeMillis();
         boolean committed = false;
         db.beginTransaction();
         try {
@@ -448,7 +527,7 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
             values.put("source_gid", sourceGid);
             values.put("first_gid", record.firstGid);
             values.put("completed_at", completedAt);
-            values.put("reading_page", 0);
+            values.put("reading_page", record.completedAt > 0 ? record.readingPage : 0);
             values.put("payload", record.toJson());
             if (db.insertWithOnConflict("records", null, values,
                     SQLiteDatabase.CONFLICT_REPLACE) == -1) return false;
@@ -530,7 +609,10 @@ public final class GalleryUpdateRecordStore extends SQLiteOpenHelper {
     public synchronized void saveReadingPage(long gid, long completedAt, int page) {
         ContentValues values = new ContentValues();
         values.put("reading_page", Math.max(0, page));
-        getWritableDatabase().update("records", values, "gid=? AND completed_at=?",
-                new String[]{Long.toString(gid), Long.toString(completedAt)});
+        String[] args = {Long.toString(gid), Long.toString(completedAt)};
+        SQLiteDatabase db = getWritableDatabase();
+        db.update("records", values, "gid=? AND completed_at=?", args);
+        // Progress made while the update is still running carries over when it completes.
+        if (completedAt > 0) db.update("pending", values, "gid=? AND completed_at=?", args);
     }
 }

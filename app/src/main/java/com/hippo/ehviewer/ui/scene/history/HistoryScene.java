@@ -59,6 +59,7 @@ import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.dao.HistoryInfo;
 import com.hippo.ehviewer.ui.CommonOperations;
 import com.hippo.ehviewer.ui.MainActivity;
+import com.hippo.ehviewer.ui.WatchLaterOperations;
 import com.hippo.ehviewer.ui.scene.EhCallback;
 import com.hippo.ehviewer.ui.scene.ToolbarScene;
 import com.hippo.ehviewer.ui.scene.TransitionNameFactory;
@@ -286,9 +287,16 @@ public class HistoryScene extends ToolbarScene
         }
 
         final GalleryInfo gi = mLazyList.get(position);
+        boolean watchLater = WatchLaterOperations.canAdd(gi) || EhDB.containWatchLater(gi.gid);
+        CharSequence[] items = new CharSequence[watchLater ? 3 : 2];
+        items[0] = context.getString(R.string.download);
+        items[1] = context.getString(R.string.add_to_favourites);
+        if (watchLater) {
+            items[2] = context.getString(WatchLaterOperations.menuLabel(gi.gid));
+        }
         new AlertDialog.Builder(context)
                 .setTitle(EhUtils.getSuitableTitle(gi))
-                .setItems(R.array.gallery_list_menu_entries, new DialogInterface.OnClickListener() {
+                .setItems(items, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         switch (which) {
@@ -299,6 +307,9 @@ public class HistoryScene extends ToolbarScene
                                 CommonOperations.addToFavorites(activity, gi,
                                         new addToFavoriteListener(context,
                                                 activity.getStageId(), getTag()), false);
+                                break;
+                            case 2: // Watch later
+                                WatchLaterOperations.toggle(context, gi);
                                 break;
                         }
                     }

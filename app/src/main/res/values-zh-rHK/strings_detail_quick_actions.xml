@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_detail_quick_actions_title">快捷按鈕欄</string>
+    <string name="guide_detail_quick_actions_text">從右側滑動打開快捷按鈕欄\n按鈕欄打開後繼續向左滑動進入畫廊預覽</string>
+</resources>

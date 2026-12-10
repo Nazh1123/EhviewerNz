@@ -18,6 +18,7 @@ import android.text.TextUtils;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
@@ -494,20 +495,34 @@ public final class SubscriptionUpdateManager {
         mClient = EhApplication.getEhClient(applicationContext);
         Set<Long> legacyEh = parseGids(Settings.getString(KEY_UNREAD_EH_GIDS, ""));
         Set<Long> legacyBookmarks = parseGids(Settings.getString(KEY_UNREAD_BOOKMARK_GIDS, ""));
-        String scope = SubscriptionSearchContext.key();
+        String scope = SubscriptionSearchContext.scope();
         String owner = Settings.getString("search_updates_legacy_owner", "");
-        if (owner.isEmpty()) { Settings.putString("search_updates_legacy_owner", scope); owner = scope; }
+        // Older versions recorded the single-layer context; the same account now owns its durable scope.
+        if (owner.isEmpty() || !owner.equals(scope) && isLegacyOwner(owner)) {
+            Settings.putString("search_updates_legacy_owner", scope);
+            owner = scope;
+        }
         if (owner.equals(scope)) {
             SearchUpdateStore.saveBrowsingInBackground(() -> {
                 try (SearchUpdateStore store = SearchUpdateStore.open()) {
                     store.migrateUnread(scope, "eh", legacyEh);
                     store.migrateUnread(scope, "bookmark", legacyBookmarks);
                 }
+                // The ledger owns these IDs now; the preference copies would be parsed on every start.
+                if (!legacyEh.isEmpty()) persistGids(KEY_UNREAD_EH_GIDS, Set.of());
+                if (!legacyBookmarks.isEmpty()) persistGids(KEY_UNREAD_BOOKMARK_GIDS, Set.of());
             });
         }
-        mUnread = new Unread(legacyEh, legacyBookmarks, Set.of());
         mRatingPolicy = Settings.getString(KEY_UNREAD_RATING_POLICY, "true:0");
         syncRatingPolicy();
+    }
+
+    private static boolean isLegacyOwner(String owner) {
+        try {
+            return owner.equals(SubscriptionSearchContext.legacyKey());
+        } catch (RuntimeException error) {
+            return false;
+        }
     }
 
     private void syncRatingPolicy() {
@@ -515,13 +530,13 @@ public final class SubscriptionUpdateManager {
         if (policy.equals(mRatingPolicy)) return;
         mRatingPolicy = policy;
         mUnreadGeneration++;
-        if (!mUnread.eh.isEmpty()) persistGids(KEY_UNREAD_EH_GIDS, Set.of());
-        if (!mUnread.bookmarks.isEmpty()) persistGids(KEY_UNREAD_BOOKMARK_GIDS, Set.of());
-        mUnread = Unread.EMPTY;
-        mUnreadScope = null;
+        // Unmigrated legacy IDs were recorded under the previous rating policy.
+        persistGids(KEY_UNREAD_EH_GIDS, Set.of());
+        persistGids(KEY_UNREAD_BOOKMARK_GIDS, Set.of());
         Settings.putString(KEY_UNREAD_RATING_POLICY, policy);
         cancelCheck();
-        // Completed display snapshots deliberately survive changed browsing conditions.
+        // Unread state belongs to the durable scope and, like completed display snapshots, survives
+        // changed browsing conditions; the next check rebases it under the new rating policy.
         notifyStateChanged();
     }
 
@@ -576,6 +591,7 @@ public final class SubscriptionUpdateManager {
     /**
      * Returns fresh update-check data without consuming it for the other entry points.
      */
+    @VisibleForTesting
     @Nullable
     public RecentCheckResult getRecentCheckResult(int mode) {
         syncRatingPolicy();
@@ -583,6 +599,7 @@ public final class SubscriptionUpdateManager {
     }
 
     /** Explicit reuse keeps the last completed display, regardless of changed browsing conditions. */
+    @VisibleForTesting
     @Nullable
     public RecentCheckResult getReusableCheckResult(int mode) {
         syncRatingPolicy();
@@ -666,6 +683,7 @@ public final class SubscriptionUpdateManager {
         Settings.putLong(KEY_CANCEL_RETRY_NOT_BEFORE_TIME, 0L);
     }
 
+    @VisibleForTesting
     @NonNull
     public Snapshot getSnapshot() {
         syncRatingPolicy();
@@ -682,6 +700,7 @@ public final class SubscriptionUpdateManager {
     }
 
     /** Copies the same GIDs counted by the sidebar before opening clears its badge. */
+    @VisibleForTesting
     @NonNull
     public Set<Long> getUnreadGalleryGids(int mode) {
         syncRatingPolicy();
@@ -702,8 +721,10 @@ public final class SubscriptionUpdateManager {
                 && Settings.getAutoSubscriptionUpdatesBookmark());
     }
 
+    /** Unread rows belong to the durable scope, so changed filters or settings keep the badge. */
     private Unread cachedUnread() {
-        return mUnreadScope != null && mUnreadScope.equals(SubscriptionSearchContext.key()) ? mUnread : Unread.EMPTY;
+        return mUnreadScope != null && SubscriptionSearchContext.scopeOf(mUnreadScope)
+                .equals(SubscriptionSearchContext.scope()) ? mUnread : Unread.EMPTY;
     }
 
     /** Returns false when another check is active or no source is enabled. */
@@ -809,7 +830,8 @@ public final class SubscriptionUpdateManager {
             try {
                 Unread unread = readUnread(scope);
                 onMain(() -> {
-                    if (generation != mUnreadGeneration || !scope.equals(SubscriptionSearchContext.key())) return;
+                    if (generation != mUnreadGeneration || !SubscriptionSearchContext.scopeOf(scope)
+                            .equals(SubscriptionSearchContext.scope())) return;
                     applyUnread(generation, scope, unread);
                     notifyStateChanged();
                     dispatchPendingCheckResult(getCachedSnapshot());
@@ -821,6 +843,7 @@ public final class SubscriptionUpdateManager {
     }
 
     /** Compatibility display adapter; matching uses query-local SQLite state. */
+    @VisibleForTesting
     public static GallerySeenState getEhDisplayBaseline() {
         try (SearchUpdateStore store = SearchUpdateStore.open()) {
             return store.read(SubscriptionSearchContext.key(), "eh-subscription").displayWatermark();
@@ -1156,16 +1179,5 @@ public final class SubscriptionUpdateManager {
         long intervalCheckTime = lastCheckTime > 0L
                 ? lastCheckTime + Settings.getAutoSubscriptionUpdateIntervalMillis() : 0L;
         return Math.max(intervalCheckTime, cancelRetryNotBeforeTime);
-    }
-
-    static boolean isCheckResultFresh(long cachedRealtime, long nowRealtime) {
-        return cachedRealtime >= 0L && nowRealtime >= cachedRealtime
-                && nowRealtime - cachedRealtime <= CHECK_REUSE_WINDOW_MS;
-    }
-
-    static boolean shouldUseHomepageScan(int bookmarkCount, long lastCheckTime, long now) {
-        if (bookmarkCount <= 8 || lastCheckTime <= 0 || now < lastCheckTime) return false;
-        double minutes = (now - lastCheckTime) / 60_000.0;
-        return minutes < 400 && minutes * 0.3 < bookmarkCount;
     }
 }

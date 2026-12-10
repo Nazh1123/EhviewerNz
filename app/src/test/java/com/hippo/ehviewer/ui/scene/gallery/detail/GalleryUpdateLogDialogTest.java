@@ -249,7 +249,7 @@ public class GalleryUpdateLogDialogTest {
         assertNotNull(findText(decor, "p9"));
         assertNotNull(findText(decor, activity.getString(R.string.gallery_update_log_none)));
         assertEquals(View.GONE, log.findViewById(R.id.gallery_update_log_read_notice).getVisibility());
-        assertTrue(GalleryUpdateLogDialog.historyName(activity, record, 1).toString().contains("更新 1 页"));
+        assertTrue(GalleryUpdateLogDialog.historyName(activity, record, 1).toString().contains("+1"));
         TextView read = log.findViewById(R.id.gallery_update_log_read_action);
         assertEquals(activity.getString(R.string.gallery_read_updates), read.getText().toString());
         assertTrue(read.isEnabled());
@@ -356,6 +356,9 @@ public class GalleryUpdateLogDialogTest {
         assertEquals(activity.getColor(R.color.red_500), spans[1].getForegroundColor());
         assertTrue(GalleryUpdateLogDialog.historyName(activity, record(false), 4).toString()
                 .startsWith("4. " + time + " · "));
+        // A known zero count is hidden, so only the deletions remain.
+        assertEquals("5. " + time + "   -2", GalleryUpdateLogDialog.historyName(activity,
+                record(true, true, new int[0]), 5).toString());
         dialog.dismiss(); activity.finish();
     }
 

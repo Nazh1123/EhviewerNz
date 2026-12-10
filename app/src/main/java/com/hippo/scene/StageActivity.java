@@ -514,9 +514,9 @@ public abstract class StageActivity extends EhActivity {
             fragment.setEnterTransition(null);
             fragment.setExitTransition(null);
 
-            // Check is target scene
-            boolean matches = launchMode == SceneFragment.LAUNCH_MODE_SHARED
-                    ? fragment.getClass() == clazz : clazz.isInstance(fragment);
+            // Check is target scene. A subclass registered as its own destination (such as a
+            // pushed subscription list) must not become the new root of its parent type.
+            boolean matches = fragment.getClass() == clazz;
             if (!forceNewScene && !findScene && matches &&
                     (launchMode == SceneFragment.LAUNCH_MODE_SINGLE_TASK ||
                             launchMode == SceneFragment.LAUNCH_MODE_SHARED ||

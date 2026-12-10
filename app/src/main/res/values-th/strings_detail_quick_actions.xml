@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_detail_quick_actions_title">ปุ่มลัด</string>
+    <string name="guide_detail_quick_actions_text">ปัดซ้ายเพื่อเปิดแถบปุ่มลัด\nเมื่อแถบเปิดอยู่ ให้ปัดซ้ายอีกครั้งเพื่อเปิดตัวอย่างแกลเลอรี่</string>
+</resources>

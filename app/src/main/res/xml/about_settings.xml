@@ -17,37 +17,40 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <Preference
-        android:key="declaration"
-        android:summary="@string/settings_about_declaration_summary"
-        android:title="@string/settings_about_declaration"
-        app:allowDividerAbove="true" />
+    <PreferenceCategory android:title="@string/settings_about_title">
 
-    <Preference
-        android:key="author"
-        android:title="@string/settings_about_author"
-        app:allowDividerAbove="true" />
+        <Preference
+            android:key="declaration"
+            android:summary="@string/settings_about_declaration_summary"
+            android:title="@string/settings_about_declaration" />
+
+        <Preference
+            android:key="author"
+            android:title="@string/settings_about_author"
+            app:allowDividerAbove="true" />
 
 
-    <com.hippo.preference.UrlPreference
-        android:ellipsize="end"
-        android:key="issue_help"
-        android:singleLine="true"
-        android:title="@string/settings_about_issue_help"
-        app:allowDividerAbove="true"
-        app:url="https://github.com/xiaojieonly/Ehviewer_CN_SXJ/blob/BiLi_PC_Gamer/feedauthor/EhviewerIssue.md" />
+        <com.hippo.preference.UrlPreference
+            android:ellipsize="end"
+            android:key="issue_help"
+            android:singleLine="true"
+            android:title="@string/settings_about_issue_help"
+            app:allowDividerAbove="true"
+            app:url="https://github.com/xiaojieonly/Ehviewer_CN_SXJ/blob/BiLi_PC_Gamer/feedauthor/EhviewerIssue.md" />
 
-    <com.hippo.preference.ActivityPreference
-        android:key="license"
-        android:summary="@string/settings_about_license_summary"
-        android:title="@string/settings_about_license"
-        app:activity="com.hippo.ehviewer.ui.LicenseActivity"
-        app:allowDividerAbove="true" />
+        <com.hippo.preference.ActivityPreference
+            android:key="license"
+            android:summary="@string/settings_about_license_summary"
+            android:title="@string/settings_about_license"
+            app:activity="com.hippo.ehviewer.ui.LicenseActivity"
+            app:allowDividerAbove="true" />
 
-    <Preference
-        android:key="donate"
-        android:title="@string/settings_about_donate"
-        app:allowDividerAbove="true" />
+        <Preference
+            android:key="donate"
+            android:title="@string/settings_about_donate"
+            app:allowDividerAbove="true" />
+
+    </PreferenceCategory>
 
     <PreferenceCategory
         android:title="@string/settings_about_fork_title"
@@ -61,33 +64,40 @@
         <Preference
             android:key="fork_author"
             android:summary="@string/settings_about_fork_author_summary"
-            android:title="@string/settings_about_author" />
+            android:title="@string/settings_about_author"
+            app:allowDividerAbove="true" />
 
         <Preference
             android:key="reset_guides"
             android:persistent="false"
-            android:title="@string/settings_about_reset_guides" />
+            android:title="@string/settings_about_reset_guides"
+            app:allowDividerAbove="true" />
 
         <Preference
             android:key="fork_feature_guide"
-            android:title="@string/settings_about_feature_guide" />
+            android:title="@string/settings_about_feature_guide"
+            app:allowDividerAbove="true" />
 
         <com.hippo.preference.UrlPreference
             android:key="fork_latest_release"
             android:title="@string/settings_about_latest_release"
-            app:url="https://github.com/Nazh1123/Ehviewer_CN_SXJ/releases" />
+            app:url="https://github.com/Nzh1123/EhviewerNz/releases"
+            app:allowDividerAbove="true" />
 
         <com.hippo.ehviewer.preference.VersionPreference
-            android:key="fork_version" />
+            android:key="fork_version"
+            app:allowDividerAbove="true" />
 
         <Preference
             android:key="fork_check_for_updates"
-            android:title="@string/settings_about_check_for_updates" />
+            android:title="@string/settings_about_check_for_updates"
+            app:allowDividerAbove="true" />
 
         <com.hippo.preference.SwitchPreference
             android:defaultValue="false"
             android:key="close_auto_updates"
-            android:title="@string/settings_close_automatic_updates" />
+            android:title="@string/settings_close_automatic_updates"
+            app:allowDividerAbove="true" />
 
     </PreferenceCategory>
 

@@ -19,20 +19,34 @@ object Renderer {
                 TextOrientation.VERTICAL -> true
                 TextOrientation.HORIZONTAL -> false
             }
-            val width = (if (region.boxW > 0) region.boxW else region.x1 - region.x0) * 1.3f
-            val height = (if (region.boxH > 0) region.boxH else region.y1 - region.y0) * 1.5f
-            var low = cfg.fontSizeMin; var high = cfg.fontSizeMax
-            while (low < high) {
-                val size = (low + high + 1) / 2
+            val boxW = if (region.boxW > 0) region.boxW else region.x1 - region.x0
+            val boxH = if (region.boxH > 0) region.boxH else region.y1 - region.y0
+            // A vertical source block is a narrow stack of columns inside a wider bubble. Horizontal
+            // text there needs a usable line length, bounded by a few column-block widths.
+            val width = (if (!vertical && region.direction == "v") max(boxW, min(boxH * 0.5f, boxW * 3f))
+                else boxW) * 1.3f
+            val height = boxH * 1.5f
+            fun fits(size: Int, wholeWords: Boolean): Boolean {
                 measure.textSize = size.toFloat()
-                val fit = if (vertical) {
+                return if (vertical) {
                     val cells = verticalCells(text, cfg.tateChuYoko).size
                     val rows = max(1, (height / size).toInt() - 3)
                     ceil(cells.toFloat() / rows) * size <= width
-                } else wrap(text, measure, width, 3).size * size * 1.15f <= height
-                if (fit) low = size else high = size - 1
+                } else wrap(text, measure, width, 3, cfg.keepWords).let {
+                    it.lines.size * size * 1.15f <= height && !(wholeWords && it.splitWord)
+                }
             }
-            val size = low * cfg.fontScale
+            fun largest(wholeWords: Boolean): Int {
+                var low = cfg.fontSizeMin; var high = cfg.fontSizeMax
+                while (low < high) {
+                    val size = (low + high + 1) / 2
+                    if (fits(size, wholeWords)) low = size else high = size - 1
+                }
+                return low
+            }
+            // Prefer a smaller font to a word split; text without spaces (or one overlong word) keeps the old fit.
+            val size = (if (!vertical && cfg.keepWords && fits(cfg.fontSizeMin, true)) largest(true)
+                else largest(false)) * cfg.fontScale
             measure.textSize = size
             val centerX = (region.x0 + region.x1) / 2; val centerY = (region.y0 + region.y1) / 2
             val metrics = measure.fontMetrics
@@ -50,7 +64,7 @@ object Renderer {
                     Glyph(cell, x, y + baselineOffset, min(1f, size / measure.measureText(cell).coerceAtLeast(1f)), rotate)
                 }
             } else {
-                val rows = wrap(text, measure, width, 3)
+                val rows = wrap(text, measure, width, 3, cfg.keepWords).lines
                 rows.mapIndexed { index, row -> Glyph(row, centerX,
                     centerY + (index - (rows.size - 1) / 2f) * size * 1.15f + baselineOffset) }
             }
@@ -151,9 +165,12 @@ object Renderer {
     }
     private fun Char.isAsciiCell() = this in '0'..'9' || this in 'A'..'Z' || this in 'a'..'z' || this in "!?"
 
-    private fun wrap(text: String, paint: Paint, width: Float, trim: Int): List<String> {
+    private class Wrapped(val lines: List<String>, val splitWord: Boolean)
+
+    private fun wrap(text: String, paint: Paint, width: Float, trim: Int, keepWords: Boolean): Wrapped {
         val limit = max(paint.textSize, width - trim * paint.textSize)
         val lines = ArrayList<String>()
+        var splitWord = false
         for (paragraph in text.split('\n')) {
             if (paragraph.isEmpty()) { lines.add(""); continue }
             var start = 0
@@ -163,15 +180,19 @@ object Renderer {
                 count = count.coerceAtLeast(Character.charCount(paragraph.codePointAt(start)))
                 var end = (start + count).coerceAtMost(paragraph.length)
                 if (end < paragraph.length) {
-                    val space = paragraph.lastIndexOf(' ', end - 1)
-                    if (space > start && end - space < count / 2) end = space
+                    // Space-separated targets break at the last space; others only avoid very short lines.
+                    if (!(keepWords && paragraph[end] == ' ')) {
+                        val space = paragraph.lastIndexOf(' ', end - 1)
+                        if (space > start && (keepWords || end - space < count / 2)) end = space
+                    }
                     while (end < paragraph.length && paragraph[end] in "，。！？、；：)]）】」』") end++
+                    if (end < paragraph.length && paragraph[end - 1] != ' ' && paragraph[end] != ' ') splitWord = true
                 }
                 lines.add(paragraph.substring(start, end).trim())
                 start = end
                 while (start < paragraph.length && paragraph[start] == ' ') start++
             }
         }
-        return lines
+        return Wrapped(lines, splitWord)
     }
 }

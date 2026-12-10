@@ -10,13 +10,6 @@
         app:allowDividerAbove="true"
         app:entries="@array/history_info_size_entries"
         app:entryValues="@array/history_info_size_entry_values" />
-        
-    <com.hippo.preference.SwitchPreference
-        android:defaultValue="false"
-        android:key="collapse_history_in_sidebar"
-        android:title="@string/settings_collapse_history_in_sidebar"
-        android:summary="@string/settings_collapse_history_in_sidebar_summary"
-        app:allowDividerAbove="false" />
 
     <PreferenceCategory android:title="@string/reading_history">
         <com.hippo.preference.SwitchPreference
@@ -25,6 +18,14 @@
             android:title="@string/settings_record_reading_history"
             android:summary="@string/settings_record_reading_history_summary"
             app:allowDividerAbove="false" />
+
+        <com.hippo.preference.ListPreference
+            android:defaultValue="1"
+            android:key="reading_history_sidebar"
+            android:summary="%s"
+            android:title="@string/settings_sidebar_button"
+            app:entries="@array/sidebar_button_entries"
+            app:entryValues="@array/sidebar_button_entry_values" />
 
         <Preference
             android:key="view_reading_history"
@@ -41,12 +42,14 @@
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_history_category_updates">
-        <com.hippo.preference.SwitchPreference
-            android:defaultValue="false"
-            android:key="show_update_history_in_sidebar"
-            android:title="@string/settings_show_update_history_in_sidebar"
-            android:summary="@string/settings_show_update_history_in_sidebar_summary"
-            app:allowDividerAbove="false" />
+        <com.hippo.preference.ListPreference
+            android:defaultValue="0"
+            android:key="update_history_sidebar"
+            android:summary="%s"
+            android:title="@string/settings_sidebar_button"
+            app:allowDividerAbove="false"
+            app:entries="@array/sidebar_button_entries"
+            app:entryValues="@array/sidebar_button_entry_values" />
 
         <Preference
             android:key="view_gallery_update_history"
@@ -61,6 +64,23 @@
             android:title="@string/settings_gallery_update_record_limit"
             app:entries="@array/gallery_update_record_limit_entries"
             app:entryValues="@array/gallery_update_record_limit_values" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:title="@string/watch_later">
+        <com.hippo.preference.ListPreference
+            android:defaultValue="1"
+            android:key="watch_later_sidebar"
+            android:summary="%s"
+            android:title="@string/settings_sidebar_button"
+            app:allowDividerAbove="false"
+            app:entries="@array/sidebar_button_entries"
+            app:entryValues="@array/sidebar_button_entry_values" />
+
+        <Preference
+            android:key="view_watch_later"
+            android:title="@string/settings_view_watch_later"
+            android:summary="@string/settings_view_watch_later_summary"
+            app:allowDividerAbove="false" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="@string/settings_history_category_gallery_info">

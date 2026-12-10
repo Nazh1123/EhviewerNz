@@ -70,6 +70,7 @@ import com.hippo.ehviewer.client.data.FavListUrlBuilder
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.client.parser.FavoritesParser
 import com.hippo.ehviewer.ui.CommonOperations
+import com.hippo.ehviewer.ui.WatchLaterOperations
 import com.hippo.ehviewer.ui.annotation.DrawerLifeCircle
 import com.hippo.ehviewer.ui.annotation.ViewLifeCircle
 import com.hippo.ehviewer.ui.annotation.WholeLifeCircle
@@ -242,6 +243,10 @@ class FavoritesScene : BaseScene(), EasyRecyclerView.OnItemClickListener,
     }
 
     override fun onDestroy() {
+        if (isLeavingForGood()) {
+            // Saving the view state parks the list in the application until a restore claims it.
+            mHelper?.releaseSavedData()
+        }
         super.onDestroy()
 
         mClient = null
@@ -933,6 +938,15 @@ class FavoritesScene : BaseScene(), EasyRecyclerView.OnItemClickListener,
             8 -> {
                 selectAll(view, fab)
             }
+
+            9 -> {
+                // Watch later, in list order
+                WatchLaterOperations.addAll(context, ArrayList(mModifyGiList))
+                mModifyGiList.clear()
+                if (mRecyclerView != null && mRecyclerView!!.isInCustomChoice()) {
+                    mRecyclerView!!.outOfCustomChoiceMode()
+                }
+            }
         }
     }
 
@@ -948,6 +962,7 @@ class FavoritesScene : BaseScene(), EasyRecyclerView.OnItemClickListener,
                 mFabLayout!!.setSecondaryFabVisibilityAt(6, true)
                 mFabLayout!!.setSecondaryFabVisibilityAt(7, true)
                 mFabLayout!!.setSecondaryFabVisibilityAt(8, false)
+                mFabLayout!!.setSecondaryFabVisibilityAt(9, false)
             }
         }
     }
@@ -971,6 +986,7 @@ class FavoritesScene : BaseScene(), EasyRecyclerView.OnItemClickListener,
             mFabLayout!!.setSecondaryFabVisibilityAt(6, false)
             mFabLayout!!.setSecondaryFabVisibilityAt(7, false)
             mFabLayout!!.setSecondaryFabVisibilityAt(8, true)
+            mFabLayout!!.setSecondaryFabVisibilityAt(9, true)
         }
     }
 

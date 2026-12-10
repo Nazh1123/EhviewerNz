@@ -299,6 +299,7 @@
     <string name="gallery_artist">Artist</string>
     <string name="title_keyword_search">Select search keywords</string>
     <string name="title_keyword_search_empty">No searchable title parts were found</string>
+    <string name="artist_shortcut_title">Title extraction</string>
     <string name="search_cover">Search Cover</string>
     <string name="no_tags">No tags</string>
     <string name="no_comments">No comments</string>
@@ -916,13 +917,18 @@
     <string name="settings_delete_old_gallery_versions_summary">Scan downloaded gallery version chains and keep the newest complete usable gallery</string>
     <string name="gallery_version_database_upgrade_prompt">Update gallery version-chain information in the background so the app can determine while browsing whether a gallery can be updated from an older version? If you cancel, you can update it later from Settings.</string>
     <string name="gallery_version_update_in_background">Update in background</string>
-    <string name="offline_gallery_notice">- Currently viewing an offline page -</string>
+    <string name="offline_gallery_notice">- Offline page -</string>
     <string name="offline_gallery_refresh">Tap to refresh this page</string>
     <string name="offline_gallery_refreshing">Refreshing…</string>
     <string name="offline_gallery_no_tags">No locally saved tags</string>
     <string name="offline_gallery_no_images">No local images available</string>
     <string name="offline_gallery_previews">View local previews</string>
     <string name="offline_gallery_local_size">Local: %1$s</string>
+    <string name="local_gallery_notice">- Local gallery -</string>
+    <string name="local_gallery_kind_archive">Local archive</string>
+    <string name="local_gallery_kind_album">Local album</string>
+    <string name="local_gallery_source_unavailable">Cannot access the local source. It may have been moved, deleted or lost its permission</string>
+    <string name="local_gallery_removed">Removed from downloads</string>
     <string name="offline_gallery_local_pages">%1$d local pages</string>
     <string name="offline_gallery_saved_rating">Saved rating</string>
     <string name="settings_fork_features">Fork Misc</string>
@@ -1060,7 +1066,6 @@
     <string name="quick_organize_processing">Organizing selected galleries…</string>
     <string name="quick_organize_result">Organized %1$d galleries; skipped %2$d with unavailable metadata</string>
     <string name="select_label_range">Select range</string>
-    <string name="cancel_label_selection">Cancel selection</string>
     <string name="classify_selected_labels">Classify selected labels</string>
     <string name="select_label_range_start">Select the start of the range</string>
     <string name="select_label_range_end">Select the end of the range</string>
@@ -1259,6 +1264,10 @@
     <string name="gallery_old_version_progress">Old gallery (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">Updating</string>
     <string name="gallery_update_state_updated">Updated</string>
+    <string name="gallery_update_state_failed">Update failed</string>
+    <string name="gallery_update_preview">Update preview</string>
+    <string name="gallery_update_preview_loading">Loading update preview</string>
+    <string name="gallery_update_preview_unavailable">Update preview unavailable</string>
     <string name="gallery_update_no_new_version">This gallery has no newer version</string>
     <string name="gallery_update_no_parent">The selected gallery has no parent gallery</string>
     <string name="gallery_update_resolving">Resolving the complete parent chain…</string>
@@ -1299,6 +1308,8 @@
     <string name="animated_webp_long_press_speed_value">%1$sx</string>
     <string name="settings_animated_webp_long_press_speed_invalid">Enter a value from 0.1 to 3.0 with at most one decimal place</string>
     <string name="gallery_detail_back_to_top">Back to top</string>
+    <string name="gallery_detail_pull_to_preview">Pull up to open previews</string>
+    <string name="gallery_detail_release_to_preview">Release to open previews</string>
     <string name="sync_local_folder">Sync</string>
     <string name="sync_folder_processing">Scanning local folder…</string>
     <string name="sync_folder_success">Sync complete: %1$d added, %2$d updated</string>
@@ -1306,8 +1317,6 @@
     <string name="sync_folder_label_removed">Sync cancelled: the download label was removed</string>
     <string name="settings_show_viewed_galleries">Show browsed galleries</string>
     <string name="settings_show_viewed_galleries_summary">Record the newest gallery in search results to mark previously browsed galleries when searching with the same conditions again.</string>
-    <string name="settings_subscription_homepage_scan">Scan homepage for subscription updates</string>
-    <string name="settings_subscription_homepage_scan_summary">Automatically scans the homepage during manual and automatic update checks when subscribed bookmarks N &gt; 8, minutes since the last update T &lt; 400, and T × 0.3 &lt; N. Otherwise, and for complex searches, uses bookmark searches. Check progress is preserved when switching. Bookmark subscription browsing is unchanged.</string>
     <string name="top_list_click_to_view">Tap to view</string>
     <string name="settings_yesterday_top_list_new_badge">Yesterday ranking reminder</string>
     <string name="settings_yesterday_top_list_new_badge_summary">Show New! beside Top Lists until yesterday’s ranking is viewed. Resets daily at 00:05 UTC.</string>

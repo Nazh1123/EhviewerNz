@@ -25,11 +25,16 @@ public class SearchUpdateStoreTest {
     private SearchUpdateStore store;
     @Before public void setUp() {
         Context context = RuntimeEnvironment.getApplication();
-        context.deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(context);
         SearchUpdateStore.initialize(context);
+        // Upgrades in these tests have no application state to derive the durable scope from.
+        SearchUpdateStore.scopeMigration = () -> { throw new IllegalStateException("No application context"); };
         store = new SearchUpdateStore(context);
     }
-    @After public void tearDown() { store.close(); }
+    @After public void tearDown() {
+        store.close();
+        SearchUpdateStore.scopeMigration = SearchUpdateStore::currentScopeMigration;
+    }
     private SearchUpdateStore.Snapshot read(String q) { return store.read("account/site", q); }
     private SearchUpdateStore.Pass pass(String q) { return new SearchUpdateStore.Pass(read(q)); }
     private SearchUpdateStore.Pass page(String q, List<GalleryInfo> rows) {
@@ -360,7 +365,7 @@ public class SearchUpdateStoreTest {
         db.execSQL("CREATE INDEX galleries_identity ON galleries(gid,acknowledged)");
         db.setVersion(1);
         store.close();store=new SearchUpdateStore(RuntimeEnvironment.getApplication());
-        assertEquals(2,store.getReadableDatabase().getVersion());
+        assertEquals(3,store.getReadableDatabase().getVersion());
         assertTrue(page("a",List.of(gallery(110,110),gallery(90,90))).queryDisplayNewGids().isEmpty());
         assertEquals(Set.of(110L),page("b",List.of(gallery(110,110),gallery(90,90))).queryDisplayNewGids());
         assertTrue(read("b").unread().isEmpty());
@@ -474,5 +479,118 @@ public class SearchUpdateStoreTest {
         seed("a");assertEquals(Set.of(55L),read("legacy-unread:bookmark").unread());
         store.acknowledgeLegacy("account/site","bookmark");
         assertTrue(read("legacy-unread:bookmark").unread().isEmpty());
+    }
+
+    private static List<GalleryInfo> rows(long... gids) {
+        List<GalleryInfo> result = new ArrayList<>();
+        for (long gid : gids) result.add(gallery(gid, gid));
+        return result;
+    }
+
+    private SearchUpdateStore.Pass check(String context, List<GalleryInfo> raw, List<GalleryInfo> qualified) {
+        SearchUpdateStore.Pass pass = new SearchUpdateStore.Pass(store.read(context, "a"));
+        pass.observe(raw, qualified, raw.get(raw.size() - 1).posted, false);
+        return pass;
+    }
+
+    @Test public void changedConditionsRebaseTheTimelineInsteadOfStartingOver() {
+        String before = "account/site|filters-a", after = "account/site|filters-b";
+        // 95 is filtered out locally under the old conditions.
+        store.commit(check(before, rows(100, 95, 90), rows(100, 90)), false);
+        SearchUpdateStore.Pass arrival = check(before, rows(110, 100, 95, 90), rows(110, 100, 90));
+        assertEquals(Set.of(110L), arrival.newGids());
+        store.commit(arrival, false);
+
+        SearchUpdateStore.Snapshot rebased = store.read(after, "a");
+        assertTrue(rebased.rebasing());
+        assertTrue(rebased.initialized);
+        assertEquals(Set.of(110L), rebased.unread()); // Progress and unread survive the change.
+        // 95 now passes the filters and 105 was hidden by server-side settings: both are older
+        // than the last head and were already published. 120 really arrived afterwards.
+        List<GalleryInfo> visible = rows(120, 110, 105, 100, 95, 90);
+        SearchUpdateStore.Pass plain = new SearchUpdateStore.Pass(store.read("account/site", "a"));
+        plain.observe(visible, visible, visible.get(5).posted, false, Set.of());
+        assertEquals(Set.of(120L, 105L, 95L), plain.newGids()); // What an unchanged checkpoint would report.
+        SearchUpdateStore.Pass rebase = check(after, visible, visible);
+        assertEquals(Set.of(120L), rebase.newGids());
+        store.commit(rebase, false);
+
+        SearchUpdateStore.Snapshot current = store.read(after, "a");
+        assertFalse(current.rebasing());
+        assertEquals("filters-b", current.conditions);
+        assertEquals(Set.of(110L, 120L), current.unread());
+        assertTrue(store.read(before, "a").rebasing());
+    }
+
+    @Test public void rebasingScanStopsBelowTheOldHeadAndEmptyQueriesNeedNoFullScan() {
+        store.commit(check("account/site|old", rows(110, 100, 90), rows(110, 100, 90)), false);
+        SearchUpdateStore.Pass rebase = new SearchUpdateStore.Pass(store.read("account/site|new", "a"));
+        SearchUpdateStore.Pass plain = new SearchUpdateStore.Pass(store.read("account/site|old", "a"));
+        for (SearchUpdateStore.Pass pass : List.of(rebase, plain)) {
+            pass.observe(rows(120, 108), rows(120, 108), gallery(108, 108).posted, true, Set.of());
+            assertFalse(pass.complete());
+            pass.observe(rows(100), rows(100), gallery(100, 100).posted, true, Set.of());
+        }
+        assertTrue(rebase.complete());
+        assertFalse(plain.complete()); // Without a condition change the scan must reach the old floor.
+
+        SearchUpdateStore.Pass empty = new SearchUpdateStore.Pass(read("b"));
+        empty.observe(List.of(), List.of(), null, false, Set.of());
+        store.commit(empty, false);
+        SearchUpdateStore.Pass widened = new SearchUpdateStore.Pass(store.read("account/site|new", "b"));
+        widened.observe(rows(50), rows(50), gallery(50, 50).posted, true, Set.of());
+        widened.observe(rows(40), rows(40), gallery(40, 40).posted, true, Set.of());
+        assertTrue(widened.complete());
+        assertTrue(widened.newGids().isEmpty());
+    }
+
+    private void downgradeToVersion2() {
+        android.database.sqlite.SQLiteDatabase db = store.getWritableDatabase();
+        db.setVersion(2);
+        store.close();
+    }
+
+    @Test public void upgradeMovesTheScopeInUseToTheDurableScopeAndDropsTheRest() {
+        store.commit(check("legacy-old", rows(100, 90), rows(100, 90)), false);
+        store.commit(check("legacy-current", rows(100, 90), rows(100, 90)), false);
+        store.commit(check("legacy-current", rows(110, 100, 90), rows(110, 100, 90)), false);
+        android.database.sqlite.SQLiteDatabase db = store.getWritableDatabase();
+        db.execSQL("UPDATE galleries SET touched=1 WHERE query_id IN (SELECT id FROM queries WHERE scope='legacy-old')");
+        downgradeToVersion2();
+        SearchUpdateStore.scopeMigration = () -> new SearchUpdateStore.ScopeMigration(
+                "s2-account", "filters-now", "legacy-current", Set.of("a"));
+        store = new SearchUpdateStore(RuntimeEnvironment.getApplication());
+        assertEquals(3, store.getReadableDatabase().getVersion());
+
+        SearchUpdateStore.Snapshot moved = store.read("s2-account|filters-now", "a");
+        assertTrue(moved.initialized);
+        assertFalse(moved.rebasing());
+        assertEquals(Set.of(110L), moved.unread());
+        assertFalse(store.read("legacy-current", "a").initialized);
+        assertFalse(store.read("legacy-old", "a").initialized);
+        try (Cursor c = store.getReadableDatabase().rawQuery(
+                "SELECT COUNT(*) FROM queries WHERE scope<>'s2-account'", null)) {
+            c.moveToFirst();
+            assertEquals(0, c.getInt(0));
+        }
+    }
+
+    @Test public void upgradeRebasesRowsWrittenUnderOtherConditions() {
+        store.commit(check("legacy-before-filter-change", rows(100, 90), rows(100, 90)), false);
+        downgradeToVersion2();
+        SearchUpdateStore.scopeMigration = () -> new SearchUpdateStore.ScopeMigration(
+                "s2-account", "filters-now", "legacy-current", Set.of("a"));
+        store = new SearchUpdateStore(RuntimeEnvironment.getApplication());
+        SearchUpdateStore.Snapshot moved = store.read("s2-account|filters-now", "a");
+        assertTrue(moved.initialized);
+        assertTrue(moved.rebasing());
+    }
+
+    @Test public void upgradeWithoutApplicationStateKeepsTheDatabaseUsable() {
+        seed("a");
+        downgradeToVersion2();
+        store = new SearchUpdateStore(RuntimeEnvironment.getApplication());
+        assertEquals(3, store.getReadableDatabase().getVersion());
+        assertTrue(read("a").initialized);
     }
 }

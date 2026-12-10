@@ -26,11 +26,25 @@ class AutomaticSourceLanguageTest {
     private val english = "I will go to school tomorrow and meet my friends."
 
     @Test @Config(qualifiers = "en")
-    fun detectionNoticeNamesTraditionalTaiwanTargetExplicitly() {
+    fun detectionNoticeOmitsSimplifiedRegionButKeepsTraditionalRegion() {
+        assertEquals("Translating: English → Simplified Chinese",
+            TranslationLanguages.sourceDetectedMessage(context, "en", "zh-CN"))
+        assertEquals("Translating: English → Simplified Chinese",
+            TranslationLanguages.sourceDetectedMessage(context, "en", "zh"))
         assertEquals("Translating: English → Traditional Chinese (Taiwan)",
             TranslationLanguages.sourceDetectedMessage(context, "en", "zh-TW"))
         assertEquals("Translating: English → Traditional Chinese (Hong Kong)",
             TranslationLanguages.sourceDetectedMessage(context, "en", "zh-HK"))
+        assertEquals("Translating: Chinese → French",
+            TranslationLanguages.sourceDetectedMessage(context, "zh", "fr"))
+    }
+
+    @Test @Config(qualifiers = "zh-rCN")
+    fun chineseDetectionNoticeOmitsSimplifiedRegionButKeepsTraditionalRegion() {
+        assertEquals("正在翻译: 日语 → 简体中文",
+            TranslationLanguages.sourceDetectedMessage(context, "ja", "zh-CN"))
+        assertEquals("正在翻译: 日语 → 繁体中文（台湾）",
+            TranslationLanguages.sourceDetectedMessage(context, "ja", "zh-TW"))
     }
 
     @Test @Config(qualifiers = "zh-rCN")

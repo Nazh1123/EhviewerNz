@@ -52,6 +52,8 @@ import com.hippo.ehviewer.dao.HistoryDao;
 import com.hippo.ehviewer.dao.HistoryInfo;
 import com.hippo.ehviewer.dao.LocalFavoriteInfo;
 import com.hippo.ehviewer.dao.LocalFavoritesDao;
+import com.hippo.ehviewer.dao.WatchLaterDao;
+import com.hippo.ehviewer.dao.WatchLaterInfo;
 import com.hippo.ehviewer.dao.QuickSearch;
 import com.hippo.ehviewer.client.SeenGalleryHistory;
 import com.hippo.ehviewer.dao.QuickSearchDao;
@@ -216,6 +218,8 @@ public class EhDB {
         if (!hasColumn(db, "DOWNLOAD_LABELS", "PARENT_ID")) {
             db.execSQL("ALTER TABLE DOWNLOAD_LABELS ADD COLUMN PARENT_ID INTEGER");
         }
+        // Fork 1000014 adds watch later; upstream and older fork backups have no such table.
+        WatchLaterDao.createTable(new org.greenrobot.greendao.database.StandardDatabase(db), true);
     }
 
     private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
@@ -771,6 +775,75 @@ public class EhDB {
         }
     }
 
+    /** Newest additions first. */
+    public static synchronized List<WatchLaterInfo> getAllWatchLater() {
+        return sDaoSession.getWatchLaterDao().queryBuilder()
+                .orderDesc(WatchLaterDao.Properties.Time).list();
+    }
+
+    public static synchronized long getWatchLaterCount() {
+        return sDaoSession.getWatchLaterDao().count();
+    }
+
+    public static synchronized boolean containWatchLater(long gid) {
+        return null != sDaoSession.getWatchLaterDao().load(gid);
+    }
+
+    /**
+     * Adds the gallery as of now, even one removed earlier.
+     *
+     * @return true if the gallery was newly added, false if it was already present.
+     */
+    public static synchronized boolean putWatchLater(GalleryInfo galleryInfo) {
+        WatchLaterDao dao = sDaoSession.getWatchLaterDao();
+        if (null != dao.load(galleryInfo.gid)) {
+            return false;
+        }
+        WatchLaterInfo info = new WatchLaterInfo(galleryInfo);
+        info.time = System.currentTimeMillis();
+        dao.insert(info);
+        return true;
+    }
+
+    /** Restores a backed up entry with its original time, unless the gallery is already listed. */
+    private static void importWatchLater(WatchLaterInfo backup) {
+        WatchLaterDao dao = sDaoSession.getWatchLaterDao();
+        if (null == dao.load(backup.gid)) {
+            WatchLaterInfo info = new WatchLaterInfo(backup);
+            info.time = backup.time;
+            dao.insert(info);
+        }
+    }
+
+    /** @return the number of galleries newly added. Later entries get older times to keep list order. */
+    public static synchronized int putWatchLater(List<? extends GalleryInfo> galleryInfoList) {
+        WatchLaterDao dao = sDaoSession.getWatchLaterDao();
+        long time = System.currentTimeMillis();
+        int added = 0;
+        for (GalleryInfo gi : galleryInfoList) {
+            if (gi == null || null != dao.load(gi.gid)) {
+                continue;
+            }
+            WatchLaterInfo info = new WatchLaterInfo(gi);
+            info.time = time - added;
+            dao.insert(info);
+            added++;
+        }
+        return added;
+    }
+
+    public static synchronized void removeWatchLater(long gid) {
+        sDaoSession.getWatchLaterDao().deleteByKey(gid);
+    }
+
+    public static synchronized void removeWatchLater(java.util.Collection<Long> gids) {
+        sDaoSession.getWatchLaterDao().deleteByKeyInTx(gids);
+    }
+
+    public static synchronized void clearWatchLater() {
+        sDaoSession.getWatchLaterDao().deleteAll();
+    }
+
 
     public static synchronized List<BlackList> getAllBlackList() {
         BlackListDao dao = sDaoSession.getBlackListDao();
@@ -1083,6 +1156,8 @@ public class EhDB {
                     return false;
                 if (!copyDao(sDaoSession.getGalleryTagsDao(), exportSession.getGalleryTagsDao()))
                     return false;
+                if (!copyDao(sDaoSession.getWatchLaterDao(), exportSession.getWatchLaterDao()))
+                    return false;
                 if (!upstreamCompatible) {
                     java.util.Set<Long> ids = new java.util.HashSet<>();
                     for (DownloadInfo info : sDaoSession.getDownloadsDao().loadAll()) ids.add(info.gid);
@@ -1122,6 +1197,8 @@ public class EhDB {
     private static void makeUpstreamCompatible(SQLiteDatabase db) {
         db.beginTransaction();
         try {
+            // Upstream has no watch later list.
+            WatchLaterDao.dropTable(new org.greenrobot.greendao.database.StandardDatabase(db), true);
             // Upstream has a flat label list. Keep every actual label and gallery, omit folders.
             db.execSQL("CREATE TABLE DOWNLOAD_LABELS_UPSTREAM ("
                     + "\"_id\" INTEGER PRIMARY KEY ,\"LABEL\" TEXT,\"TIME\" INTEGER NOT NULL )");
@@ -1267,6 +1344,11 @@ public class EhDB {
             List<LocalFavoriteInfo> localFavoriteInfoList = session.getLocalFavoritesDao().queryBuilder().list();
             for (LocalFavoriteInfo info : localFavoriteInfoList) {
                 putLocalFavorite(info);
+            }
+
+            // Watch later
+            for (WatchLaterInfo info : session.getWatchLaterDao().queryBuilder().list()) {
+                importWatchLater(info);
             }
 
             // Bookmarks

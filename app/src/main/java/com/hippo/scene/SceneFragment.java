@@ -127,6 +127,16 @@ public class SceneFragment extends Fragment {
         }
     }
 
+    /**
+     * Whether this scene is going away for good, so state it parked outside its saved bundle will
+     * never be restored. False across a configuration change, or when the system destroys the
+     * activity and will recreate it later.
+     */
+    protected boolean isLeavingForGood() {
+        FragmentActivity activity = getActivity();
+        return isRemoving() || activity == null || activity.isFinishing();
+    }
+
     @Override
     public void onDestroy() {
         super.onDestroy();

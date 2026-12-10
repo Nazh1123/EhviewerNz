@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A gallery list card: read progress where the download list shows it, added time bottom right.
+     Selected cards are highlighted through the activated state, as in the download list. -->
+<!-- The card sits in a frame so it can be swiped left to remove, like the history list. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+<androidx.cardview.widget.CardView
+    android:id="@+id/card"
+    style="@style/CardView.Reactive"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_margin="2dp">
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <com.hippo.ehviewer.widget.FixedThumb
+            android:id="@+id/thumb"
+            android:layout_width="@dimen/gallery_list_thumb_width"
+            android:layout_height="@dimen/gallery_list_thumb_height"
+            app:maxAspect="1.333"
+            app:minAspect="0.333" />
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/CardTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentTop="true"
+            android:layout_marginLeft="8dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginRight="8dp"
+            android:layout_toRightOf="@id/thumb" />
+
+        <TextView
+            android:id="@+id/uploader"
+            style="@style/CardMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_below="@id/title"
+            android:layout_alignLeft="@id/title"
+            android:layout_marginTop="2dp" />
+
+        <TextView
+            android:id="@+id/category"
+            style="@style/CardMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignLeft="@id/title"
+            android:layout_alignBottom="@id/thumb"
+            android:layout_marginBottom="8dp"
+            android:paddingLeft="8dp"
+            android:paddingTop="2dp"
+            android:paddingRight="8dp"
+            android:paddingBottom="2dp"
+            android:textAllCaps="true"
+            android:textColor="@android:color/white" />
+
+        <TextView
+            android:id="@+id/read_progress"
+            style="@style/ReadProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignBottom="@id/thumb"
+            android:layout_toRightOf="@id/category"
+            android:layout_marginBottom="8dp"
+            android:textDirection="ltr"
+            android:ellipsize="none"
+            android:singleLine="true"
+            android:maxLines="1"
+            android:paddingLeft="8dp"
+            android:paddingTop="2dp"
+            android:paddingRight="0dp"
+            android:paddingBottom="2dp"
+            android:textAllCaps="true" />
+
+        <com.hippo.ehviewer.widget.SimpleRatingView
+            android:id="@+id/rating"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/category"
+            android:layout_alignLeft="@id/title"
+            android:layout_marginBottom="4dp" />
+
+        <TextView
+            android:id="@+id/added_time"
+            style="@style/CardMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignBottom="@id/thumb"
+            android:layout_alignParentRight="true"
+            android:layout_marginRight="6dp"
+            android:layout_marginBottom="4dp" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/added_time"
+            android:layout_alignParentRight="true"
+            android:layout_marginRight="6dp"
+            android:divider="@drawable/spacer_x6"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:showDividers="middle">
+
+            <TextView
+                android:id="@+id/simple_language"
+                style="@style/CardMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/pages"
+                style="@style/CardMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+        </LinearLayout>
+    </RelativeLayout>
+</androidx.cardview.widget.CardView>
+
+</FrameLayout>

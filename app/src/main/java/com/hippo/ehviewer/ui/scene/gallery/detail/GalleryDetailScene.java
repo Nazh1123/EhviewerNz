@@ -27,6 +27,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Color;
+import android.graphics.Point;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -41,6 +42,8 @@ import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.util.Pair;
+import android.content.res.TypedArray;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -86,6 +89,7 @@ import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.EhDB;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
+import com.hippo.ehviewer.gallery.LocalGalleryKind;
 import com.hippo.ehviewer.gallery.ReadingHistory;
 import com.hippo.ehviewer.UrlOpener;
 import com.hippo.ehviewer.client.EhCacheKeyFactory;
@@ -150,10 +154,13 @@ import com.hippo.lib.yorozuya.IntIdGenerator;
 import com.hippo.lib.yorozuya.LayoutUtils;
 import com.hippo.lib.yorozuya.SimpleHandler;
 import com.hippo.lib.yorozuya.ViewUtils;
+import com.github.amlcurran.showcaseview.ShowcaseView;
+import com.github.amlcurran.showcaseview.SimpleShowcaseEventListener;
+import com.github.amlcurran.showcaseview.targets.PointTarget;
 import com.hippo.reveal.ViewAnimationUtils;
-import com.hippo.refreshlayout.RefreshLayout;
 import com.hippo.ripple.Ripple;
 import com.hippo.scene.Announcer;
+import com.hippo.ehviewer.ui.scene.watchlater.WatchLaterScene;
 import com.hippo.scene.SceneFragment;
 import com.hippo.scene.TransitionHelper;
 import com.hippo.text.Html;
@@ -166,6 +173,7 @@ import com.hippo.util.ReadableTime;
 import com.hippo.view.ViewTransition;
 import com.hippo.widget.AutoWrapLayout;
 import com.hippo.widget.LoadImageView;
+import com.hippo.widget.MaxSizeContainer;
 import com.hippo.widget.ObservedTextView;
 import com.hippo.widget.ProgressView;
 import com.hippo.widget.SimpleGridAutoSpanLayout;
@@ -174,7 +182,10 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.text.DateFormat;
@@ -202,6 +213,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     }
 
     private static final int REQUEST_CODE_COMMENT_GALLERY = 0;
+    private static final int REQUEST_CODE_PREVIEWS = 1;
 
     private static final int STATE_INIT = -1;
     private static final int STATE_NORMAL = 0;
@@ -219,6 +231,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     public static final String ACTION_GALLERY_INFO = "action_gallery_info";
     public static final String ACTION_DOWNLOAD_GALLERY_INFO = "action_download_gallery_info";
     public static final String ACTION_GID_TOKEN = "action_gid_token";
+    /** A {@link DownloadInfo} imported from local storage (folder, archive or album). */
+    public static final String ACTION_LOCAL_GALLERY_INFO = "action_local_gallery_info";
 
     public static final String KEY_GALLERY_INFO = "gallery_info";
     public static final String KEY_KNOWN_START_PAGE = "known_start_page";
@@ -231,6 +245,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private static final String KEY_GALLERY_DETAIL = "gallery_detail";
     private static final String KEY_OFFLINE = "offline";
     private static final String KEY_OFFLINE_ERROR = "offline_error";
+    private static final String KEY_LOCAL_SOURCE = "local_source";
     private static final String KEY_REQUEST_ID = "request_id";
     private static final String KEY_GALLERY_UPDATE_SESSION_GID = "gallery_update_session_gid";
     private static final String KEY_GALLERY_UPDATE_BUTTON_STATE = "gallery_update_button_state";
@@ -320,6 +335,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Nullable
     private TextView mShare;
     @Nullable
+    private TextView mWatchLater;
+    /** The icon shown on {@link #mWatchLater}: null before the first bind. */
+    @Nullable
+    private Boolean mShownWatchLater;
+    @Nullable
     private View mRatingGroup;
     @Nullable
     private TextView mArtist;
@@ -327,6 +347,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private TextView mSimilar;
     @Nullable
     private TextView mSearchCover;
+    private TextView mViewUpdates;
     @Nullable
     private TextView mOfflineNotice;
     // Tags
@@ -343,12 +364,17 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Nullable
     private GalleryDetailScrollView mDetailScrollView;
     @Nullable
-    private RefreshLayout mPreviewPullLayout;
+    private GalleryDetailPullToPreviewLayout mPreviewPullLayout;
     @Nullable
     private View mBackToTop;
     @Nullable
-    private View mPreviewDrawer;
-    private boolean mPreviewDrawerCommitted;
+    private GalleryDetailQuickActions mQuickActions;
+    private final GalleryDetailQuickActions.Host mQuickActionsHost = new QuickActionsHost();
+    /** A grid action picked in the previews' drawer, run once this page is shown again. */
+    private int mPendingQuickAction = -1;
+    private boolean mPendingQuickActionLongClick;
+    @Nullable
+    private ShowcaseView mShowcaseView;
     @Nullable
     private View mPreviews;
     @Nullable
@@ -403,6 +429,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private String mOfflineError;
     private OfflineGalleryDetail mOfflineDetail;
     private int mOfflineGeneration;
+    /** The imported download this page shows; null for website galleries. */
+    @Nullable
+    private DownloadInfo mLocalSource;
     @Nullable
     private GalleryVersionMetadataTask mGalleryVersionLookup;
     private long mVersionInfoTipShownForGid = -1L;
@@ -419,8 +448,14 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     private boolean mPendingUpdateLog;
     private AlertDialog mUpdateLogDialog;
     private UpdatePreview updatePreview;
+    private ParentUpdatePreview mParentUpdatePreview;
     private long mGalleryUpdateSessionGid = -1L;
     private int mGalleryUpdateButtonState = GALLERY_UPDATE_BUTTON_AVAILABLE;
+    /** Confirmed preview of the running update; it shares its time with the final record. */
+    @Nullable private GalleryUpdateRecord mRunningUpdateRecord;
+    @Nullable private GalleryUpdateManager.UpdatePlan mRunningUpdateLookupPlan;
+    private boolean mRunningUpdateLookupPending;
+    private boolean mDownloadShowsUpdating;
     private int mRequestId = IntIdGenerator.INVALID_ID;
     private int mPendingSummaryGeneration;
     private boolean mRefreshingCachedDetail;
@@ -461,6 +496,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 
         String action = args.getString(KEY_ACTION);
         mAction = action;
+        if (enterLocalGallery(args)) {
+            return;
+        }
         if (ACTION_GALLERY_INFO.equals(action)) {
             mGalleryInfo = args.getParcelable(KEY_GALLERY_INFO);
             // Add history
@@ -491,6 +529,40 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             mKnownReadProgress = Math.max(0, args.getInt(KEY_KNOWN_START_PAGE));
             mKnownPageCount = Math.max(0, args.getInt(KEY_KNOWN_PAGE_COUNT));
         }
+    }
+
+    /**
+     * Imported galleries never reach the website: they open directly in the local mode, which
+     * reuses the offline page without previews, history records or any request.
+     */
+    private boolean enterLocalGallery(Bundle args) {
+        String action = args.getString(KEY_ACTION);
+        if (!ACTION_LOCAL_GALLERY_INFO.equals(action) && !ACTION_DOWNLOAD_GALLERY_INFO.equals(action)
+                && !ACTION_GALLERY_INFO.equals(action)) {
+            return false;
+        }
+        android.os.Parcelable passed = args.getParcelable(KEY_GALLERY_INFO);
+        DownloadInfo download = passed instanceof DownloadInfo d && LocalGalleryKind.of(d) != null
+                ? d : null;
+        Context context = getEHContext();
+        if (download == null && passed instanceof GalleryInfo info && context != null) {
+            // Watch later and other lists keep a plain copy: find the import by its id. Import
+            // ids (negative, or a millisecond timestamp) never collide with website gids.
+            DownloadInfo known = EhApplication.getDownloadManager(context).getDownloadInfo(info.gid);
+            if (LocalGalleryKind.of(known) != null) download = known;
+        }
+        if (download == null) {
+            return false;
+        }
+        mLocalSource = download;
+        mDownloadInfo = download;
+        mGalleryInfo = download;
+        mOffline = true;
+        return true;
+    }
+
+    private boolean isLocalGallery() {
+        return mLocalSource != null && LocalGalleryKind.of(mLocalSource) != null;
     }
 
     @Nullable
@@ -667,6 +739,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mKnownPageCount = savedInstanceState.getInt(KEY_KNOWN_PAGE_COUNT);
         mOffline = savedInstanceState.getBoolean(KEY_OFFLINE);
         mOfflineError = savedInstanceState.getString(KEY_OFFLINE_ERROR);
+        android.os.Parcelable localSource = savedInstanceState.getParcelable(KEY_LOCAL_SOURCE);
+        if (localSource instanceof DownloadInfo download && LocalGalleryKind.of(download) != null) {
+            mLocalSource = download;
+            mDownloadInfo = download;
+            mOffline = true;
+        }
         mRequestId = savedInstanceState.getInt(KEY_REQUEST_ID);
         mRefreshingCachedDetail = savedInstanceState.getBoolean("detail_background_refresh");
         mLastAutomaticRefresh = savedInstanceState.getLong("detail_automatic_refresh_time", -1L);
@@ -704,6 +782,9 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             outState.putInt(KEY_KNOWN_PAGE_COUNT, mKnownPageCount);
         }
         outState.putString(KEY_OFFLINE_ERROR, mOfflineError);
+        if (mLocalSource != null) {
+            outState.putParcelable(KEY_LOCAL_SOURCE, mLocalSource);
+        }
         if (mGalleryUpdateSessionGid > 0L) {
             outState.putLong(KEY_GALLERY_UPDATE_SESSION_GID, mGalleryUpdateSessionGid);
             outState.putInt(KEY_GALLERY_UPDATE_BUTTON_STATE, mGalleryUpdateButtonState);
@@ -736,7 +817,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         });
         mDetailScrollView.setOnScrollChangeListener(
                 (v, scrollX, scrollY, oldScrollX, oldScrollY) -> updateBackToTopVisibility());
-        RefreshLayout previewPullLayout = (RefreshLayout) ViewUtils.$$(main, R.id.preview_pull_layout);
+        GalleryDetailPullToPreviewLayout previewPullLayout =
+                (GalleryDetailPullToPreviewLayout) ViewUtils.$$(main, R.id.preview_pull_layout);
         initPreviewPull(previewPullLayout);
         View mainView = previewPullLayout;
         View progressView = ViewUtils.$$(main, R.id.progress_view);
@@ -848,19 +930,23 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArchiver = (TextView) ViewUtils.$$(mActions, R.id.archiver);
         mRangeDownload = (TextView) ViewUtils.$$(mActions, R.id.range_download);
         mShare = (TextView) ViewUtils.$$(mActions, R.id.share);
+        mWatchLater = (TextView) ViewUtils.$$(mActions, R.id.watch_later);
         mArtist = (TextView) ViewUtils.$$(mActions, R.id.artist);
         mSimilar = (TextView) ViewUtils.$$(mActions, R.id.similar);
         mSearchCover = (TextView) ViewUtils.$$(mActions, R.id.search_cover);
+        mViewUpdates = (TextView) ViewUtils.$$(mActions, R.id.view_updates);
         Ripple.addRipple(mHeartGroup, isDarkTheme);
         Ripple.addRipple(mTorrent, isDarkTheme);
         Ripple.addRipple(mHaH, isDarkTheme);
         Ripple.addRipple(mArchiver, isDarkTheme);
         Ripple.addRipple(mRangeDownload, isDarkTheme);
         Ripple.addRipple(mShare, isDarkTheme);
+        Ripple.addRipple(mWatchLater, isDarkTheme);
         Ripple.addRipple(mRatingGroup, isDarkTheme);
         Ripple.addRipple(mArtist, isDarkTheme);
         Ripple.addRipple(mSimilar, isDarkTheme);
         Ripple.addRipple(mSearchCover, isDarkTheme);
+        Ripple.addRipple(mViewUpdates, isDarkTheme);
         mHeartGroup.setOnClickListener(this);
         mHeartGroup.setOnLongClickListener(this);
         mTorrent.setOnClickListener(this);
@@ -868,14 +954,22 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArchiver.setOnClickListener(this);
         mRangeDownload.setOnClickListener(this);
         mShare.setOnClickListener(this);
+        mWatchLater.setOnClickListener(this);
+        mWatchLater.setOnLongClickListener(this);
         mRatingGroup.setOnClickListener(this);
         mArtist.setOnClickListener(this);
         mArtist.setOnLongClickListener(this);
         mSimilar.setOnClickListener(this);
         mSearchCover.setOnClickListener(this);
+        mViewUpdates.setOnClickListener(this);
         ensureActionDrawable(context);
 
         mOfflineNotice = belowHeader.findViewById(R.id.offline_notice);
+        // Tapping the notice copies its detail: the source path of a local gallery, or why an
+        // offline page could not load the website.
+        Ripple.addRipple(mOfflineNotice, isDarkTheme);
+        mOfflineNotice.setOnClickListener(this);
+        mOfflineNotice.setClickable(isLocalGallery());
         mTags = (LinearLayout) ViewUtils.$$(belowHeader, R.id.tags);
         mNoTags = (TextView) ViewUtils.$$(mTags, R.id.no_tags);
 
@@ -915,7 +1009,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (prepareData()) {
             if (mOffline) {
                 if (mOfflineDetail != null) bindOfflineDetail();
-                else loadOfflineDetail(null);
+                else {
+                    if (isLocalGallery()) bindLocalSummary();
+                    loadOfflineDetail(null);
+                }
                 setTransitionName();
                 adjustViewVisibility(mOfflineDetail == null ? STATE_REFRESH_HEADER : STATE_NORMAL, false);
             } else if (mGalleryDetail != null) {
@@ -943,7 +1040,38 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (myUpdateDialog == null) {
             myUpdateDialog = new GalleryUpdateDialog(this, context);
         }
+        guideQuickActions();
         return view;
+    }
+
+    private void guideQuickActions() {
+        Activity activity = getActivity2();
+        if (null == activity || mShowcaseView != null || !Settings.getGuideDetailQuickActions()) {
+            return;
+        }
+
+        Display display = activity.getWindowManager().getDefaultDisplay();
+        Point point = new Point();
+        display.getSize(point);
+
+        mShowcaseView = new ShowcaseView.Builder(activity)
+                .withMaterialShowcase()
+                .setStyle(R.style.Guide)
+                .setTarget(new PointTarget(point.x, point.y / 3))
+                .blockAllTouches()
+                .setContentTitle(R.string.guide_detail_quick_actions_title)
+                .setContentText(R.string.guide_detail_quick_actions_text)
+                .replaceEndButton(R.layout.button_guide)
+                .setShowcaseEventListener(new SimpleShowcaseEventListener() {
+                    @SuppressLint("RtlHardcoded")
+                    @Override
+                    public void onShowcaseViewDidHide(ShowcaseView showcaseView) {
+                        mShowcaseView = null;
+                        ViewUtils.removeFromParent(showcaseView);
+                        Settings.putGuideDetailQuickActions(false);
+                        if (isResumed()) openDrawer(Gravity.RIGHT);
+                    }
+                }).build();
     }
 
     @Override
@@ -954,6 +1082,14 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     @Override
     public void onResume() {
         super.onResume();
+        runPendingQuickActionWhenShown();
+        // The watch later page can remove this gallery while the detail page is covered.
+        updateWatchLaterDrawable();
+        if (isLocalGallery()) {
+            // Returning from the reader changes only the progress; never rescan the source here.
+            refreshLocalProgress();
+            return;
+        }
         GalleryInfo postedInfo = getGalleryInfo();
         if (mPosted != null && postedInfo != null) {
             mPosted.setText(GalleryTimeFormatter.format(postedInfo.posted));
@@ -972,6 +1108,24 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mVersionProgressGeneration++;
         updateGalleryVersionActionsVisibility();
         maybeRefreshCachedDetail();
+    }
+
+    private void runPendingQuickActionWhenShown() {
+        View view = getView();
+        if (mPendingQuickAction < 0 || view == null) return;
+        // After the return transition has laid the page out.
+        view.post(() -> {
+            int action = mPendingQuickAction;
+            boolean longClick = mPendingQuickActionLongClick;
+            if (action < 0 || !isResumed() || getView() == null) return;
+            mPendingQuickAction = -1;
+            mPendingQuickActionLongClick = false;
+            if (longClick) {
+                mQuickActionsHost.onQuickActionLongClick(action);
+            } else {
+                onDetailQuickAction(action);
+            }
+        });
     }
 
     @Override public void onPause() {
@@ -997,9 +1151,15 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         GalleryUpdateManager.removeUpdateStateListener(this);
 
         setDrawerGestureBlocker(null);
+        if (null != mShowcaseView) {
+            ViewUtils.removeFromParent(mShowcaseView);
+            mShowcaseView = null;
+        }
         if (mPreviewPullLayout != null) {
-            mPreviewPullLayout.setOnRefreshListener(null);
-            mPreviewPullLayout.setFooterRefreshing(false);
+            mPreviewPullLayout.setOnPullToPreviewListener(null);
+            mPreviewPullLayout.setCanPullSupplier(null);
+            mPreviewPullLayout.setAllPreviewsDisplayedSupplier(null);
+            mPreviewPullLayout.reset();
             mPreviewPullLayout = null;
         }
         if (mDetailScrollView != null) {
@@ -1037,6 +1197,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mUpdateRecordLookupToken = null;
         mPendingUpdateLog = false;
         if (updatePreview != null) updatePreview.close();
+        if (mParentUpdatePreview != null) mParentUpdatePreview.close();
         if (mUpdateLogDialog != null) {
             mUpdateLogDialog.dismiss();
             mUpdateLogDialog = null;
@@ -1078,10 +1239,13 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mArchiver = null;
         mRangeDownload = null;
         mShare = null;
+        mWatchLater = null;
+        mShownWatchLater = null;
         mRatingGroup = null;
         mArtist = null;
         mSimilar = null;
         mSearchCover = null;
+        mViewUpdates = null;
 
         mOfflineNotice = null;
         mTags = null;
@@ -1149,7 +1313,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Context context = getEHContext();
         MainActivity activity = getActivity2();
 
-        if (null == context || null == activity || null == url) {
+        // An imported gallery has no website page; its gid may even look like a real one.
+        if (null == context || null == activity || null == url || isLocalGallery()) {
             return false;
         }
 
@@ -1217,6 +1382,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (mShare != null) {
             setActionDrawable(mShare, share);
         }
+        mShownWatchLater = null;
+        updateWatchLaterDrawable();
         Drawable artist = DrawableManager.getVectorDrawable(context, R.drawable.v_artist_primary_x48);
         if (mArtist != null) {
             setActionDrawable(mArtist, artist);
@@ -1228,6 +1395,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         Drawable searchCover = DrawableManager.getVectorDrawable(context, R.drawable.v_file_find_primary_x48);
         if (mSearchCover != null) {
             setActionDrawable(mSearchCover, searchCover);
+        }
+        if (mViewUpdates != null) {
+            setActionDrawable(mViewUpdates,
+                    DrawableManager.getVectorDrawable(context, R.drawable.v_view_updates_primary_x48));
         }
     }
 
@@ -1473,13 +1644,17 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 
     private void setDetailActionsEnabled(boolean enabled) {
         for (View action : new View[]{mInfo, mHeartGroup, mRatingGroup, mTorrent, mHaH, mArchiver, mRangeDownload,
-                mArtist, mSimilar, mUpdateGallery, mGalleryHistory}) {
+                mArtist, mSimilar, mUpdateGallery, mGalleryHistory, mViewUpdates}) {
             if (action != null) action.setEnabled(enabled);
         }
     }
 
     private void bindPendingVersionActions(@Nullable GalleryInfo info) {
         if (mUpdateActionGroup == null || mUpdateGallery == null || mGalleryHistory == null) return;
+        if (isLocalGallery()) {
+            setGalleryVersionActionVisibility(false, false);
+            return;
+        }
         // A version family alone does not imply a usable local version to update from.
         // Reuse the in-memory download index also used by the list; unknown stays hidden.
         Context context = getEHContext();
@@ -1541,7 +1716,58 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         return manager.findClosestOlderGalleryVersion(info.firstGid, info.gid);
     }
 
+    /** Filled while the gallery is in the watch later list, outlined otherwise. */
+    private void updateWatchLaterDrawable() {
+        Context context = getEHContext();
+        GalleryInfo info = getGalleryInfo();
+        if (mWatchLater == null || context == null || info == null) {
+            return;
+        }
+        boolean added = EhDB.containWatchLater(info.gid);
+        if (mShownWatchLater != null && mShownWatchLater == added) {
+            return;
+        }
+        mShownWatchLater = added;
+        setActionDrawable(mWatchLater, DrawableManager.getVectorDrawable(context, added
+                ? R.drawable.v_watch_later_primary_x48 : R.drawable.v_watch_later_outline_primary_x48));
+        mWatchLater.setContentDescription(getString(added
+                ? R.string.watch_later_remove : R.string.watch_later_add));
+    }
+
+    private void toggleWatchLater() {
+        Context context = getEHContext();
+        GalleryInfo info = getGalleryInfo();
+        boolean local = isLocalGallery();
+        // A website entry reopens the online detail, so it needs the token; an import reopens
+        // this local page by its download entry instead.
+        if (context == null || info == null
+                || (!local && (info.gid <= 0 || TextUtils.isEmpty(info.token)))) {
+            return;
+        }
+        boolean added = EhDB.containWatchLater(info.gid);
+        if (added) {
+            EhDB.removeWatchLater(info.gid);
+        } else {
+            EhDB.putWatchLater(local ? createLocalWatchLaterInfo(info) : info);
+        }
+        updateWatchLaterDrawable();
+        if (mQuickActions != null) mQuickActions.sync();
+        Toast.makeText(context, added ? R.string.watch_later_removed : R.string.watch_later_added,
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /** The card shows the local cover file; an archive without one shows its icon. */
+    private GalleryInfo createLocalWatchLaterInfo(GalleryInfo info) {
+        GalleryInfo entry = LocalGallerySummary.copy(info);
+        OfflineGalleryDetail local = mOfflineDetail;
+        UniFile cover = local == null ? null : local.cover != null ? local.cover : local.firstImage;
+        entry.thumb = cover != null ? cover.getUri().toString() : null;
+        entry.uploader = null;
+        return entry;
+    }
+
     private void updateFavoriteDrawable() {
+        updateWatchLaterDrawable();
         GalleryInfo info = getGalleryInfo();
         if (info == null) {
             return;
@@ -1655,7 +1881,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 
     private void refreshDetail() {
         mRefreshingCachedDetail = false;
-        if (isDetailRequestPending()) return;
+        if (isLocalGallery() || isDetailRequestPending()) return;
         mOfflineGeneration++;
         if (request()) {
             if (mOffline) {
@@ -1704,8 +1930,204 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         });
     }
 
+    /** Reads an imported gallery off the UI thread; it never falls back to the website. */
+    private void loadLocalDetail() {
+        ++mPendingSummaryGeneration;
+        Context context = getEHContext();
+        final DownloadInfo source = mLocalSource;
+        final LocalGalleryKind kind = LocalGalleryKind.of(source);
+        if (context == null || mTip == null || source == null || kind == null) return;
+        final Context app = context.getApplicationContext();
+        final long gid = source.gid;
+        final int generation = ++mOfflineGeneration;
+        EhApplication.getExecutorService(context).execute(() -> {
+            OfflineGalleryDetail local = null;
+            try {
+                // A folder sync may have refreshed the entry since this page was opened.
+                DownloadInfo current = EhApplication.getDownloadManager(app).getDownloadInfo(gid);
+                DownloadInfo info = current != null
+                        && TextUtils.equals(current.archiveUri, source.archiveUri) ? current : source;
+                local = OfflineGalleryDetail.readLocal(app, info, kind, EhDB.queryGalleryTags(gid));
+            } catch (Exception failure) {
+                android.util.Log.w("GalleryDetailScene", "Unable to read imported gallery " + gid, failure);
+            }
+            final OfflineGalleryDetail result = local;
+            handler.post(() -> {
+                if (generation != mOfflineGeneration || mTip == null || gid != getGid()) return;
+                if (result == null) {
+                    mTip.setText(R.string.no_local_gallery_files);
+                    adjustViewVisibility(STATE_FAILED, true);
+                    return;
+                }
+                mOfflineDetail = result;
+                mGalleryInfo = result.info;
+                mGalleryDetail = null;
+                bindOfflineDetail();
+                adjustViewVisibility(STATE_NORMAL, true);
+            });
+        });
+    }
+
+    /** Known list data, shown at once while a folder may still be scanned. */
+    private void bindLocalSummary() {
+        DownloadInfo source = mLocalSource;
+        LocalGalleryKind kind = LocalGalleryKind.of(source);
+        if (source == null || kind == null || mTitle == null || mThumb == null) return;
+        setOfflineVisibility(true);
+        applyLocalVisibility();
+        mOfflineNotice.setText(R.string.local_gallery_notice);
+        mTitle.setText(EhUtils.getSuitableTitle(source));
+        bindLocalKind(kind);
+        // Only a final cover may be shown before the shared-element transition captures the thumb:
+        // its image transform keeps the matrix computed for that drawable, so a placeholder icon
+        // replaced mid-animation would leave the real cover drawn at the icon's scale (cropped).
+        Bitmap listCover = kind == LocalGalleryKind.ARCHIVE && source.archiveUri != null
+                ? com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.peekArchiveThumbnail(source.archiveUri)
+                : null;
+        if (listCover != null) {
+            mThumb.load(new android.graphics.drawable.BitmapDrawable(mThumb.getResources(), listCover));
+        }
+        int pages = Math.max(source.pages, source.total);
+        setPagesText(pages > 0 ? formatReadProgress(0, pages) : "");
+        mSize.setText(null);
+        mLanguage.setText(formatImportTime(source.time));
+        mRead.setEnabled(false);
+    }
+
+    /** The uploader slot shows the download label; the category tells the kind of import. */
+    private void bindLocalKind(LocalGalleryKind kind) {
+        if (mUploader == null || mCategory == null) return;
+        mUploader.setText(getLocalLabelText());
+        mCategory.setText(com.hippo.ehviewer.ui.LocalGalleryLauncher.getCategoryText(kind));
+        mCategory.setTextColor(com.hippo.ehviewer.ui.LocalGalleryLauncher.CATEGORY_COLOR);
+    }
+
+    /** The label of the list entry now: it can be renamed or moved while this page is open. */
+    private String getLocalLabelText() {
+        DownloadInfo source = mLocalSource;
+        Context context = getEHContext();
+        DownloadInfo current = source != null && context != null
+                ? EhApplication.getDownloadManager(context).getDownloadInfo(source.gid) : null;
+        String label = current != null && TextUtils.equals(current.archiveUri, source.archiveUri)
+                ? current.label : source != null ? source.label : null;
+        return TextUtils.isEmpty(label) ? getString(R.string.default_download_label_name) : label;
+    }
+
+    private void bindLocalLabel() {
+        if (isLocalGallery() && mUploader != null) mUploader.setText(getLocalLabelText());
+    }
+
+    private void bindLocalFallbackCover(LocalGalleryKind kind, @Nullable String archiveUri) {
+        if (mThumb == null) return;
+        Bitmap archiveCover = kind == LocalGalleryKind.ARCHIVE && archiveUri != null
+                ? com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.peekArchiveThumbnail(archiveUri)
+                : null;
+        if (archiveCover != null) {
+            mThumb.load(new android.graphics.drawable.BitmapDrawable(mThumb.getResources(), archiveCover));
+        } else {
+            mThumb.load(kind == LocalGalleryKind.ARCHIVE
+                    ? R.drawable.v_archive_hh_primary_x48 : R.drawable.v_folders_import_dark_x24);
+        }
+    }
+
+    private static String formatImportTime(long time) {
+        return time <= 0 ? "" : new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+                .format(new Date(time));
+    }
+
+    /**
+     * Hides everything that needs the website page, and the previews, which local pages never
+     * offer. The action row keeps the actions that work from the title, tags and cover alone.
+     */
+    private void applyLocalVisibility() {
+        // Tags are hidden until the read shows some (bindOfflineDetail).
+        for (View view : new View[]{mDownload, mRatingGroup, mRangeDownload, mFavoredTimes, mTags,
+                mComments, mCommentsText, mPreviews, mHaveNewVersion, mArchiverDownloadProgress}) {
+            if (view != null) view.setVisibility(View.GONE);
+        }
+        for (View view : new View[]{mActions, mWatchLater, mSimilar, mArtist, mSearchCover}) {
+            if (view != null) view.setVisibility(View.VISIBLE);
+        }
+        // A single information row: import time, progress, size. It opens nothing more.
+        if (mPosted != null && mPosted.getParent() instanceof View secondRow) {
+            secondRow.setVisibility(View.GONE);
+        }
+        if (mInfo != null) {
+            View more = mInfo.findViewById(R.id.info_more_indicator);
+            if (more != null) more.setVisibility(View.GONE);
+            mInfo.setClickable(false);
+        }
+        if (mUpdateActionGroup != null && mUpdateGallery != null && mGalleryHistory != null) {
+            setGalleryVersionActionVisibility(false, false);
+        }
+        if (mPreviewPullLayout != null) mPreviewPullLayout.reset();
+    }
+
+    /** Source location, availability and whether the entry is still in the download list. */
+    private void bindLocalState() {
+        OfflineGalleryDetail local = mOfflineDetail;
+        Context context = getEHContext();
+        if (local == null || !local.isLocalGallery() || context == null
+                || mOfflineNotice == null || mRead == null) return;
+        boolean removed = mDownloadState == DownloadInfo.STATE_INVALID;
+        StringBuilder notice = new StringBuilder(getString(R.string.local_gallery_notice));
+        String location = formatLocalSource(context, local);
+        if (!TextUtils.isEmpty(location)) notice.append("\n\n").append(location);
+        if (removed) notice.append('\n').append(getString(R.string.local_gallery_removed));
+        else if (!local.sourceAvailable) notice.append('\n').append(getString(R.string.local_gallery_source_unavailable));
+        mOfflineNotice.setText(notice);
+        mOfflineNotice.setVisibility(View.VISIBLE);
+        mRead.setEnabled(local.sourceAvailable && !removed);
+        if (mQuickActions != null) mQuickActions.sync();
+    }
+
+    @Nullable
+    static String formatLocalSource(Context context, OfflineGalleryDetail local) {
+        Uri uri = local.sourceUri;
+        if (uri == null) return null;
+        String base = null;
+        if (local.localKind == LocalGalleryKind.FOLDER && "content".equals(uri.getScheme())) {
+            try {
+                base = getLocalGalleryPath(context, DocumentsContract.buildDocumentUriUsingTree(
+                        uri, DocumentsContract.getTreeDocumentId(uri)));
+            } catch (RuntimeException ignored) {
+                // Not a tree: show the stored address.
+            }
+        } else {
+            base = getLocalGalleryPath(context, uri);
+        }
+        if (TextUtils.isEmpty(base)) base = uri.toString();
+        String relative = local.sourceRelativePath;
+        return TextUtils.isEmpty(relative) ? base : base + "/" + relative;
+    }
+
+    private void refreshLocalProgress() {
+        OfflineGalleryDetail local = mOfflineDetail;
+        Context context = getEHContext();
+        if (local == null || !local.isLocalGallery() || context == null) return;
+        final long gid = local.info.gid;
+        final int pages = local.info.pages;
+        final LocalGalleryKind kind = local.localKind;
+        final int generation = mOfflineGeneration;
+        final Context app = context.getApplicationContext();
+        EhApplication.getExecutorService(context).execute(() -> {
+            int page = kind == LocalGalleryKind.ALBUM ? SpiderQueen.findStartPage(app, gid)
+                    : com.hippo.ehviewer.gallery.ImportedGalleryProgress.getStartPage(app, gid);
+            handler.post(() -> {
+                if (generation != mOfflineGeneration || mOfflineDetail != local || mPages == null) return;
+                mKnownReadProgressGid = gid;
+                mKnownReadProgress = page;
+                if (pages > 0) setPagesText(formatReadProgress(page, pages));
+            });
+        });
+    }
+
     /** Disk and database work stays off the UI thread; stale results cannot replace an online success. */
     private void loadOfflineDetail(@Nullable Exception error) {
+        if (isLocalGallery()) {
+            loadLocalDetail();
+            return;
+        }
         ++mPendingSummaryGeneration;
         Context context = getEHContext();
         if (context == null || mTip == null) return;
@@ -1762,8 +2184,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         GalleryInfo rangeInfo = getGalleryInfo();
         if (mRangeDownload != null) mRangeDownload.setVisibility(getGid() > 0
                 && rangeInfo != null && !TextUtils.isEmpty(rangeInfo.token) ? View.VISIBLE : View.GONE);
-        for (View action : new View[]{mHeartGroup, mShare, mTorrent, mArchiver, mHaH, mSearchCover}) {
-            action.setVisibility(offline ? View.GONE : View.VISIBLE);
+        // An entry opens the online detail again, so it needs the gallery token.
+        if (mWatchLater != null) mWatchLater.setVisibility(getGid() > 0
+                && rangeInfo != null && !TextUtils.isEmpty(rangeInfo.token) ? View.VISIBLE : View.GONE);
+        for (View action : new View[]{mHeartGroup, mShare, mTorrent, mArchiver, mHaH, mSearchCover,
+                mViewUpdates}) {
+            if (action != null) action.setVisibility(offline ? View.GONE : View.VISIBLE);
         }
         updateLocalActionsVisibility();
         mRatingGroup.setVisibility(Settings.getShowGalleryRating() ? View.VISIBLE : View.INVISIBLE);
@@ -1799,6 +2225,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             mThumb.unload();
             if (local.cover != null) {
                 LocalImageLoader.load(mThumb, local.cover);
+            } else if (local.isLocalGallery()) {
+                // An imported gallery's thumb is a file, a marker or nothing: never a URL.
+                bindLocalFallbackCover(local.localKind,
+                        mLocalSource != null ? mLocalSource.archiveUri : null);
             }
             else mThumb.load(EhCacheKeyFactory.getThumbKey(info.gid), info.thumb, false);
             mCoverGid = info.gid;
@@ -1809,7 +2239,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mKnownPageCount = info.pages;
         mLanguage.setText(info.language);
         mPosted.setText(GalleryTimeFormatter.format(info.posted));
-        mPages.setText(info.pages > 0 ? (local.startPage > 0 ? local.startPage + 1 : 0) + "/" + info.pages + "P"
+        setPagesText(info.pages > 0 ? (local.startPage > 0 ? local.startPage + 1 : 0) + "/" + info.pages + "P"
                 : local.previews.isEmpty() ? "" : getString(R.string.offline_gallery_local_pages, local.previews.size()));
         info.size = local.imageBytes > 0 ? getString(R.string.offline_gallery_local_size,
                 android.text.format.Formatter.formatFileSize(getEHContext(), local.imageBytes)) : null;
@@ -1821,14 +2251,29 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mRatingText.setText(ratingText);
         mRating.setRating(hasRating ? info.rating : 0);
         mOfflineNotice.setText(getString(R.string.offline_gallery_notice)
-                + (TextUtils.isEmpty(mOfflineError) ? "" : "\n" + mOfflineError));
+                + (TextUtils.isEmpty(mOfflineError) ? "" : "\n\n" + mOfflineError));
+        mOfflineNotice.setClickable(local.isLocalGallery() || !TextUtils.isEmpty(mOfflineError));
         updateDownloadText();
-        mRead.setEnabled(!local.previews.isEmpty());
+        mRead.setEnabled(local.sourceAvailable);
         bindTags(info.tags);
         if (info.tags.length == 0) mNoTags.setText(R.string.offline_gallery_no_tags);
         bindComments(null);
         mCommentsText.setText(R.string.offline_gallery_refresh);
         mGridLayout.removeAllViews();
+        if (local.isLocalGallery()) {
+            // Local galleries offer no previews: no grid, no thumbnail decoding.
+            bindLocalKind(local.localKind);
+            // Plain values: the single row shows import time, progress and size.
+            mLanguage.setText(formatImportTime(local.importTime));
+            mSize.setText(local.imageBytes > 0 ? android.text.format.Formatter.formatFileSize(
+                    getEHContext(), local.imageBytes) : null);
+            applyLocalVisibility();
+            // Tags are only saved from website responses, which imports never get: the section
+            // stays hidden unless some exist.
+            mTags.setVisibility(info.tags.length == 0 ? View.GONE : View.VISIBLE);
+            bindLocalState();
+            return;
+        }
         mGridLayout.setColumnSize(getResources().getDimensionPixelOffset(
                 Settings.getThumbSizeResId(Settings.getPreviewThumbSize())));
         mGridLayout.setPortraitSpanCount(Settings.getThumbPortraitColumns(Settings.getPreviewThumbSize()));
@@ -1882,7 +2327,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         final int pages = info.pages > 0 ? info.pages
                 : mGalleryDetail == null && mKnownReadProgressGid == gid ? mKnownPageCount : 0;
         if (pages <= 0) {
-            mPages.setText("");
+            setPagesText("");
             return;
         }
         Integer cached = SpiderQueen.peekStartPage(gid);
@@ -1893,7 +2338,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             cached = mKnownReadProgress;
         }
         if (mKnownReadProgressGid == gid) mKnownPageCount = pages;
-        mPages.setText(formatReadProgress(cached == null ? 0 : cached, pages));
+        setPagesText(formatReadProgress(cached == null ? 0 : cached, pages));
         // List-prefetched progress is authoritative for the initial display. Do not query for placeholders.
         if (mGalleryDetail == null || cached != null || mReadProgressLookupGid == gid) return;
         final int generation = ++mReadProgressGeneration;
@@ -1917,10 +2362,17 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                     mKnownReadProgressGid = gid;
                     mKnownReadProgress = startPage;
                     GalleryInfo current = getGalleryInfo();
-                    mPages.setText(formatReadProgress(startPage, current != null ? current.pages : pages));
+                    setPagesText(formatReadProgress(startPage, current != null ? current.pages : pages));
                 }
             });
         });
+    }
+
+    /** Sets the page count and read progress, also on the quick actions drawer's bottom bar. */
+    private void setPagesText(CharSequence text) {
+        if (mPages == null) return;
+        mPages.setText(text);
+        if (mQuickActions != null) mQuickActions.syncReadProgress();
     }
 
     private static String formatReadProgress(int startPage, int pages) {
@@ -2292,12 +2744,113 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (!TextUtils.isEmpty(uploader)) {
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setMode(ListUrlBuilder.MODE_NORMAL);
-            lub.setKeyword("upload:\"" + uploader.replace("\"", "\\\"") + "\"");
+            lub.setKeyword("uploader:\"" + uploader.replace("\"", "\\\"") + "\"");
             GalleryListScene.startScene(this, lub);
         }
     }
 
-    private void showTitleKeywordSearchDialog() {
+    /** Selectable entry shown at the top of the Artist long-press dialog. */
+    private static final class ArtistShortcut {
+        final String label;
+        final String value;
+        /** Search used when this is the only selected chip (keeps the Artist button's behavior). */
+        final int mode;
+        final String keyword;
+        /** Term used when combined with other selections in a normal search. */
+        final String combinedTerm;
+
+        ArtistShortcut(String label, String value, int mode, String keyword,
+                String combinedTerm) {
+            this.label = label;
+            this.value = value;
+            this.mode = mode;
+            this.keyword = keyword;
+            this.combinedTerm = combinedTerm;
+        }
+    }
+
+    @Nullable
+    private static String findFirstTag(GalleryTagGroup[] tagGroups, String... namespaces) {
+        if (tagGroups == null) {
+            return null;
+        }
+        for (String namespace : namespaces) {
+            for (GalleryTagGroup tagGroup : tagGroups) {
+                if (tagGroup != null && namespace.equalsIgnoreCase(tagGroup.groupName)
+                        && tagGroup.size() > 0) {
+                    return tagGroup.getTagAt(0);
+                }
+            }
+        }
+        return null;
+    }
+
+    private List<ArtistShortcut> buildArtistShortcuts(Context context, GalleryInfo gd) {
+        List<ArtistShortcut> shortcuts = new ArrayList<>();
+        GalleryTagGroup[] tags = getDisplayTags();
+
+        String artist = findFirstTag(tags, "artist");
+        if (!TextUtils.isEmpty(artist)) {
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.gallery_artist),
+                    artist, ListUrlBuilder.MODE_TAG, "artist:" + artist,
+                    "artist:\"" + artist + "$\""));
+        }
+
+        String coser = findFirstTag(tags, "cosplayer", "coser");
+        if (!TextUtils.isEmpty(coser)) {
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.artist_shortcut_coser),
+                    coser, ListUrlBuilder.MODE_TAG, "cosplayer:" + coser,
+                    "cosplayer:\"" + coser + "$\""));
+        }
+
+        String titleKeyword = GalleryTitleKeywordExtractor.extractArtistKeyword(gd.title);
+        if (titleKeyword != null && !titleKeyword.trim().isEmpty()) {
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.artist_shortcut_title),
+                    titleKeyword.trim(), ListUrlBuilder.MODE_NORMAL, titleKeyword,
+                    buildTitleKeywordSearchQuery(titleKeyword.trim())));
+        }
+
+        String uploader = gd.uploader != null ? gd.uploader.trim() : null;
+        if (!TextUtils.isEmpty(uploader)) {
+            String uploaderTerm = "uploader:\"" + uploader.replace("\"", "\\\"") + "\"";
+            shortcuts.add(new ArtistShortcut(context.getString(R.string.key_uploader),
+                    uploader, ListUrlBuilder.MODE_NORMAL, uploaderTerm, uploaderTerm));
+        }
+        return shortcuts;
+    }
+
+    private static List<Chip> addArtistShortcutRows(ViewGroup container,
+            List<ArtistShortcut> shortcuts) {
+        Context context = container.getContext();
+        LayoutInflater inflater = LayoutInflater.from(context);
+        int firstRowSpacing = LayoutUtils.dp2pix(context, 2);
+        int rowSpacing = LayoutUtils.dp2pix(context, 8);
+        List<Chip> chips = new ArrayList<>();
+        for (ArtistShortcut shortcut : shortcuts) {
+            View row = inflater.inflate(R.layout.item_artist_shortcut_row, container, false);
+            ((ViewGroup.MarginLayoutParams) row.getLayoutParams()).topMargin =
+                    container.getChildCount() == 0 ? firstRowSpacing : rowSpacing;
+            ((TextView) row.findViewById(R.id.artist_shortcut_label)).setText(shortcut.label);
+            Chip chip = row.findViewById(R.id.artist_shortcut_value);
+            chip.setText(shortcut.value);
+            chip.setTag(shortcut);
+            chips.add(chip);
+            container.addView(row);
+        }
+        return chips;
+    }
+
+    private static List<ArtistShortcut> getCheckedShortcuts(List<Chip> chips) {
+        List<ArtistShortcut> checked = new ArrayList<>();
+        for (Chip chip : chips) {
+            if (chip.isChecked()) {
+                checked.add((ArtistShortcut) chip.getTag());
+            }
+        }
+        return checked;
+    }
+
+    private void showTitleKeywordSearchDialog(boolean withArtistShortcuts) {
         Context context = getEHContext();
         GalleryInfo galleryDetail = getDisplayInfo();
         if (context == null || galleryDetail == null) {
@@ -2308,13 +2861,27 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 GalleryTitleKeywordExtractor.extractSearchTokens(galleryDetail.title);
         List<GalleryTitleKeywordExtractor.SearchToken> japaneseCandidates =
                 GalleryTitleKeywordExtractor.extractSearchTokens(galleryDetail.titleJpn);
-        if (candidates.isEmpty() && japaneseCandidates.isEmpty()) {
+        List<ArtistShortcut> shortcuts = withArtistShortcuts
+                ? buildArtistShortcuts(context, galleryDetail) : new ArrayList<>();
+        boolean hasTitleCandidates = !candidates.isEmpty() || !japaneseCandidates.isEmpty();
+        if (!hasTitleCandidates && shortcuts.isEmpty()) {
             showTip(R.string.title_keyword_search_empty, LENGTH_SHORT);
             return;
         }
 
         View content = LayoutInflater.from(context)
                 .inflate(R.layout.dialog_title_keyword_selection, null);
+        // Cap the content height; anything taller scrolls inside the dialog.
+        int screenHeight = context.getResources().getDisplayMetrics().heightPixels;
+        ((MaxSizeContainer) content).setMaxHeight(Math.min(
+                (int) (screenHeight * 0.55f), LayoutUtils.dp2pix(context, 480)));
+
+        ViewGroup shortcutSection = content.findViewById(R.id.artist_shortcut_section);
+        List<Chip> shortcutChips = addArtistShortcutRows(shortcutSection, shortcuts);
+        shortcutSection.setVisibility(shortcuts.isEmpty() ? View.GONE : View.VISIBLE);
+        content.findViewById(R.id.artist_shortcut_divider).setVisibility(
+                shortcuts.isEmpty() || !hasTitleCandidates ? View.GONE : View.VISIBLE);
+
         ChipGroup chipGroup = content.findViewById(R.id.title_keyword_group);
         ChipGroup japaneseChipGroup = content.findViewById(R.id.title_keyword_jpn_group);
         chipGroup.setTag(galleryDetail.title);
@@ -2348,32 +2915,58 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             Button copyButton = dialog.getButton(DialogInterface.BUTTON_NEGATIVE);
             searchButton.setEnabled(false);
             copyButton.setEnabled(false);
-            ChipGroup.OnCheckedStateChangeListener selectionListener = (group, checkedIds) -> {
+            Runnable updateButtons = () -> {
                 boolean hasSelection = !chipGroup.getCheckedChipIds().isEmpty()
-                        || !japaneseChipGroup.getCheckedChipIds().isEmpty();
+                        || !japaneseChipGroup.getCheckedChipIds().isEmpty()
+                        || !getCheckedShortcuts(shortcutChips).isEmpty();
                 searchButton.setEnabled(hasSelection);
                 copyButton.setEnabled(hasSelection);
             };
+            ChipGroup.OnCheckedStateChangeListener selectionListener =
+                    (group, checkedIds) -> updateButtons.run();
             chipGroup.setOnCheckedStateChangeListener(selectionListener);
             japaneseChipGroup.setOnCheckedStateChangeListener(selectionListener);
+            for (Chip chip : shortcutChips) {
+                chip.setOnCheckedChangeListener((button, isChecked) -> updateButtons.run());
+            }
             copyButton.setOnClickListener(button -> {
-                String selected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
-                if (selected.isEmpty()) {
+                List<String> parts = new ArrayList<>();
+                for (ArtistShortcut shortcut : getCheckedShortcuts(shortcutChips)) {
+                    parts.add(shortcut.value);
+                }
+                String titleSelected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
+                if (!titleSelected.isEmpty()) {
+                    parts.add(titleSelected);
+                }
+                if (parts.isEmpty()) {
                     return;
                 }
-                ClipboardUtil.copyText(selected);
+                ClipboardUtil.copyText(TextUtils.join(" ", parts));
                 showTip(R.string.copied_to_clipboard, LENGTH_SHORT);
                 dialog.dismiss();
             });
             searchButton.setOnClickListener(button -> {
-                String selected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
-                if (selected.isEmpty()) {
-                    return;
-                }
-
+                List<ArtistShortcut> checkedShortcuts = getCheckedShortcuts(shortcutChips);
+                String titleSelected = getSelectedTitleKeywords(chipGroup, japaneseChipGroup);
                 ListUrlBuilder lub = new ListUrlBuilder();
-                lub.setMode(ListUrlBuilder.MODE_NORMAL);
-                lub.setKeyword(buildTitleKeywordSearchQuery(selected));
+                if (checkedShortcuts.size() == 1 && titleSelected.isEmpty()) {
+                    // A single shortcut searches exactly like the Artist button's fallback.
+                    lub.setMode(checkedShortcuts.get(0).mode);
+                    lub.setKeyword(checkedShortcuts.get(0).keyword);
+                } else {
+                    List<String> terms = new ArrayList<>();
+                    for (ArtistShortcut shortcut : checkedShortcuts) {
+                        terms.add(shortcut.combinedTerm);
+                    }
+                    if (!titleSelected.isEmpty()) {
+                        terms.add(buildTitleKeywordSearchQuery(titleSelected));
+                    }
+                    if (terms.isEmpty()) {
+                        return;
+                    }
+                    lub.setMode(ListUrlBuilder.MODE_NORMAL);
+                    lub.setKeyword(TextUtils.join(" ", terms));
+                }
                 dialog.dismiss();
                 GalleryListScene.startScene(this, lub);
             });
@@ -2479,78 +3072,208 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
     }
 
+    /** The detail buttons, as the quick actions drawer shows them. */
+    private final class QuickActionsHost implements GalleryDetailQuickActions.Host {
+        @Override
+        public void onQuickAction(int action) {
+            onDetailQuickAction(action);
+        }
+
+        @Override
+        public boolean isQuickActionLongClickable(int action) {
+            View source = getQuickActionSource(action);
+            return source != null && source.isEnabled() && source.isLongClickable();
+        }
+
+        @Override
+        public boolean onQuickActionLongClick(int action) {
+            if (!isQuickActionLongClickable(action)) return false;
+            closeDrawer(Gravity.RIGHT);
+            onLongClick(getQuickActionSource(action));
+            return true;
+        }
+
+        @Override
+        public boolean isQuickActionVisible(int action) {
+            return isDetailQuickActionVisible(action);
+        }
+
+        @Nullable
+        @Override
+        public CharSequence getQuickActionText(int action) {
+            View source = action == GalleryDetailQuickActions.FAVORITE
+                    ? (mHeart != null && mHeart.getVisibility() == View.VISIBLE ? mHeart : mHeartOutline)
+                    : getQuickActionSource(action);
+            return source instanceof TextView text ? text.getText() : null;
+        }
+
+        @Override
+        public boolean isQuickActionEnabled(int action) {
+            View source = getQuickActionSource(action);
+            return source == null || source.isEnabled();
+        }
+
+        @Override
+        public boolean isFavorited() {
+            return mHeart != null && mHeart.getVisibility() == View.VISIBLE;
+        }
+
+        @Override
+        public boolean isInWatchLater() {
+            return Boolean.TRUE.equals(mShownWatchLater);
+        }
+
+        @Nullable
+        @Override
+        public CharSequence getReadProgressText() {
+            return mPages != null ? mPages.getText() : null;
+        }
+    }
+
     @Override
     public View onCreateDrawerView(LayoutInflater inflater, @Nullable ViewGroup container,
                                    @Nullable Bundle savedInstanceState) {
-        // No preview grid, adapter, or image request exists during the drawer gesture.
-        mPreviewDrawer = inflater.inflate(R.layout.scene_toolbar, container, false);
-        Toolbar toolbar = mPreviewDrawer.findViewById(R.id.toolbar);
-        toolbar.setTitle(R.string.gallery_previews);
-        toolbar.setNavigationIcon(R.drawable.v_arrow_left_dark_x24);
-        toolbar.setNavigationOnClickListener(v -> closeDrawer(Gravity.RIGHT));
-        mPreviewDrawerCommitted = false;
-        return mPreviewDrawer;
+        mQuickActions = new GalleryDetailQuickActions(mQuickActionsHost);
+        return mQuickActions.create(inflater.getContext());
     }
 
     @Override
-    public boolean isDrawerFullWidth() {
-        return true;
+    public int getDrawerFixedWidth() {
+        Context context = getEHContext();
+        return context != null ? GalleryDetailQuickActions.getWidth(context) : 0;
     }
 
     @Override
-    public void onDrawerOpened() {
-        View drawer = mPreviewDrawer;
-        if (drawer == null || mPreviewDrawerCommitted) return;
-        // Leave the drawer's completion callback before changing the scene hierarchy.
-        drawer.post(() -> {
-            MainActivity activity = getActivity2();
-            if (mPreviewDrawer != drawer || mPreviewDrawerCommitted || activity == null
-                    || activity.getTopScene() != this || !isResumed()) return;
-            if (mOffline && mOfflineDetail != null ? mOfflineDetail.previews.isEmpty()
-                    : mGalleryDetail == null) {
-                closeDrawer(Gravity.RIGHT);
-                return;
-            }
-            mPreviewDrawerCommitted = true;
-            boolean jumpToNewContent = mDetailScrollView != null
-                    && mDetailScrollView.canJumpToNewContent()
-                    && Settings.getGalleryPreviewImmediateJump();
-            openGalleryPreviews(jumpToNewContent, true);
-        });
+    public void onRightDrawerSlide(float percent) {
+        if (mQuickActions != null) mQuickActions.onDrawerSlide(percent);
     }
 
     @Override
     public void onDestroyDrawerView() {
-        mPreviewDrawer = null;
-        mPreviewDrawerCommitted = false;
+        mQuickActions = null;
         super.onDestroyDrawerView();
     }
 
-    private void initPreviewPull(RefreshLayout refreshLayout) {
-        mPreviewPullLayout = refreshLayout;
-        if (refreshLayout instanceof GalleryDetailRefreshLayout detailRefreshLayout) {
-            detailRefreshLayout.setAllPreviewsDisplayedSupplier(() ->
-                    mOffline && mOfflineDetail != null
-                            ? !mOfflineDetail.previews.isEmpty() && mOfflineDetail.previews.size() <= 27
-                            : mGalleryDetail != null && mGalleryDetail.previewPages == 1);
-        }
-        refreshLayout.setFooterColorSchemeResources(
-                R.color.loading_indicator_red,
-                R.color.loading_indicator_blue,
-                R.color.loading_indicator_green,
-                R.color.loading_indicator_orange);
-        refreshLayout.setOnRefreshListener(new RefreshLayout.OnRefreshListener() {
-            @Override
-            public void onHeaderRefresh() {
-                refreshLayout.setHeaderRefreshing(false);
-            }
+    @Nullable
+    private View getQuickActionSource(int action) {
+        return switch (action) {
+            case GalleryDetailQuickActions.DOWNLOAD -> mDownload;
+            case GalleryDetailQuickActions.READ -> mRead;
+            case GalleryDetailQuickActions.UPDATE -> mUpdateGallery;
+            case GalleryDetailQuickActions.UPDATE_HISTORY -> mGalleryHistory;
+            case GalleryDetailQuickActions.FAVORITE -> mHeartGroup;
+            case GalleryDetailQuickActions.RATE -> mRatingGroup;
+            case GalleryDetailQuickActions.SHARE -> mShare;
+            case GalleryDetailQuickActions.WATCH_LATER -> mWatchLater;
+            case GalleryDetailQuickActions.SIMILAR -> mSimilar;
+            case GalleryDetailQuickActions.ARTIST -> mArtist;
+            case GalleryDetailQuickActions.TORRENT -> mTorrent;
+            case GalleryDetailQuickActions.ARCHIVER -> mArchiver;
+            case GalleryDetailQuickActions.RANGE_DOWNLOAD -> mRangeDownload;
+            case GalleryDetailQuickActions.VIEW_UPDATES -> mViewUpdates;
+            case GalleryDetailQuickActions.HAH -> mHaH;
+            case GalleryDetailQuickActions.SEARCH_COVER -> mSearchCover;
+            default -> null;
+        };
+    }
 
-            @Override
-            public void onFooterRefresh() {
-                refreshLayout.setFooterRefreshing(false);
+    private boolean isDetailQuickActionVisible(int action) {
+        switch (action) {
+            case GalleryDetailQuickActions.BACK_TO_TOP:
+                return true;
+            case GalleryDetailQuickActions.REFRESH:
+                return !isLocalGallery();
+            case GalleryDetailQuickActions.SUPER_RESOLUTION:
+            case GalleryDetailQuickActions.TRANSLATE:
+                return hasLocalDownloadState();
+            case GalleryDetailQuickActions.PREVIEWS:
+                return canOpenGalleryPreviews();
+            case GalleryDetailQuickActions.UPDATE:
+            case GalleryDetailQuickActions.UPDATE_HISTORY:
+                if (mUpdateActionGroup == null || mUpdateActionGroup.getVisibility() != View.VISIBLE) {
+                    return false;
+                }
+                // Fall through to the button itself.
+            default:
+                View source = getQuickActionSource(action);
+                return source != null && source.getVisibility() == View.VISIBLE;
+        }
+    }
+
+    private void onDetailQuickAction(int action) {
+        closeDrawer(Gravity.RIGHT);
+        switch (action) {
+            case GalleryDetailQuickActions.BACK_TO_TOP:
+                if (mDetailScrollView != null) mDetailScrollView.smoothScrollTo(0, 0);
+                break;
+            case GalleryDetailQuickActions.REFRESH:
+                refreshDetail();
+                break;
+            case GalleryDetailQuickActions.SUPER_RESOLUTION:
+                processLocalGallery(true);
+                break;
+            case GalleryDetailQuickActions.TRANSLATE:
+                processLocalGallery(false);
+                break;
+            case GalleryDetailQuickActions.PREVIEWS:
                 openGalleryPreviews(Settings.getGalleryPreviewImmediateJump());
-            }
-        });
+                break;
+            default:
+                View source = getQuickActionSource(action);
+                if (source != null && source.isEnabled()) onClick(source);
+                break;
+        }
+    }
+
+    /** Also gates the bottom pull and the side drawer push that open the previews. */
+    private boolean canOpenGalleryPreviews() {
+        if (isLocalGallery()) return false;
+        return mOffline && mOfflineDetail != null ? !mOfflineDetail.previews.isEmpty()
+                : mGalleryDetail != null;
+    }
+
+    @Nullable
+    @Override
+    public View onCreateDrawerPushPanel(LayoutInflater inflater, ViewGroup parent) {
+        if (!canOpenGalleryPreviews()) return null;
+        // Only the destination's toolbar follows the drag; no preview grid or image request yet.
+        View panel = inflater.inflate(R.layout.scene_toolbar, parent, false);
+        TypedArray a = panel.getContext().obtainStyledAttributes(
+                new int[]{android.R.attr.windowBackground});
+        try {
+            panel.setBackground(a.getDrawable(0));
+        } finally {
+            a.recycle();
+        }
+        Toolbar toolbar = panel.findViewById(R.id.toolbar);
+        toolbar.setTitle(R.string.gallery_previews);
+        toolbar.setNavigationIcon(R.drawable.v_arrow_left_dark_x24);
+        return panel;
+    }
+
+    @Override
+    public boolean onDrawerPushCommitted() {
+        MainActivity activity = getActivity2();
+        if (activity == null || activity.getTopScene() != this || !isResumed()
+                || !canOpenGalleryPreviews()) {
+            return false;
+        }
+        boolean jumpToNewContent = mDetailScrollView != null
+                && mDetailScrollView.canJumpToNewContent()
+                && Settings.getGalleryPreviewImmediateJump();
+        openGalleryPreviews(jumpToNewContent, true);
+        return true;
+    }
+
+    private void initPreviewPull(GalleryDetailPullToPreviewLayout pullLayout) {
+        mPreviewPullLayout = pullLayout;
+        pullLayout.setCanPullSupplier(this::canOpenGalleryPreviews);
+        pullLayout.setAllPreviewsDisplayedSupplier(() ->
+                mOffline && mOfflineDetail != null
+                        ? !mOfflineDetail.previews.isEmpty() && mOfflineDetail.previews.size() <= 27
+                        : mGalleryDetail != null && mGalleryDetail.previewPages == 1);
+        pullLayout.setOnPullToPreviewListener(() ->
+                openGalleryPreviews(Settings.getGalleryPreviewImmediateJump()));
     }
 
     private void openGalleryPreviews(boolean jumpToNewContent) {
@@ -2558,14 +3281,13 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
     }
 
     private void openGalleryPreviews(boolean jumpToNewContent, boolean fromDrawer) {
+        if (!canOpenGalleryPreviews()) return;
         if (mOffline && mOfflineDetail != null) {
             if (mOfflineDetail.previews.isEmpty()) return;
             Bundle args = new Bundle();
             args.putParcelable(GalleryPreviewsScene.KEY_GALLERY_INFO, mOfflineDetail.info);
             args.putString(GalleryPreviewsScene.KEY_LOCAL_DIRECTORY, mOfflineDetail.directory.getUri().toString());
-            Announcer announcer = new Announcer(GalleryPreviewsScene.class).setArgs(args);
-            if (fromDrawer) announcer.setTranHelper(new OpenGalleryPreviewsFromDrawer());
-            startScene(announcer);
+            startGalleryPreviews(args, fromDrawer);
             return;
         }
         if (mGalleryDetail == null) {
@@ -2577,7 +3299,15 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (jumpToNewContent && mGalleryDetail.previewPages > 1) {
             args.putInt(GalleryPreviewsScene.KEY_INITIAL_PAGE, 1);
         }
-        Announcer announcer = new Announcer(GalleryPreviewsScene.class).setArgs(args);
+        startGalleryPreviews(args, fromDrawer);
+    }
+
+    /** The previews show this page's quick actions and may return one of them to run here. */
+    private void startGalleryPreviews(Bundle args, boolean fromDrawer) {
+        args.putBundle(GalleryPreviewsQuickActions.KEY_SNAPSHOT,
+                GalleryDetailQuickActions.snapshot(mQuickActionsHost));
+        Announcer announcer = new Announcer(GalleryPreviewsScene.class).setArgs(args)
+                .setRequestCode(this, REQUEST_CODE_PREVIEWS);
         if (fromDrawer) {
             announcer.setTranHelper(new OpenGalleryPreviewsFromDrawer());
         }
@@ -2601,7 +3331,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
         }
 
-        if ((v == mInfo || v == mHaH || v == mArchiver || v == mUpdateGallery || v == mGalleryHistory)
+        if ((v == mInfo || v == mHaH || v == mArchiver || v == mUpdateGallery || v == mGalleryHistory
+                || v == mViewUpdates)
                 && !mOffline && awaitDetail(v.getId(), () -> onClick(v))) {
             return;
         }
@@ -2616,12 +3347,18 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             return;
         }
 
+        if (isLocalGallery() && onLocalGalleryClick(v)) {
+            return;
+        }
+
         if (mTip == v) {
             if (request()) {
                 adjustViewVisibility(STATE_REFRESH, true);
             }
         } else if (mThumb == v) {
             showCoverImageDialog();
+        } else if (mOfflineNotice == v) {
+            copyOfflineError();
         } else if (mOtherActions == v) {
             ensurePopMenu();
             if (mPopupMenu != null) {
@@ -2645,6 +3382,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             ListUrlBuilder lub = new ListUrlBuilder();
             lub.setCategory(category);
             GalleryListScene.startScene(this, lub);
+        } else if (mViewUpdates == v) {
+            showParentUpdatePreview();
         } else if (mRangeDownload == v) {
             GalleryInfo info = getGalleryInfo();
             if (info != null) com.hippo.ehviewer.ui.RangeDownloadDialog.show(mContext, info,
@@ -2657,6 +3396,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
             myUpdateDialog.showSelectDialog(mGalleryDetail);
         } else if (mUpdateGallery == v) {
+            if (isGalleryUpdateRunning()) {
+                readRunningUpdate();
+                return;
+            }
             if (mGalleryUpdateRecord != null && mGalleryDetail != null
                     && mGalleryUpdateRecord.targetGid == mGalleryDetail.gid
                     && !mGalleryUpdateRecord.isFailure()
@@ -2674,6 +3417,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 updatePreview.check();
             }
         } else if (mGalleryHistory == v) {
+            if (isGalleryUpdateRunning()) {
+                showRunningUpdatePreview();
+                return;
+            }
             if (mGalleryUpdateRecord != null && mGalleryDetail != null
                     && mGalleryUpdateRecord.targetGid == mGalleryDetail.gid
                     && (mGalleryUpdateRecord.isFailure()
@@ -2729,6 +3476,8 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 // Update UI
                 updateFavoriteDrawable();
             }
+        } else if (mWatchLater == v) {
+            toggleWatchLater();
         } else if (mShare == v) {
             String url = getGalleryDetailUrl();
             if (url != null) {
@@ -2827,6 +3576,120 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 intent.putExtra(GalleryActivity.KEY_PAGE, index);
                 startActivity(intent);
             }
+        }
+    }
+
+    /** Clicks that would search or open the website do something local, or nothing. */
+    private boolean onLocalGalleryClick(View v) {
+        if (mTip == v) {
+            loadOfflineDetail(null);
+            adjustViewVisibility(STATE_REFRESH, true);
+            return true;
+        }
+        if (mRead == v) {
+            readLocalGallery();
+            return true;
+        }
+        if (mSearchCover == v) {
+            searchLocalCover();
+            return true;
+        }
+        if (mOfflineNotice == v) {
+            copyLocalSourcePath();
+            return true;
+        }
+        // The information row has nothing more to show; the source is in the notice.
+        return mInfo == v || mUploader == v || mCategory == v || mDownload == v || mComments == v
+                || mPreviews == v;
+    }
+
+    private void readLocalGallery() {
+        DownloadInfo source = mLocalSource;
+        Context context = getEHContext();
+        if (source == null || context == null) return;
+        // Prefer the list's current entry: a folder sync may have changed its page count.
+        DownloadInfo current = EhApplication.getDownloadManager(context).getDownloadInfo(source.gid);
+        if (current == null || !TextUtils.equals(current.archiveUri, source.archiveUri)) {
+            showNoLocalGalleryFiles();
+            return;
+        }
+        Intent intent = com.hippo.ehviewer.ui.LocalGalleryLauncher.createReadIntent(
+                context, current, ReadingHistory.DETAIL);
+        if (intent != null) startActivity(intent);
+    }
+
+    /**
+     * Searches by the imported cover. The website cover cache has nothing for an import, so the
+     * local cover (or the archive cover the list extracted) is reduced into a temporary file.
+     */
+    private void searchLocalCover() {
+        Context context = getEHContext();
+        OfflineGalleryDetail local = mOfflineDetail;
+        if (context == null || local == null) {
+            showTip(R.string.please_wait, LENGTH_SHORT);
+            return;
+        }
+        final UniFile cover = local.cover != null ? local.cover : local.firstImage;
+        final Bitmap archiveCover = cover == null && mLocalSource != null
+                && local.localKind == LocalGalleryKind.ARCHIVE && mLocalSource.archiveUri != null
+                ? com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter.peekArchiveThumbnail(mLocalSource.archiveUri)
+                : null;
+        if (cover == null && archiveCover == null) {
+            showTip(R.string.no_local_gallery_files, LENGTH_SHORT);
+            return;
+        }
+        final long gid = getGid();
+        EhApplication.getExecutorService(context).execute(() -> {
+            File image = writeSearchImage(cover, archiveCover);
+            handler.post(() -> {
+                if (!isAdded() || getGid() != gid) return;
+                if (image == null) {
+                    showTip(R.string.no_local_gallery_files, LENGTH_SHORT);
+                    return;
+                }
+                ListUrlBuilder lub = new ListUrlBuilder();
+                lub.setMode(ListUrlBuilder.MODE_IMAGE_SEARCH);
+                lub.setImagePath(image.getPath());
+                lub.setUseSimilarityScan(true);
+                lub.setShowExpunged(true);
+                GalleryListScene.startScene(this, lub);
+            });
+        });
+    }
+
+    /** At most 1280px on the long side: enough for a similarity scan, small enough to upload. */
+    @Nullable
+    private static File writeSearchImage(@Nullable UniFile cover, @Nullable Bitmap decoded) {
+        File temp = AppConfig.createTempFile();
+        if (temp == null) return null;
+        Bitmap bitmap = decoded;
+        boolean owned = false;
+        try {
+            if (bitmap == null && cover != null) {
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                try (InputStream stream = cover.openInputStream()) {
+                    BitmapFactory.decodeStream(stream, null, options);
+                }
+                if (options.outWidth <= 0 || options.outHeight <= 0) return null;
+                options.inSampleSize = 1;
+                while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1280) {
+                    options.inSampleSize *= 2;
+                }
+                options.inJustDecodeBounds = false;
+                try (InputStream stream = cover.openInputStream()) {
+                    bitmap = BitmapFactory.decodeStream(stream, null, options);
+                }
+                owned = true;
+            }
+            if (bitmap == null) return null;
+            try (OutputStream out = new FileOutputStream(temp)) {
+                return bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out) ? temp : null;
+            }
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            return null;
+        } finally {
+            if (owned && bitmap != null) bitmap.recycle();
         }
     }
 
@@ -2951,9 +3814,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
 
         if (mUploader == v) {
-            showFilterUploaderDialog();
+            // The uploader of an imported gallery is its kind, not a website user.
+            if (!isLocalGallery()) showFilterUploaderDialog();
         } else if (mArtist == v || mTitle == v) {
-            showTitleKeywordSearchDialog();
+            showTitleKeywordSearchDialog(mArtist == v);
             return true;
         } else if (mDownload == v) {
 //            GalleryInfo galleryInfo = getGalleryInfo();
@@ -2961,6 +3825,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 //                CommonOperations.startDownload(activity, galleryInfo, true);
 //            }
             onDownload();
+            return true;
+        } else if (mWatchLater == v) {
+            // Tapping adds or removes the gallery; holding opens the list.
+            startScene(new Announcer(WatchLaterScene.class));
             return true;
         } else if (v == mHeartGroup) {
             GalleryInfo info = getGalleryInfo();
@@ -2993,7 +3861,13 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
         GalleryInfo galleryInfo = getGalleryInfo();
         if (galleryInfo != null) {
-            if (EhApplication.getDownloadManager(mContext).getDownloadState(galleryInfo.gid) == DownloadInfo.STATE_INVALID) {
+            int state = EhApplication.getDownloadManager(mContext).getDownloadState(galleryInfo.gid);
+            if (state == DownloadInfo.STATE_INVALID && isGalleryUpdateRunning()) {
+                // The update is still preparing its download; a plain download would compete with it.
+                showTip(R.string.gallery_update_preview_loading, LENGTH_SHORT);
+                return;
+            }
+            if (state == DownloadInfo.STATE_INVALID) {
                 CommonOperations.startDownload(activity, galleryInfo, false);
             } else {
                 DownloadRemovalDialog.show(mContext, galleryInfo,
@@ -3027,6 +3901,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                     R.id.action_enhance_local_gallery, R.id.action_translate_local_gallery}) {
                 mPopupMenu.getMenu().findItem(id).setVisible(visible);
             }
+            // An imported gallery has no website page to open or refresh.
+            boolean online = !isLocalGallery();
+            mPopupMenu.getMenu().findItem(R.id.action_open_in_other_app).setVisible(online);
+            mPopupMenu.getMenu().findItem(R.id.action_refresh).setVisible(online);
         }
     }
 
@@ -3039,6 +3917,17 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
         if (!hasLocalDownloadState()) {
             showNoLocalGalleryFiles();
+            return;
+        }
+
+        OfflineGalleryDetail imported = mOfflineDetail;
+        if (isLocalGallery() && LocalGalleryKind.of(mLocalSource) != LocalGalleryKind.ALBUM) {
+            // Folders and archives live outside the download directory.
+            if (imported == null) {
+                showTip(R.string.please_wait, LENGTH_SHORT);
+            } else {
+                handleImportedGalleryAction(context, imported, action);
+            }
             return;
         }
 
@@ -3070,6 +3959,30 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 }
             });
         });
+    }
+
+    private void handleImportedGalleryAction(Context context, OfflineGalleryDetail local, int action) {
+        switch (action) {
+            case LOCAL_ACTION_OPEN_IMAGE:
+                if (local.firstImage == null || !local.sourceAvailable) showNoLocalGalleryFiles();
+                else openLocalGalleryImage(local.firstImage);
+                break;
+            case LOCAL_ACTION_COPY_PATH:
+                copyLocalSourcePath(context, local);
+                break;
+            case LOCAL_ACTION_VIEW_SIZE:
+                if (!local.sourceAvailable) {
+                    showNoLocalGalleryFiles();
+                    break;
+                }
+                new AlertDialog.Builder(context)
+                        .setTitle(R.string.view_local_gallery_size)
+                        .setMessage(getString(R.string.local_gallery_size_message,
+                                android.text.format.Formatter.formatFileSize(context, local.imageBytes)))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+                break;
+        }
     }
 
     private void processLocalGallery(boolean enhance) {
@@ -3231,6 +4144,31 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
     }
 
+    private void copyOfflineError() {
+        Context context = getEHContext();
+        if (context == null || TextUtils.isEmpty(mOfflineError)) return;
+        ClipboardUtil.copyText(mOfflineError);
+        Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show();
+    }
+
+    private void copyLocalSourcePath() {
+        Context context = getEHContext();
+        OfflineGalleryDetail local = mOfflineDetail;
+        if (context != null && local != null && local.isLocalGallery()) {
+            copyLocalSourcePath(context, local);
+        }
+    }
+
+    private static void copyLocalSourcePath(Context context, OfflineGalleryDetail local) {
+        String path = formatLocalSource(context, local);
+        if (TextUtils.isEmpty(path)) {
+            Toast.makeText(context, R.string.cannot_get_local_gallery_path, Toast.LENGTH_SHORT).show();
+        } else {
+            ClipboardUtil.copyText(path);
+            Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void copyLocalGalleryPath(UniFile directory) {
         Context context = getEHContext();
         if (context == null) {
@@ -3322,12 +4260,20 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             }
             mGalleryDetail.comments = comments;
             bindComments(comments.comments);
+        } else if (requestCode == REQUEST_CODE_PREVIEWS) {
+            // This page is not shown yet; run the action once it is.
+            int action = resultCode == RESULT_OK && data != null
+                    ? data.getInt(GalleryPreviewsQuickActions.KEY_ACTION, -1) : -1;
+            mPendingQuickAction = GalleryDetailQuickActions.isAction(action) ? action : -1;
+            mPendingQuickActionLongClick = mPendingQuickAction >= 0
+                    && data.getBoolean(GalleryPreviewsQuickActions.KEY_LONG_CLICK);
         } else {
             super.onSceneResult(requestCode, resultCode, data);
         }
     }
 
     private void updateDownloadText() {
+        mDownloadShowsUpdating = false;
         if (mDownload != null && com.hippo.ehviewer.download.GalleryDownloadRangeStore.isRange(getGid())
                 && mDownloadState == DownloadInfo.STATE_FINISH) {
             mDownload.setText(R.string.range_downloaded);
@@ -3341,6 +4287,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         if (mOffline && !com.hippo.ehviewer.download.GalleryDownloadRangeStore.isRange(getGid())) {
             mDownload.setText(isDetailRequestPending() ? R.string.offline_gallery_refreshing : R.string.refresh);
             mDownload.setEnabled(!isDetailRequestPending());
+            return;
+        }
+        if (isGalleryUpdateRunning()) {
+            mDownload.setText(R.string.gallery_update_state_updating);
+            mDownloadShowsUpdating = true;
             return;
         }
         switch (mDownloadState) {
@@ -3380,18 +4331,35 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
 
         updateGalleryVersionActionsVisibility();
+        // The entry may have moved to another label.
+        bindLocalLabel();
         int downloadState = EhApplication.getDownloadManager(context).getDownloadState(gid);
         if (downloadState == mDownloadState) {
             return;
         }
         mDownloadState = downloadState;
         updateDownloadText();
+        if (isLocalGallery()) {
+            // Removal from the download list disables reading; nothing else is reloaded.
+            bindLocalState();
+            return;
+        }
         if (mOffline && !isDetailRequestPending() && (downloadState == DownloadInfo.STATE_FINISH
                 || downloadState == DownloadInfo.STATE_FAILED)) loadOfflineDetail(null);
     }
 
     private void updateGalleryVersionActionsVisibility() {
+        bindGalleryVersionActions();
+        syncDownloadUpdatingText();
+    }
+
+    private void bindGalleryVersionActions() {
         if (mUpdateActionGroup == null || mUpdateGallery == null || mGalleryHistory == null) {
+            return;
+        }
+        if (isLocalGallery()) {
+            // Imported galleries have no website versions to update from.
+            setGalleryVersionActionVisibility(false, false);
             return;
         }
         Context context = getEHContext();
@@ -3422,6 +4390,11 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             updateGalleryUpdateButtonState(downloadManager.isDownloadActive(detail.gid)
                     ? GalleryUpdateManager.UPDATE_STATE_UPDATING
                     : reported != null ? reported : GalleryUpdateManager.UPDATE_STATE_FAILED);
+            if (mGalleryUpdateButtonState == GALLERY_UPDATE_BUTTON_UPDATING) {
+                // A retry is running: show it like any other running update.
+                bindRunningUpdateActions(context, updatePlan);
+                return;
+            }
             bindGalleryUpdateButtonState();
             mGalleryHistory.setText(R.string.gallery_update_error_log);
             setGalleryVersionActionVisibility(hasParent, true);
@@ -3455,6 +4428,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                     && exactDownload != null && exactDownload.state != DownloadInfo.STATE_FINISH
                     && !downloadManager.isDownloadActive(detail.gid)) {
                 mGalleryUpdateButtonState = GALLERY_UPDATE_BUTTON_FAILED;
+            }
+            if (mGalleryUpdateButtonState == GALLERY_UPDATE_BUTTON_UPDATING) {
+                bindRunningUpdateActions(context, updatePlan);
+                return;
             }
             bindGalleryUpdateButtonState();
             setGalleryVersionActionVisibility(true, true);
@@ -3619,22 +4596,124 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             showTip(R.string.gallery_update_history_no_local, LENGTH_SHORT);
             return;
         }
+        startUpdateReader(info, recordGid, completedAt);
+    }
+
+    private void startUpdateReader(GalleryInfo info, long recordGid, long recordTime) {
+        if (getActivity2() == null) return;
         if (mUpdateLogDialog != null) mUpdateLogDialog.dismiss();
         Intent intent = new Intent(getActivity2(), GalleryActivity.class);
         intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.UPDATE);
         intent.setAction(GalleryActivity.ACTION_EH);
         intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, info);
         // Resolve the record in the reader, avoiding large Intent page arrays.
-        intent.putExtra(GalleryActivity.KEY_UPDATE_RECORD_TIME, completedAt);
+        intent.putExtra(GalleryActivity.KEY_UPDATE_RECORD_TIME, recordTime);
         intent.putExtra(GalleryActivity.KEY_UPDATE_RECORD_GID, recordGid);
         startActivity(intent);
+    }
+
+    private boolean isGalleryUpdateRunning() {
+        long gid = getGid();
+        return gid != -1L && mGalleryUpdateSessionGid == gid
+                && mGalleryUpdateButtonState == GALLERY_UPDATE_BUTTON_UPDATING;
+    }
+
+    /** Running update: download shows "updating"; the update row offers "read updates" and "update preview". */
+    private void bindRunningUpdateActions(@NonNull Context context,
+                                          @Nullable GalleryUpdateManager.UpdatePlan plan) {
+        mVersionProgressTargetGid = -1L;
+        mVersionProgressSourceGid = -1L;
+        mVersionProgressGeneration++;
+        loadRunningUpdateRecord(context, plan);
+        bindGalleryUpdateButtonState();
+        mGalleryHistory.setText(R.string.gallery_update_preview);
+        mGalleryHistory.setEnabled(true);
+        setGalleryVersionActionVisibility(true, true);
+    }
+
+    /** The confirmed preview is saved before the update starts; read it once per plan. */
+    private void loadRunningUpdateRecord(@NonNull Context context,
+                                         @Nullable GalleryUpdateManager.UpdatePlan plan) {
+        if (plan == null) {
+            // Still checking: the preview has not been confirmed and saved yet.
+            mRunningUpdateLookupPlan = null;
+            mRunningUpdateLookupPending = false;
+            mRunningUpdateRecord = null;
+            return;
+        }
+        if (mRunningUpdateLookupPlan == plan) return;
+        mRunningUpdateLookupPlan = plan;
+        mRunningUpdateLookupPending = true;
+        mRunningUpdateRecord = null;
+        Context application = context.getApplicationContext();
+        EhApplication.getExecutorService(application).execute(() -> {
+            GalleryUpdateRecord pending = GalleryUpdateRecordStore.get(application).findPending(plan.targetGid);
+            GalleryUpdateRecord record = pending != null && pending.sourceGid == plan.sourceGid ? pending : null;
+            handler.post(() -> {
+                if (mRunningUpdateLookupPlan != plan) return;
+                mRunningUpdateLookupPending = false;
+                mRunningUpdateRecord = record;
+                if (isGalleryUpdateRunning() && getGid() == plan.targetGid) bindGalleryUpdateButtonState();
+            });
+        });
+    }
+
+    @Nullable
+    private GalleryUpdateRecord currentRunningUpdateRecord() {
+        GalleryUpdateRecord record = mRunningUpdateRecord;
+        return record != null && record.targetGid == getGid() ? record : null;
+    }
+
+    private boolean isRunningUpdateReadable() {
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        return record != null && record.completedAt > 0 && record.complete && !record.isFailure()
+                && record.hasTokenSnapshot() && record.addedPages.length > 0;
+    }
+
+    private int runningUpdateUnavailableTip() {
+        if (mRunningUpdateLookupPlan == null || mRunningUpdateLookupPending) {
+            return R.string.gallery_update_preview_loading;
+        }
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        if (record == null) return R.string.gallery_update_preview_unavailable;
+        return record.addedPages.length == 0 && record.showsLocalCoverage()
+                ? R.string.gallery_update_all_pages_reusable : R.string.gallery_update_log_no_added;
+    }
+
+    private void readRunningUpdate() {
+        GalleryInfo info = getGalleryInfo();
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        if (info == null || record == null || !isRunningUpdateReadable()) {
+            showTip(runningUpdateUnavailableTip(), LENGTH_SHORT);
+            return;
+        }
+        startUpdateReader(info, record.targetGid, record.completedAt);
+    }
+
+    private void showRunningUpdatePreview() {
+        Context context = getEHContext();
+        GalleryUpdateRecord record = currentRunningUpdateRecord();
+        if (context == null) return;
+        if (record == null) {
+            showTip(runningUpdateUnavailableTip(), LENGTH_SHORT);
+            return;
+        }
+        if (mUpdateLogDialog != null && mUpdateLogDialog.isShowing()) return;
+        mUpdateLogDialog = GalleryUpdateLogDialog.show(context, record, R.string.gallery_update_preview,
+                isRunningUpdateReadable() ? this::readRunningUpdate : null,
+                this::showGalleryUpdateHistory, this::showVersionChain);
     }
 
     private void startConfirmedUpdate(GalleryDetail target, long sourceGid, boolean awaitCheck) {
         mGalleryUpdateSessionGid = target.gid;
         mGalleryUpdateButtonState = GALLERY_UPDATE_BUTTON_UPDATING;
-        bindGalleryUpdateButtonState();
-        setGalleryVersionActionVisibility(true, true);
+        Context context = getEHContext();
+        if (context != null) {
+            bindRunningUpdateActions(context, GalleryUpdateManager.getPlan(target.gid));
+        } else {
+            bindGalleryUpdateButtonState();
+            setGalleryVersionActionVisibility(true, true);
+        }
         GalleryUpdateManager.notifyUpdateStateChanged(target.gid, GalleryUpdateManager.UPDATE_STATE_PREPARING);
         CommonOperations.startGalleryUpdate(activity, target, sourceGid, awaitCheck);
     }
@@ -3684,6 +4763,105 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
             if (task != null) task.cancel();
             task = null;
             if (updatePreview == this) updatePreview = null;
+        }
+    }
+
+    /** "View updates": compare this gallery with a parent version online, without any local files. */
+    private void showParentUpdatePreview() {
+        GalleryDetail detail = mGalleryDetail;
+        if (detail == null || getEHContext() == null) return;
+        GalleryDetailUrlParser.Result parent = TextUtils.isEmpty(detail.parent)
+                ? null : GalleryDetailUrlParser.parse(detail.parent, false);
+        if (parent == null || parent.gid <= 0 || TextUtils.isEmpty(parent.token)) {
+            showTip(R.string.gallery_history_empty, LENGTH_SHORT);
+            return;
+        }
+        if (mParentUpdatePreview != null) return;
+        GalleryInfo source = new GalleryInfo();
+        source.gid = parent.gid;
+        source.token = parent.token;
+        mParentUpdatePreview = new ParentUpdatePreview(detail);
+        mParentUpdatePreview.check(source, Long.toString(parent.gid));
+    }
+
+    private final class ParentUpdatePreview {
+        private final GalleryDetail target;
+        private final GalleryUpdateLogDialog.Preview window;
+        private GalleryParentChainDialog versions;
+        private GalleryUpdatePreviewCheck task;
+        private GalleryInfo source;
+        private GalleryUpdateRecord record;
+
+        ParentUpdatePreview(GalleryDetail target) {
+            this.target = target;
+            window = GalleryUpdateLogDialog.Preview.forReading(getEHContext(), target.gid, this::read,
+                    GalleryDetailScene.this::showGalleryUpdateHistory, this::chooseVersion, this::release);
+        }
+
+        void check(GalleryInfo next, String label) {
+            Context context = getEHContext();
+            if (context == null) return;
+            if (task != null) task.cancel();
+            source = next;
+            record = null;
+            window.source(getString(R.string.gallery_view_updates_source, label));
+            window.checking();
+            GalleryUpdatePreviewCheck check = GalleryUpdatePreviewCheck.parent(context, next, target);
+            task = check;
+            check.setProgress(window::progress);
+            check.start(result -> {
+                if (task != check || !window.dialog.isShowing()) return;
+                if (result.record() != null) {
+                    record = result.record();
+                    window.ready(record, GalleryTimeFormatter.format(target.posted));
+                } else {
+                    window.failed(result.error(), () -> check(next, label));
+                }
+            });
+        }
+
+        /** Tapping a version compares it here; a long press still opens it. */
+        private void chooseVersion() {
+            if (versions == null) {
+                versions = new GalleryParentChainDialog(GalleryDetailScene.this, mContext, target, item -> {
+                    GalleryInfo info = new GalleryInfo();
+                    info.gid = item.gid;
+                    info.token = item.token;
+                    info.pages = item.pages;
+                    check(info, TextUtils.isEmpty(item.posted)
+                            ? Long.toString(item.gid) : item.gid + " · " + item.posted);
+                });
+            }
+            versions.show();
+        }
+
+        private void read() {
+            GalleryUpdateRecord current = record;
+            GalleryInfo from = source;
+            if (current == null || from == null || getActivity2() == null) return;
+            GalleryInfo info = mGalleryInfo != null && mGalleryInfo.gid == target.gid ? mGalleryInfo : target;
+            Intent intent = new Intent(getActivity2(), GalleryActivity.class);
+            intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.DETAIL);
+            intent.setAction(GalleryActivity.ACTION_EH);
+            intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, info);
+            intent.putExtra(GalleryActivity.KEY_PARENT_PREVIEW_GID, from.gid);
+            intent.putExtra(GalleryActivity.KEY_PARENT_PREVIEW_TOKEN, from.token);
+            startActivity(intent);
+        }
+
+        void close() {
+            release();
+            window.dialog.dismiss();
+        }
+
+        private void release() {
+            if (task != null) task.cancel();
+            task = null;
+            if (versions != null) {
+                versions.destroy();
+                versions = null;
+            }
+            if (mParentUpdatePreview == this) mParentUpdatePreview = null;
         }
     }
 
@@ -3771,11 +4949,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         }
         switch (mGalleryUpdateButtonState) {
             case GALLERY_UPDATE_BUTTON_UPDATING:
-                mUpdateGallery.setText(R.string.gallery_update_state_updating);
-                mUpdateGallery.setEnabled(false);
+                // The running state is shown on the download button; this one reads the new pages.
+                mUpdateGallery.setText(R.string.gallery_read_updates);
+                mUpdateGallery.setEnabled(isRunningUpdateReadable());
                 break;
             case GALLERY_UPDATE_BUTTON_FAILED:
-                mUpdateGallery.setText(R.string.download_state_failed);
+                mUpdateGallery.setText(R.string.gallery_update_state_failed);
                 mUpdateGallery.setEnabled(true);
                 break;
             case GALLERY_UPDATE_BUTTON_UPDATED:
@@ -3787,6 +4966,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
                 mUpdateGallery.setEnabled(true);
                 break;
         }
+        syncDownloadUpdatingText();
+    }
+
+    /** Refreshes the download button only when its "updating" label must appear or disappear. */
+    private void syncDownloadUpdatingText() {
+        if (mDownloadShowsUpdating != isGalleryUpdateRunning()) updateDownloadText();
     }
 
     private void setGalleryVersionActionVisibility(boolean update, boolean history) {
@@ -3918,10 +5103,12 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 
     @Override
     public void onRenameLabel(String from, String to) {
+        bindLocalLabel();
     }
 
     @Override
     public void onUpdateLabels() {
+        bindLocalLabel();
     }
 
     protected void onGetGalleryDetailSuccess(GalleryDetail result) {

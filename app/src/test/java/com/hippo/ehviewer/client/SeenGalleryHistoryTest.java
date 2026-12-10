@@ -27,7 +27,7 @@ public class SeenGalleryHistoryTest {
 
     @Before public void setUp() {
         Settings.initialize(RuntimeEnvironment.getApplication());
-        RuntimeEnvironment.getApplication().deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(RuntimeEnvironment.getApplication());
         SearchUpdateStore.initialize(RuntimeEnvironment.getApplication());
         Settings.putString("seen_gallery_searches_v2", "");
         Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);

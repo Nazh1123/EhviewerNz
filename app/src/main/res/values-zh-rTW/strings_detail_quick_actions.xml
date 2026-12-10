@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guide_detail_quick_actions_title">快捷按鈕列</string>
+    <string name="guide_detail_quick_actions_text">從右側滑動以開啟快捷按鈕列\n按鈕列開啟後繼續向左滑動進入圖庫預覽</string>
+</resources>

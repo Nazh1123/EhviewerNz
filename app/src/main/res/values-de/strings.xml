@@ -942,7 +942,6 @@
     <string name="bookmark_subscription_enabled">„%s“ wurde bereits zum Lesezeichen-Abonnement hinzugefügt</string>
     <string name="bookmark_subscription_partial_failure">Einige Lesezeichenabonnements konnten nicht geladen werden</string>
     <string name="bookmark_subscription_unsupported">Diese Art von Lesezeichen kann nicht zum Abonnement hinzugefügt werden</string>
-    <string name="cancel_label_selection">Abwählen</string>
     <string name="cannot_get_local_gallery_path">Der lokale Galeriepfad kann nicht abgerufen werden</string>
     <string name="cannot_open_local_gallery">Es gibt keine Anwendung, die dieses lokale Galerieelement öffnen kann</string>
     <string name="classify_selected_labels">Klassifizierung durchführen</string>
@@ -964,6 +963,10 @@
     <string name="gallery_old_version_progress">Alte Galerie (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">Wird aktualisiert</string>
     <string name="gallery_update_state_updated">Aktualisiert</string>
+    <string name="gallery_update_state_failed">Aktualisierung fehlgeschlagen</string>
+    <string name="gallery_update_preview">Aktualisierungsvorschau</string>
+    <string name="gallery_update_preview_loading">Vorschau wird geladen</string>
+    <string name="gallery_update_preview_unavailable">Vorschau nicht verfügbar</string>
     <string name="gallery_list_downloaded_only">Heruntergeladene Galerie ansehen</string>
     <string name="gallery_list_downloaded_only_empty">Auf der geladenen Seite befindet sich keine heruntergeladene Galerie. Sie können weiter nach oben scrollen, um es zu finden.</string>
     <string name="gallery_list_downloaded_only_not_found">Auf der nächsten %1$d-Seite wurden keine neuen heruntergeladenen Galerien gefunden</string>
@@ -1091,13 +1094,18 @@
     <string name="import_album_no_images">Keine unterstützten Bilder im ausgewählten Ordner</string>
     <string name="import_album_already_imported">Album wurde bereits importiert</string>
     <string name="import_album_success">%d Bilder erfolgreich importiert</string>
-    <string name="offline_gallery_notice">- Diese Seite wird offline angezeigt -</string>
+    <string name="offline_gallery_notice">- Offline-Seite -</string>
     <string name="offline_gallery_refresh">Tippen, um diese Seite zu aktualisieren</string>
     <string name="offline_gallery_refreshing">Wird aktualisiert…</string>
     <string name="offline_gallery_no_tags">Keine lokal gespeicherten Tags</string>
     <string name="offline_gallery_no_images">Keine lokalen Bilder verfügbar</string>
     <string name="offline_gallery_previews">Lokale Vorschauen anzeigen</string>
     <string name="offline_gallery_local_size">Lokal: %1$s</string>
+    <string name="local_gallery_notice">- Lokale Galerie -</string>
+    <string name="local_gallery_kind_archive">Lokales Archiv</string>
+    <string name="local_gallery_kind_album">Lokales Album</string>
+    <string name="local_gallery_source_unavailable">Auf die lokale Quelle kann nicht zugegriffen werden. Sie wurde möglicherweise verschoben, gelöscht oder die Berechtigung ging verloren</string>
+    <string name="local_gallery_removed">Aus den Downloads entfernt</string>
     <string name="offline_gallery_local_pages">%1$d lokale Seiten</string>
     <string name="offline_gallery_saved_rating">Gespeicherte Bewertung</string>
     <string name="settings_fork_category_subscriptions">Abonnements</string>
@@ -1173,6 +1181,8 @@
     <string name="animated_webp_progress">Fortschritt des animierten Bildes</string>
     <string name="animated_webp_play_pause">Animiertes Bild abspielen oder pausieren</string>
     <string name="gallery_detail_back_to_top">Nach oben</string>
+    <string name="gallery_detail_pull_to_preview">Hochziehen, um Vorschauen zu öffnen</string>
+    <string name="gallery_detail_release_to_preview">Loslassen, um Vorschauen zu öffnen</string>
     <string name="sync_local_folder">Synchronisieren</string>
     <string name="sync_folder_processing">Lokaler Ordner wird durchsucht…</string>
     <string name="sync_folder_success">Synchronisierung abgeschlossen: %1$d hinzugefügt, %2$d aktualisiert</string>
@@ -1193,8 +1203,6 @@
     <string name="download_redownload">Erneut herunterladen</string>
     <string name="download_remove_files">Eintrag und lokale Dateien entfernen</string>
     <string name="top_list_period_title">%1$s</string>
-    <string name="settings_subscription_homepage_scan">Startseite nach Abonnement-Updates durchsuchen</string>
-    <string name="settings_subscription_homepage_scan_summary">Durchsucht bei manuellen und automatischen Update-Prüfungen die Startseite, wenn die Anzahl abonnierter Lesezeichen N &gt; 8, die Minuten seit dem letzten Update T &lt; 400 und T × 0,3 &lt; N sind. Sonst und bei komplexen Suchanfragen wird die Lesezeichensuche verwendet. Beim Wechsel bleibt der Prüffortschritt erhalten. Das Durchsuchen der Lesezeichen-Abonnements bleibt unverändert.</string>
     <string name="open_image_folder">Bilder in diesem Ordner öffnen</string>
     <string name="select_gallery_range_same_label">Wählen Sie den Endpunkt im selben Label</string>
     <string name="settings_update_bookmark_subscriptions_on_open">Abos beim Öffnen aktualisieren</string>

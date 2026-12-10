@@ -27,6 +27,8 @@ import com.hippo.ehviewer.dao.HistoryDao;
 import com.hippo.ehviewer.dao.QuickSearchDao;
 import com.hippo.ehviewer.dao.BlackListDao;
 import com.hippo.ehviewer.dao.LocalFavoritesDao;
+import com.hippo.ehviewer.dao.WatchLaterInfo;
+import com.hippo.ehviewer.dao.WatchLaterDao;
 import com.hippo.ehviewer.dao.BookmarksBao;
 import com.hippo.ehviewer.dao.FilterDao;
 
@@ -49,6 +51,7 @@ public class DaoSession extends AbstractDaoSession {
     private final DaoConfig localFavoritesDaoConfig;
     private final DaoConfig bookmarksBaoConfig;
     private final DaoConfig filterDaoConfig;
+    private final DaoConfig watchLaterDaoConfig;
 
     private final GalleryTagsDao galleryTagsDao;
     private final DownloadsDao downloadsDao;
@@ -60,6 +63,7 @@ public class DaoSession extends AbstractDaoSession {
     private final LocalFavoritesDao localFavoritesDao;
     private final BookmarksBao bookmarksBao;
     private final FilterDao filterDao;
+    private final WatchLaterDao watchLaterDao;
 
     public DaoSession(Database db, IdentityScopeType type, Map<Class<? extends AbstractDao<?, ?>>, DaoConfig>
             daoConfigMap) {
@@ -95,6 +99,9 @@ public class DaoSession extends AbstractDaoSession {
         filterDaoConfig = daoConfigMap.get(FilterDao.class).clone();
         filterDaoConfig.initIdentityScope(type);
 
+        watchLaterDaoConfig = daoConfigMap.get(WatchLaterDao.class).clone();
+        watchLaterDaoConfig.initIdentityScope(type);
+
         galleryTagsDao = new GalleryTagsDao(galleryTagsDaoConfig, this);
         downloadsDao = new DownloadsDao(downloadsDaoConfig, this);
         downloadLabelDao = new DownloadLabelDao(downloadLabelDaoConfig, this);
@@ -105,6 +112,7 @@ public class DaoSession extends AbstractDaoSession {
         localFavoritesDao = new LocalFavoritesDao(localFavoritesDaoConfig, this);
         bookmarksBao = new BookmarksBao(bookmarksBaoConfig, this);
         filterDao = new FilterDao(filterDaoConfig, this);
+        watchLaterDao = new WatchLaterDao(watchLaterDaoConfig, this);
 
         registerDao(GalleryTags.class, galleryTagsDao);
         registerDao(DownloadInfo.class, downloadsDao);
@@ -116,6 +124,7 @@ public class DaoSession extends AbstractDaoSession {
         registerDao(LocalFavoriteInfo.class, localFavoritesDao);
         registerDao(BookmarkInfo.class, bookmarksBao);
         registerDao(Filter.class, filterDao);
+        registerDao(WatchLaterInfo.class, watchLaterDao);
     }
     
     public void clear() {
@@ -129,6 +138,7 @@ public class DaoSession extends AbstractDaoSession {
         localFavoritesDaoConfig.getIdentityScope().clear();
         bookmarksBaoConfig.getIdentityScope().clear();
         filterDaoConfig.getIdentityScope().clear();
+        watchLaterDaoConfig.getIdentityScope().clear();
     }
 
     public GalleryTagsDao getGalleryTagsDao() {
@@ -169,6 +179,10 @@ public class DaoSession extends AbstractDaoSession {
 
     public FilterDao getFilterDao() {
         return filterDao;
+    }
+
+    public WatchLaterDao getWatchLaterDao() {
+        return watchLaterDao;
     }
 
 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_later">Watch later</string>
+    <string name="watch_later_title_count">Watch later (%d)</string>
+    <string name="watch_later_add">Add to Watch later</string>
+    <string name="watch_later_remove">Remove from Watch later</string>
+    <string name="watch_later_added">Added to Watch later</string>
+    <string name="watch_later_removed">Removed from Watch later</string>
+    <string name="watch_later_added_count">Added %d galleries to Watch later</string>
+    <string name="watch_later_none_added">All selected galleries are already in Watch later</string>
+    <string name="watch_later_clear_read" formatted="false">Clear read over 95%</string>
+    <string name="watch_later_clear_read_confirm">Remove %d galleries read over 95%% from Watch later?</string>
+    <string name="watch_later_clear_read_none" formatted="false">No galleries read over 95%</string>
+    <string name="watch_later_clear_all_confirm">Remove everything from Watch later?</string>
+    <string name="watch_later_delete_confirm">Remove %d selected galleries from Watch later?</string>
+    <string name="watch_later_select_older">Select all older</string>
+    <string name="watch_later_select_older_hint">Select a gallery first</string>
+    <string name="watch_later_empty">Nothing in Watch later yet</string>
+</resources>

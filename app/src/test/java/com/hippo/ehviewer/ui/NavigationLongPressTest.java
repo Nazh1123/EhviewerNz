@@ -11,6 +11,7 @@ import com.google.android.material.navigation.NavigationView;
 import com.hippo.ehviewer.R;
 import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.ui.scene.gallery.list.GalleryListScene;
+import com.hippo.ehviewer.ui.scene.gallery.list.SubscriptionListScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.SubscriptionsScene;
 import com.hippo.ehviewer.ui.scene.history.HistoryScene;
 import com.hippo.scene.Announcer;
@@ -82,7 +83,8 @@ public class NavigationLongPressTest {
             for (int i = 0; i < ids.length; i++) {
                 row.setId(ids[i]);
                 assertTrue(row.performLongClick());
-                assertEquals(GalleryListScene.class, ShadowStageActivity.destination);
+                assertEquals(SubscriptionListScene.class, ShadowStageActivity.destination);
+                assertFalse(ShadowStageActivity.firstly);
                 assertEquals(actions[i], ShadowStageActivity.args.getString(GalleryListScene.KEY_ACTION));
                 assertEquals(updateOnOpen ? GalleryListScene.SUBSCRIPTION_REUSE_AVAILABLE
                         : GalleryListScene.SUBSCRIPTION_FORCE_REFRESH,
@@ -92,13 +94,31 @@ public class NavigationLongPressTest {
                 var item = navigation.getMenu().findItem(ids[i]);
                 item.setChecked(true);
                 assertTrue(activity.onNavigationItemSelected(item));
-                assertEquals(GalleryListScene.class, ShadowStageActivity.destination);
+                assertEquals(SubscriptionListScene.class, ShadowStageActivity.destination);
+                assertFalse(ShadowStageActivity.firstly);
                 assertEquals(actions[i], ShadowStageActivity.args.getString(GalleryListScene.KEY_ACTION));
                 assertEquals(updateOnOpen ? GalleryListScene.SUBSCRIPTION_REUSE_RECENT
                         : GalleryListScene.SUBSCRIPTION_REUSE_AVAILABLE,
                         ShadowStageActivity.args.getInt(GalleryListScene.KEY_SUBSCRIPTION_REUSE_POLICY));
             }
         }
+    }
+
+    @Test
+    @Config(shadows = ShadowStageActivity.class, instrumentedPackages = "com.hippo.scene")
+    public void subscriptionClickPushesTheSubscriptionListAboveTheCurrentPage() {
+        assertTrue(activity.onNavigationItemSelected(
+                navigation.getMenu().findItem(R.id.nav_subscription)));
+        assertEquals(SubscriptionListScene.class, ShadowStageActivity.destination);
+        assertFalse(ShadowStageActivity.firstly);
+        assertEquals(GalleryListScene.ACTION_SUBSCRIPTION,
+                ShadowStageActivity.args.getString(GalleryListScene.KEY_ACTION));
+
+        // Other gallery-list destinations still reset the stack.
+        assertTrue(activity.onNavigationItemSelected(
+                navigation.getMenu().findItem(R.id.nav_homepage)));
+        assertEquals(GalleryListScene.class, ShadowStageActivity.destination);
+        assertTrue(ShadowStageActivity.firstly);
     }
 
     @Test
@@ -145,16 +165,19 @@ public class NavigationLongPressTest {
     public static class ShadowStageActivity extends ShadowActivity {
         static Class<?> destination;
         static Bundle args;
+        static boolean firstly;
 
         @Implementation
         protected void startScene(Announcer announcer) {
             destination = announcer.getClazz();
             args = announcer.getArgs();
+            firstly = false;
         }
 
         @Implementation
         protected void startSceneFirstly(Announcer announcer) {
             startScene(announcer);
+            firstly = true;
         }
     }
 

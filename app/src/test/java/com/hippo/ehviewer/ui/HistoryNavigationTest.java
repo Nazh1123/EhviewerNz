@@ -12,6 +12,7 @@ import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.ui.scene.history.GalleryUpdateHistoryScene;
 import com.hippo.ehviewer.ui.scene.history.HistoryScene;
 import com.hippo.ehviewer.ui.scene.history.ReadingHistoryScene;
+import com.hippo.ehviewer.ui.scene.watchlater.WatchLaterScene;
 import com.hippo.scene.Announcer;
 import com.hippo.scene.StageActivity;
 
@@ -35,6 +36,10 @@ import static org.junit.Assert.*;
         shadows = HistoryNavigationTest.NavigationShadow.class,
         instrumentedPackages = "com.hippo.scene")
 public class HistoryNavigationTest {
+    private static final int HIDDEN = Settings.SIDEBAR_BUTTON_HIDDEN;
+    private static final int STANDALONE = Settings.SIDEBAR_BUTTON_STANDALONE;
+    private static final int IN_HISTORY = Settings.SIDEBAR_BUTTON_IN_HISTORY;
+
     private MainActivity activity;
     private NavigationView navigation;
 
@@ -54,42 +59,79 @@ public class HistoryNavigationTest {
         NavigationShadow.destination = null;
     }
 
-    @Test public void allSettingCombinationsOnlyGroupMultipleVisibleEntries() {
-        for (boolean collapse : new boolean[]{false, true}) {
-            for (boolean reading : new boolean[]{false, true}) {
-                for (boolean updates : new boolean[]{false, true}) {
-                    configure(collapse, reading, updates);
+    @Test public void anyButtonInTheDropDownGroupsHistoryAndOthersStayStandalone() {
+        int[] modes = {HIDDEN, STANDALONE, IN_HISTORY};
+        int[] standalone = {R.id.nav_reading_history, R.id.nav_update_history, R.id.nav_watch_later};
+        int[] inHistory = {R.id.nav_reading_history_in_history, R.id.nav_update_history_in_history,
+                R.id.nav_watch_later_in_history};
+        for (int reading : modes) {
+            for (int updates : modes) {
+                for (int watchLater : modes) {
+                    int[] chosen = {reading, updates, watchLater};
+                    configure(reading, updates, watchLater);
                     setExpanded(false);
                     render();
-                    boolean grouped = collapse && (reading || updates);
+                    boolean grouped = reading == IN_HISTORY || updates == IN_HISTORY
+                            || watchLater == IN_HISTORY;
                     assertEquals(grouped, item(R.id.nav_history_group).isVisible());
                     assertEquals(!grouped, item(R.id.nav_history).isVisible());
-                    assertEquals(!grouped && reading, item(R.id.nav_reading_history).isVisible());
-                    assertEquals(!grouped && updates, item(R.id.nav_update_history).isVisible());
                     assertEquals(grouped ? "浏览历史" : "历史", item(R.id.nav_history).getTitle());
+                    for (int i = 0; i < 3; i++) {
+                        assertEquals(chosen[i] == STANDALONE, item(standalone[i]).isVisible());
+                        assertFalse(item(inHistory[i]).isVisible());
+                    }
                     assertTrue(item(R.id.nav_downloads).isVisible());
                     assertTrue(item(R.id.nav_settings).isVisible());
                     if (grouped) {
                         toggle();
                         assertTrue(item(R.id.nav_history).isVisible());
-                        assertEquals(reading, item(R.id.nav_reading_history).isVisible());
-                        assertEquals(updates, item(R.id.nav_update_history).isVisible());
+                        for (int i = 0; i < 3; i++) {
+                            assertEquals(chosen[i] == STANDALONE, item(standalone[i]).isVisible());
+                            assertEquals(chosen[i] == IN_HISTORY, item(inHistory[i]).isVisible());
+                        }
                     }
                 }
             }
         }
     }
 
+    @Test public void oldSidebarSwitchesCarryOver() {
+        Settings.putBoolean("collapse_history_in_sidebar", true);
+        Settings.putBoolean(Settings.KEY_RECORD_READING_HISTORY, true);
+        Settings.putBoolean("show_update_history_in_sidebar", false);
+        assertEquals(IN_HISTORY, Settings.getReadingHistorySidebar());
+        assertEquals(HIDDEN, Settings.getUpdateHistorySidebar());
+        assertEquals(STANDALONE, Settings.getWatchLaterSidebar());
+        // Stored once: later changes to the old switches no longer matter.
+        Settings.putBoolean("collapse_history_in_sidebar", false);
+        assertEquals(IN_HISTORY, Settings.getReadingHistorySidebar());
+        assertTrue(Settings.isReadingHistoryEnabled());
+    }
+
+    @Test public void freshInstallKeepsTheOldLayout() {
+        assertEquals(STANDALONE, Settings.getReadingHistorySidebar());
+        assertEquals(HIDDEN, Settings.getUpdateHistorySidebar());
+        assertEquals(STANDALONE, Settings.getWatchLaterSidebar());
+        assertFalse(Settings.isHistorySidebarGrouped());
+    }
+
+    @Test public void recordingNoLongerDecidesTheButton() {
+        configure(STANDALONE, HIDDEN, STANDALONE);
+        Settings.putBoolean(Settings.KEY_RECORD_READING_HISTORY, false);
+        render();
+        assertTrue(item(R.id.nav_reading_history).isVisible());
+    }
+
     @Test public void disclosureKeepsCurrentDestinationAndCanToggleWhileSelected() {
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, STANDALONE);
         activity.setNavCheckedItem(R.id.nav_reading_history);
         assertEquals(R.id.nav_history_group, navigation.getCheckedItem().getItemId());
         toggle();
-        assertTrue(item(R.id.nav_reading_history).isVisible());
-        assertEquals(R.id.nav_reading_history, navigation.getCheckedItem().getItemId());
+        assertTrue(item(R.id.nav_reading_history_in_history).isVisible());
+        assertEquals(R.id.nav_reading_history_in_history, navigation.getCheckedItem().getItemId());
         assertEquals("收起历史菜单", item(R.id.nav_history_group).getContentDescription());
         toggle();
-        assertFalse(item(R.id.nav_reading_history).isVisible());
+        assertFalse(item(R.id.nav_reading_history_in_history).isVisible());
         assertEquals(R.id.nav_history_group, navigation.getCheckedItem().getItemId());
         assertEquals("展开历史菜单", item(R.id.nav_history_group).getContentDescription());
         assertNull(NavigationShadow.destination);
@@ -98,14 +140,19 @@ public class HistoryNavigationTest {
         activity.setNavCheckedItem(R.id.nav_downloads);
         toggle();
         assertEquals(R.id.nav_downloads, navigation.getCheckedItem().getItemId());
+        // A standalone button stays selected outside the drop-down.
+        activity.setNavCheckedItem(R.id.nav_watch_later);
+        assertEquals(R.id.nav_watch_later, navigation.getCheckedItem().getItemId());
     }
 
     @Test public void childrenStillOpenTheirOriginalDestinations() {
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, IN_HISTORY);
         setExpanded(true);
         render();
-        int[] ids = {R.id.nav_history, R.id.nav_reading_history, R.id.nav_update_history};
-        Class<?>[] scenes = {HistoryScene.class, ReadingHistoryScene.class, GalleryUpdateHistoryScene.class};
+        int[] ids = {R.id.nav_history, R.id.nav_reading_history_in_history,
+                R.id.nav_update_history_in_history, R.id.nav_watch_later_in_history};
+        Class<?>[] scenes = {HistoryScene.class, ReadingHistoryScene.class,
+                GalleryUpdateHistoryScene.class, WatchLaterScene.class};
         for (int i = 0; i < ids.length; i++) {
             assertTrue(navigation.getMenu().performIdentifierAction(ids[i], 0));
             assertEquals(scenes[i], NavigationShadow.destination);
@@ -113,16 +160,16 @@ public class HistoryNavigationTest {
     }
 
     @Test public void settingsChangesRestoreStandaloneHistoryWithoutDisclosureIndicator() {
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, STANDALONE);
         activity.setNavCheckedItem(R.id.nav_history);
         assertNull(item(R.id.nav_history_group).getActionView());
-        configure(true, false, false);
+        configure(HIDDEN, HIDDEN, STANDALONE);
         render();
         assertTrue(item(R.id.nav_history).isVisible());
         assertEquals("历史", item(R.id.nav_history).getTitle());
         assertEquals(R.id.nav_history, navigation.getCheckedItem().getItemId());
         assertNull(item(R.id.nav_history_group).getActionView());
-        configure(true, false, true);
+        configure(HIDDEN, IN_HISTORY, STANDALONE);
         render();
         assertTrue(item(R.id.nav_history_group).isVisible());
         assertNull(item(R.id.nav_history_group).getActionView());
@@ -130,7 +177,7 @@ public class HistoryNavigationTest {
     }
 
     @Test public void rowIndentDoesNotAccumulateOrAffectOtherButtons() {
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, STANDALONE);
         render();
         toggle();
         assertTrue(item(R.id.nav_history).isVisible());
@@ -145,7 +192,13 @@ public class HistoryNavigationTest {
         row.setId(R.id.nav_downloads);
         indent(row);
         assertEquals(navigation.getItemHorizontalPadding(), row.getPaddingStart());
-        configure(false, true, true);
+        row.setId(R.id.nav_watch_later_in_history);
+        indent(row);
+        assertEquals(expected, row.getPaddingStart());
+        row.setId(R.id.nav_reading_history);
+        indent(row);
+        assertEquals(navigation.getItemHorizontalPadding(), row.getPaddingStart());
+        configure(STANDALONE, STANDALONE, STANDALONE);
         render();
         row.setId(R.id.nav_history);
         indent(row);
@@ -156,7 +209,7 @@ public class HistoryNavigationTest {
     private MenuItem item(int id) { return navigation.getMenu().findItem(id); }
 
     @Test public void eachLeftDrawerOpeningStartsCollapsedAndRightDrawerDoesNotResetIt() {
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, STANDALONE);
         activity.setNavCheckedItem(R.id.nav_reading_history);
         View rightDrawer = new View(activity);
         rightDrawer.setId(R.id.right_drawer);
@@ -179,14 +232,14 @@ public class HistoryNavigationTest {
 
     @Test public void oldSavedExpansionStateIsIgnored() {
         Settings.putBoolean("history_sidebar_expanded", true);
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, STANDALONE);
         render();
         assertTrue(item(R.id.nav_history_group).isVisible());
         assertFalse(item(R.id.nav_history).isVisible());
     }
 
     @Test public void realRowClicksRefreshEntriesAndCloseGapsWithoutAnotherInteraction() {
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, STANDALONE);
         render();
         ReflectionHelpers.callInstanceMethod(activity, "configureNavigationLongPress");
         layoutDrawer();
@@ -198,7 +251,7 @@ public class HistoryNavigationTest {
             View browsing = navigation.findViewById(R.id.nav_history);
             assertNotNull("The real click must refresh the navigation adapter", browsing);
             assertEquals(View.VISIBLE, browsing.getVisibility());
-            View updates = navigation.findViewById(R.id.nav_update_history);
+            View updates = navigation.findViewById(R.id.nav_update_history_in_history);
             View downloads = navigation.findViewById(R.id.nav_downloads);
             assertEquals(updates.getBottom(), downloads.getTop());
             assertTrue(downloads.getTop() > collapsedDownloadsTop);
@@ -213,7 +266,7 @@ public class HistoryNavigationTest {
 
     @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void renderedDrawerKeepsChildIndentWhenRowsAreRebound() throws Exception {
-        configure(true, true, true);
+        configure(IN_HISTORY, IN_HISTORY, STANDALONE);
         setExpanded(true);
         activity.setNavCheckedItem(R.id.nav_reading_history);
         ReflectionHelpers.callInstanceMethod(activity, "configureNavigationLongPress");
@@ -229,7 +282,7 @@ public class HistoryNavigationTest {
         toggle();
         layoutDrawer();
         savePreview("collapsed");
-        configure(true, false, false);
+        configure(HIDDEN, HIDDEN, STANDALONE);
         render();
         layoutDrawer();
         assertEquals(navigation.getItemHorizontalPadding(),
@@ -264,10 +317,10 @@ public class HistoryNavigationTest {
         bitmap.recycle();
     }
 
-    private void configure(boolean collapse, boolean reading, boolean updates) {
-        Settings.putBoolean(Settings.KEY_COLLAPSE_HISTORY_IN_SIDEBAR, collapse);
-        Settings.putBoolean(Settings.KEY_RECORD_READING_HISTORY, reading);
-        Settings.putBoolean(Settings.KEY_SHOW_UPDATE_HISTORY_IN_SIDEBAR, updates);
+    private void configure(int reading, int updates, int watchLater) {
+        Settings.putIntToStr(Settings.KEY_READING_HISTORY_SIDEBAR, reading);
+        Settings.putIntToStr(Settings.KEY_UPDATE_HISTORY_SIDEBAR, updates);
+        Settings.putIntToStr(Settings.KEY_WATCH_LATER_SIDEBAR, watchLater);
     }
 
     private void render() {

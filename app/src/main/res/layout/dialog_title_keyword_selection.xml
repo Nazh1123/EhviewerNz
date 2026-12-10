@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView
+<com.hippo.widget.MaxSizeContainer
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/title_keyword_max_size"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+<ScrollView
     android:id="@+id/title_keyword_scroll"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -15,6 +20,21 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
+
+        <!-- One AdaptiveLabelRow per shortcut type (artist, coser, title, uploader). -->
+        <LinearLayout
+            android:id="@+id/artist_shortcut_section"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"/>
+
+        <View
+            android:id="@+id/artist_shortcut_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="12dp"
+            android:background="?attr/colorControlHighlight"/>
 
         <LinearLayout
             android:id="@+id/title_keyword_primary_section"
@@ -77,3 +97,5 @@
     </LinearLayout>
 
 </ScrollView>
+
+</com.hippo.widget.MaxSizeContainer>

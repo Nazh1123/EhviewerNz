@@ -64,6 +64,7 @@ public final class GalleryUpdateManager {
     private static final String JSON_PARENT_GIDS = "parent_gids";
     private static final String JSON_PROGRESS_MIGRATED = "progress_migrated";
     private static final String JSON_CONFIRMED_PREVIEW = "confirmed_preview";
+    private static final String JSON_CONFIRMED_AT = "confirmed_at";
     private static final String FAILED_PTOKEN = "failed";
 
     private static final Map<Long, UpdatePlan> PLAN_CACHE = new ConcurrentHashMap<>();
@@ -152,6 +153,8 @@ public final class GalleryUpdateManager {
         @NonNull
         public final List<Long> parentGids;
         final boolean confirmedPreview;
+        /** When the update was confirmed; every record of this update uses it as its time. 0 if unknown. */
+        public final long confirmedAt;
         private volatile SourcePages sourcePages;
         public volatile boolean progressMigrated;
         @NonNull
@@ -162,16 +165,22 @@ public final class GalleryUpdateManager {
         }
 
         UpdatePlan(long targetGid, long sourceGid, @NonNull List<Long> parentGids, String sourceTitle) {
-            this(targetGid, sourceGid, parentGids, sourceTitle, false);
+            this(targetGid, sourceGid, parentGids, sourceTitle, false, 0L);
         }
 
         private UpdatePlan(long targetGid, long sourceGid, List<Long> parentGids, String sourceTitle,
-                           boolean confirmedPreview) {
+                           boolean confirmedPreview, long confirmedAt) {
             this.targetGid = targetGid;
             this.sourceGid = sourceGid;
             this.parentGids = Collections.unmodifiableList(parentGids);
             this.sourceTitle = sourceTitle != null ? sourceTitle : "";
             this.confirmedPreview = confirmedPreview;
+            this.confirmedAt = Math.max(0L, confirmedAt);
+        }
+
+        /** The record time for this update, falling back to {@code fallback} for older plans. */
+        public long recordTime(long fallback) {
+            return confirmedAt > 0L ? confirmedAt : fallback;
         }
     }
 
@@ -194,21 +203,22 @@ public final class GalleryUpdateManager {
     static synchronized boolean registerConfirmed(Context context, long targetGid, long sourceGid,
                                                    List<Long> parentGids, String sourceTitle,
                                                    @Nullable GalleryUpdatePreviewCheck.Result checked) {
+        long confirmedAt = System.currentTimeMillis();
         boolean confirmed = checked != null && !checked.record().sourceDeletions.isEmpty();
-        if (confirmed
-                && !GalleryUpdateRecordStore.get(context).saveConfirmed(checked.record(), checked.sourceInfo())) {
+        if (confirmed && !GalleryUpdateRecordStore.get(context)
+                .saveConfirmed(checked.record(), checked.sourceInfo(), confirmedAt)) {
             return false;
         }
-        return register(targetGid, sourceGid, parentGids, sourceTitle, confirmed);
+        return register(targetGid, sourceGid, parentGids, sourceTitle, confirmed, confirmedAt);
     }
 
     public static synchronized void register(long targetGid, long sourceGid,
                                              @NonNull List<Long> parentGids, String sourceTitle) {
-        register(targetGid, sourceGid, parentGids, sourceTitle, false);
+        register(targetGid, sourceGid, parentGids, sourceTitle, false, System.currentTimeMillis());
     }
 
     private static boolean register(long targetGid, long sourceGid, List<Long> parentGids,
-                                    String sourceTitle, boolean confirmedPreview) {
+                                    String sourceTitle, boolean confirmedPreview, long confirmedAt) {
         SharedPreferences preferences = preferences();
         if (preferences == null || targetGid <= 0L || sourceGid <= 0L) {
             return false;
@@ -234,13 +244,15 @@ public final class GalleryUpdateManager {
             json.put(JSON_PARENT_GIDS, parents);
             json.put("source_title", sourceTitle != null ? sourceTitle : "");
             if (confirmedPreview) json.put(JSON_CONFIRMED_PREVIEW, true);
+            json.put(JSON_CONFIRMED_AT, confirmedAt);
             SharedPreferences.Editor edit = preferences.edit().putString(KEY_PREFIX + targetGid, json.toString());
             if (confirmedPreview) {
                 if (!edit.commit()) return false;
             } else {
                 edit.apply();
             }
-            UpdatePlan plan = new UpdatePlan(targetGid, sourceGid, normalizedParents, sourceTitle, confirmedPreview);
+            UpdatePlan plan = new UpdatePlan(targetGid, sourceGid, normalizedParents, sourceTitle,
+                    confirmedPreview, confirmedAt);
             PLAN_CACHE.put(targetGid, plan);
             CLEANUP_IN_PROGRESS.remove(targetGid);
             notifyUpdateStateChanged(targetGid, UPDATE_STATE_UPDATING);
@@ -283,7 +295,8 @@ public final class GalleryUpdateManager {
                 return null;
             }
             UpdatePlan plan = new UpdatePlan(targetGid, sourceGid, parentGids,
-                    json.optString("source_title", ""), json.optBoolean(JSON_CONFIRMED_PREVIEW));
+                    json.optString("source_title", ""), json.optBoolean(JSON_CONFIRMED_PREVIEW),
+                    json.optLong(JSON_CONFIRMED_AT, 0L));
             plan.progressMigrated = json.optBoolean(JSON_PROGRESS_MIGRATED, false);
             PLAN_CACHE.put(targetGid, plan);
             return plan;
@@ -773,7 +786,8 @@ public final class GalleryUpdateManager {
             if (source != null) title = EhUtils.getSuitableTitle(source);
         }
         DownloadInfo target = EhApplication.getDownloadManager().getDownloadInfo(plan.targetGid);
-        return GalleryUpdateRecord.failure(plan.targetGid, plan.sourceGid, failedAt, title, reason,
+        // A failed attempt belongs to the confirmed update, so it shares that update's time.
+        return GalleryUpdateRecord.failure(plan.targetGid, plan.sourceGid, plan.recordTime(failedAt), title, reason,
                 retained.stream().mapToLong(Long::longValue).toArray()).withFirstGid(recordFirstGid(plan))
                 .withTargetToken(target != null ? target.token : "");
     }
@@ -864,7 +878,7 @@ public final class GalleryUpdateManager {
                     } catch (JSONException e) { return false; }
                 }
             }
-            return store.stage(plan, () -> snapshot);
+            return store.stage(plan, () -> snapshot, plan.confirmedAt);
         }
     }
 

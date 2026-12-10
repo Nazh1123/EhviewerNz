@@ -36,7 +36,7 @@ class ArchiveQuotaRequestTest {
                 donation ?: throw IOException("Account page unavailable")
             } else {
                 archiveRequests++
-                javaClass.getResource("/com/hippo/ehviewer/client/parser/ArchiveDownloadDialog.html")!!
+                javaClass.getResource("/com/hippo/ehviewer/client/parser/ArchiveDownloadDialogEx.html")!!
                     .readText()
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -49,8 +49,8 @@ class ArchiveQuotaRequestTest {
         assertEquals(0, donationRequests)
         assertEquals(1, archiveRequests)
         assertEquals("Free!", data.originalCost)
-        assertEquals("18.46 MiB", data.originalSize)
-        assertEquals("2.17 MiB", data.resampleSize)
+        assertEquals("23.94 MiB", data.originalSize)
+        assertEquals("14.37 MiB", data.resampleSize)
         assertTrue(data.originalUrl.contains("archiver.php"))
     }
 

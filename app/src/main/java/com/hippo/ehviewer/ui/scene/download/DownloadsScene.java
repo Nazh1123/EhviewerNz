@@ -100,6 +100,7 @@ import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.sync.DownloadListInfosExecutor;
 import com.hippo.ehviewer.sync.DownloadSpiderInfoExecutor;
 import com.hippo.ehviewer.ui.GalleryActivity;
+import com.hippo.ehviewer.ui.LocalGalleryLauncher;
 import com.hippo.ehviewer.ui.GalleryRangeSelection;
 import com.hippo.ehviewer.ui.scene.ToolbarScene;
 import com.hippo.ehviewer.ui.scene.download.part.DownloadAdapter;
@@ -1079,50 +1080,11 @@ public class DownloadsScene extends ToolbarScene
             }
 
             DownloadInfo downloadInfo = list.get(listPosition);
-            Intent intent = new Intent(activity, GalleryActivity.class);
-            intent.putExtra(ReadingHistory.KEY_SOURCE, ReadingHistory.DOWNLOAD);
-            LocalFolderGallerySource folderSource =
-                    LocalFolderGallerySource.parse(downloadInfo.archiveUri);
-            if (folderSource != null) {
-                intent.setAction(GalleryActivity.ACTION_LOCAL_FOLDER);
-                intent.putExtra(GalleryActivity.KEY_FILENAME, folderSource.encode());
-                intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, downloadInfo);
-            } else if (downloadInfo.archiveUri != null
-                    && downloadInfo.archiveUri.startsWith("content://")) {
-                // This is an imported archive, ensure URI permission is available
-                Uri archiveUri = Uri.parse(downloadInfo.archiveUri);
-                try {
-                    // Test if we can access the URI
-                    try (InputStream testStream = getEHContext().getContentResolver().openInputStream(archiveUri)) {
-                        if (testStream == null) {
-                            Toast.makeText(getEHContext(), R.string.archive_not_accessible, Toast.LENGTH_SHORT).show();
-                            return true;
-                        }
-                    }
-                } catch (SecurityException e) {
-                    // Try to restore permission
-                    try {
-                        getEHContext().getContentResolver().takePersistableUriPermission(archiveUri,
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                    } catch (Exception ex) {
-                        Toast.makeText(getEHContext(), R.string.archive_permission_lost, Toast.LENGTH_LONG).show();
-                        Analytics.recordException(ex);
-                        return true;
-                    }
-                } catch (Exception e) {
-                    Toast.makeText(getEHContext(), R.string.archive_not_accessible, Toast.LENGTH_SHORT).show();
-                    return true;
-                }
-                intent.setAction(Intent.ACTION_VIEW);
-                intent.setData(archiveUri);
-                intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, downloadInfo);
-            } else {
-                // This is a normal download, use ACTION_EH
-                intent.setAction(GalleryActivity.ACTION_EH);
-                intent.putExtra(GalleryActivity.KEY_GALLERY_INFO, downloadInfo);
+            Intent intent = LocalGalleryLauncher.createReadIntent(
+                    activity, downloadInfo, ReadingHistory.DOWNLOAD);
+            if (intent != null) {
+                galleryActivityLauncher.launch(intent);
             }
-//            startActivity(intent);
-            galleryActivityLauncher.launch(intent);
             return true;
         }
     }

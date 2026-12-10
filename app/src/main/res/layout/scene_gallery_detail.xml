@@ -22,7 +22,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailRefreshLayout
+    <com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailPullToPreviewLayout
         android:id="@+id/preview_pull_layout"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
@@ -38,7 +38,7 @@
 
         </com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailScrollView>
 
-    </com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailRefreshLayout>
+    </com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailPullToPreviewLayout>
 
     <include
         android:id="@+id/progress_view"

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="gallery_update_page_count">Mise à jour : %1$d p.</string>
     <string name="gallery_update_all_pages_reusable">Toutes les pages de cette mise à jour disposaient d’images locales réutilisables.</string>
     <string name="gallery_update_pages_unavailable">Aucune image locale de cette mise à jour n’est encore lisible.</string>
     <string name="gallery_update_log_additions_unknown">Il manque des identifiants de page dans la dernière version locale. Les pages de la mise à jour ne peuvent pas encore être déterminées.</string>
@@ -14,20 +13,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">Aucun jeton n’est enregistré pour la galerie GID %1$d ; ses détails ne peuvent pas être chargés.</string>
     <string name="settings_gallery_update_record_limit">Nombre d’enregistrements de mise à jour</string>
-    <string name="gallery_read_updates">Lire uniquement la mise à jour</string>
+    <string name="gallery_read_updates">Lire la mise à jour</string>
     <string name="gallery_update_log">Journal de mise à jour</string>
     <string name="gallery_update_log_time">Date de mise à jour</string>
     <string name="gallery_update_log_target">Galerie cible : %1$d</string>
     <string name="gallery_update_log_legacy_notice">Cette ancienne entrée ne contient pas les identifiants des pages. Les pages de la mise à jour ne peuvent donc pas être ouvertes.</string>
     <string name="gallery_update_log_no_added">Cette mise à jour ne contient aucune page à lire.</string>
-    <string name="gallery_update_log_added">Pages de la mise à jour :</string>
+    <string name="gallery_update_log_added">Ajouts :</string>
     <string name="gallery_update_log_deleted">Suppressions :</string>
     <string name="gallery_update_log_none">Aucun</string>
     <string name="gallery_update_log_incomplete">Les informations sur les pages sont incomplètes. Il est impossible de déterminer avec fiabilité quelles pages ont été mises à jour ou supprimées.</string>
     <string name="gallery_update_log_versions">Voir l’historique de la chaîne de versions</string>
     <string name="gallery_update_log_loading">Chargement de l’enregistrement de mise à jour…</string>
     <string name="gallery_update_log_unavailable">L’enregistrement de mise à jour n’est plus disponible</string>
-    <string name="gallery_update_reader_progress">Mise à jour %1$d/%2$d · p. %3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">%1$d/%2$d · p. %3$d/%4$d</string>
     <string name="gallery_update_finalizing">Finalisation de la mise à jour de la galerie</string>
     <string name="gallery_update_finalization_failed">Téléchargement terminé, mais la finalisation a échoué. Réessayez depuis les détails de la galerie.</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -94,4 +93,8 @@
     <string name="gallery_update_preview_deleted">Pages supprimées (ancienne version)</string>
     <string name="gallery_update_preview_totals">Ancienne version : %1$d pages · Nouvelle version : %2$d pages</string>
     <string name="gallery_update_preview_source_changed">La version locale a changé. Vérifiez à nouveau les modifications.</string>
+    <string name="gallery_view_updates">Voir les mises à jour</string>
+    <string name="gallery_view_updates_close">Fermer</string>
+    <string name="gallery_view_updates_progress">Récupération des pages : %1$d · page %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">Comparé avec : %1$s</string>
 </resources>

@@ -49,6 +49,7 @@ import android.text.TextUtils;
 import android.text.style.TabStopSpan;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
@@ -100,10 +101,12 @@ import com.hippo.ehviewer.ui.scene.GalleryInfoScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.GalleryListScene;
 import com.hippo.ehviewer.ui.scene.GalleryPreviewsScene;
 import com.hippo.ehviewer.widget.EhDrawerView;
+import com.hippo.ehviewer.ui.scene.gallery.list.SubscriptionListScene;
 import com.hippo.ehviewer.ui.scene.gallery.list.SubscriptionsScene;
 import com.hippo.ehviewer.ui.scene.sign.GetProfileScene;
 import com.hippo.ehviewer.ui.scene.topList.EhTopListScene;
 import com.hippo.ehviewer.ui.scene.history.HistoryScene;
+import com.hippo.ehviewer.ui.scene.watchlater.WatchLaterScene;
 import com.hippo.ehviewer.ui.scene.history.ReadingHistoryScene;
 import com.hippo.ehviewer.ui.scene.history.GalleryUpdateHistoryScene;
 import com.hippo.ehviewer.ui.scene.ProgressScene;
@@ -118,6 +121,8 @@ import com.hippo.ehviewer.ui.splash.SplashActivity;
 import com.hippo.ehviewer.updater.AppUpdater;
 import com.hippo.ehviewer.widget.EhDrawerLayout;
 import com.hippo.ehviewer.widget.LimitsCountView;
+import com.hippo.ehviewer.widget.NavigationReachHelper;
+import com.hippo.ehviewer.widget.RecyclerBlankTapAligner;
 import com.hippo.ehviewer.widget.ShowcaseGuide;
 import com.hippo.io.UniFileInputStreamPipe;
 import com.hippo.network.Network;
@@ -146,7 +151,8 @@ import okhttp3.Cookie;
 import okhttp3.HttpUrl;
 
 public final class MainActivity extends StageActivity
-        implements NavigationView.OnNavigationItemSelectedListener, ImageChangeCallBack, DrawerLayout.DrawerListener {
+        implements NavigationView.OnNavigationItemSelectedListener, ImageChangeCallBack, DrawerLayout.DrawerListener,
+        EhDrawerLayout.RightDrawerPushCallback {
 
     private static final int PERMISSION_REQUEST_WRITE_EXTERNAL_STORAGE = 0;
 
@@ -162,6 +168,8 @@ public final class MainActivity extends StageActivity
     private EhDrawerLayout mDrawerLayout;
     @Nullable
     private NavigationView mNavView;
+    @Nullable
+    private NavigationReachHelper mNavigationReach;
     @Nullable
     private ShowcaseGuide mPopularGuide;
     @Nullable
@@ -272,6 +280,7 @@ public final class MainActivity extends StageActivity
         registerLaunchMode(EhTopListScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
         registerLaunchMode(QuickSearchScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
         registerLaunchMode(SubscriptionsScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
+        registerLaunchMode(SubscriptionListScene.class, SceneFragment.LAUNCH_MODE_SHARED);
         registerLaunchMode(GalleryDetailScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
         registerLaunchMode(GalleryInfoScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
         registerLaunchMode(GalleryCommentsScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
@@ -281,6 +290,7 @@ public final class MainActivity extends StageActivity
         registerLaunchMode(DownloadLabelsScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
         registerLaunchMode(FavoritesScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TASK);
         registerLaunchMode(HistoryScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
+        registerLaunchMode(WatchLaterScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
         registerLaunchMode(ReadingHistoryScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
         registerLaunchMode(GalleryUpdateHistoryScene.class, SceneFragment.LAUNCH_MODE_SINGLE_TOP);
         registerLaunchMode(ProgressScene.class, SceneFragment.LAUNCH_MODE_STANDARD);
@@ -483,6 +493,7 @@ public final class MainActivity extends StageActivity
 
         mDrawerLayout = (EhDrawerLayout) ViewUtils.$$(this, R.id.draw_view);
         mDrawerLayout.setDrawerListener(this);
+        mDrawerLayout.setRightDrawerPushCallback(this);
         mNavView = (NavigationView) ViewUtils.$$(this, R.id.nav_view);
         mSubscriptionUpdateManager =
                 EhApplication.getSubscriptionUpdateManager(this);
@@ -572,6 +583,11 @@ public final class MainActivity extends StageActivity
                         parent.getHeight() - targetTop - view.getMeasuredHeight());
             }
         });
+        // Pulling past the top separates the rows from the header card and brings the first
+        // row down to the middle of the drawer, within thumb reach.
+        mNavigationReach = NavigationReachHelper.attach(menuView);
+        // A tap on the blank space past the last row brings that row to the finger.
+        RecyclerBlankTapAligner.attach(menuView);
     }
 
     @Nullable
@@ -710,42 +726,82 @@ public final class MainActivity extends StageActivity
                     : GalleryListScene.SUBSCRIPTION_REUSE_AVAILABLE;
         }
         args.putInt(GalleryListScene.KEY_SUBSCRIPTION_REUSE_POLICY, reusePolicy);
-        startSceneFirstly(new Announcer(GalleryListScene.class).setArgs(args));
+        startScene(new Announcer(SubscriptionListScene.class).setArgs(args));
     }
 
     private boolean isHistoryNavigationGrouped() {
-        return Settings.getCollapseHistoryInSidebar()
-                && (Settings.isReadingHistoryEnabled() || Settings.getShowUpdateHistoryInSidebar());
+        return Settings.isHistorySidebarGrouped();
     }
 
+    /** Rows inside the "History" drop-down, indented under it. */
     private static boolean isHistoryNavigationItem(@IdRes int itemId) {
-        return itemId == R.id.nav_history || itemId == R.id.nav_reading_history
-                || itemId == R.id.nav_update_history;
+        return itemId == R.id.nav_history || itemId == R.id.nav_reading_history_in_history
+                || itemId == R.id.nav_update_history_in_history
+                || itemId == R.id.nav_watch_later_in_history;
+    }
+
+    /** The sidebar setting of a button that can sit in the drop-down, or -1 for other rows. */
+    private static int getSidebarButton(@IdRes int itemId) {
+        if (itemId == R.id.nav_reading_history) return Settings.getReadingHistorySidebar();
+        if (itemId == R.id.nav_update_history) return Settings.getUpdateHistorySidebar();
+        if (itemId == R.id.nav_watch_later) return Settings.getWatchLaterSidebar();
+        return -1;
+    }
+
+    /** The drop-down copy of a button's row. */
+    @IdRes
+    private static int getInHistoryItem(@IdRes int itemId) {
+        if (itemId == R.id.nav_reading_history) return R.id.nav_reading_history_in_history;
+        if (itemId == R.id.nav_update_history) return R.id.nav_update_history_in_history;
+        if (itemId == R.id.nav_watch_later) return R.id.nav_watch_later_in_history;
+        return itemId;
+    }
+
+    /** The destination a row opens: drop-down copies open the same pages as their buttons. */
+    @IdRes
+    private static int getNavigationDestination(@IdRes int itemId) {
+        if (itemId == R.id.nav_reading_history_in_history) return R.id.nav_reading_history;
+        if (itemId == R.id.nav_update_history_in_history) return R.id.nav_update_history;
+        if (itemId == R.id.nav_watch_later_in_history) return R.id.nav_watch_later;
+        return itemId;
     }
 
     private void updateHistoryNavigationItems() {
         if (mNavView == null) return;
+        Menu menu = mNavView.getMenu();
+        int reading = Settings.getReadingHistorySidebar();
+        int updates = Settings.getUpdateHistorySidebar();
+        int watchLater = Settings.getWatchLaterSidebar();
         boolean grouped = isHistoryNavigationGrouped();
         boolean expanded = mHistorySidebarExpanded;
         boolean showChildren = !grouped || expanded;
-        MenuItem group = mNavView.getMenu().findItem(R.id.nav_history_group);
+        MenuItem group = menu.findItem(R.id.nav_history_group);
         group.setContentDescription(grouped ? getString(expanded
                 ? R.string.history_sidebar_collapse : R.string.history_sidebar_expand) : null);
         group.setVisible(grouped);
-        MenuItem history = mNavView.getMenu().findItem(R.id.nav_history);
+        MenuItem history = menu.findItem(R.id.nav_history);
         history.setTitle(grouped ? R.string.browsing_history : R.string.history);
         history.setVisible(showChildren);
-        mNavView.getMenu().findItem(R.id.nav_reading_history)
-                .setVisible(showChildren && Settings.isReadingHistoryEnabled());
-        mNavView.getMenu().findItem(R.id.nav_update_history)
-                .setVisible(showChildren && Settings.getShowUpdateHistoryInSidebar());
+        menu.findItem(R.id.nav_reading_history_in_history)
+                .setVisible(expanded && reading == Settings.SIDEBAR_BUTTON_IN_HISTORY);
+        menu.findItem(R.id.nav_update_history_in_history)
+                .setVisible(expanded && updates == Settings.SIDEBAR_BUTTON_IN_HISTORY);
+        menu.findItem(R.id.nav_watch_later_in_history)
+                .setVisible(expanded && watchLater == Settings.SIDEBAR_BUTTON_IN_HISTORY);
+        menu.findItem(R.id.nav_reading_history)
+                .setVisible(reading == Settings.SIDEBAR_BUTTON_STANDALONE);
+        menu.findItem(R.id.nav_update_history)
+                .setVisible(updates == Settings.SIDEBAR_BUTTON_STANDALONE);
+        menu.findItem(R.id.nav_watch_later)
+                .setVisible(watchLater == Settings.SIDEBAR_BUTTON_STANDALONE);
 
-        boolean historySelected = mNavCheckedItem == R.id.nav_history
-                || (mNavCheckedItem == R.id.nav_reading_history && Settings.isReadingHistoryEnabled())
-                || (mNavCheckedItem == R.id.nav_update_history && Settings.getShowUpdateHistoryInSidebar());
-        int checkedId = grouped && !expanded && historySelected
-                ? R.id.nav_history_group : mNavCheckedItem;
-        MenuItem checked = mNavView.getMenu().findItem(checkedId);
+        int checkedId = mNavCheckedItem;
+        boolean inHistory = getSidebarButton(checkedId) == Settings.SIDEBAR_BUTTON_IN_HISTORY;
+        if (inHistory) checkedId = getInHistoryItem(checkedId);
+        if (grouped && !expanded && (inHistory || checkedId == R.id.nav_history)) {
+            checkedId = R.id.nav_history_group;
+        }
+        MenuItem checked = menu.findItem(checkedId);
         mNavView.setCheckedItem(checked != null && checked.isVisible() ? checkedId : R.id.nav_stub);
     }
 
@@ -1091,8 +1147,11 @@ public final class MainActivity extends StageActivity
         if (scene instanceof BaseScene && mRightDrawer != null && mDrawerLayout != null) {
             BaseScene baseScene = (BaseScene) scene;
             EhDrawerView rightDrawer = (EhDrawerView) mRightDrawer;
-            if (rightDrawer.isFullWidth()) mDrawerLayout.closeRightDrawerImmediately();
+            if (rightDrawer.isFullWidth() || mDrawerLayout.hasRightDrawerPushPanel()) {
+                mDrawerLayout.closeRightDrawerImmediately();
+            }
             rightDrawer.setFullWidth(baseScene.isDrawerFullWidth());
+            rightDrawer.setFixedWidth(baseScene.getDrawerFixedWidth());
             mRightDrawer.removeAllViews();
             View drawerView = baseScene.createDrawerView(
                     baseScene.getLayoutInflater2(), mRightDrawer, savedInstanceState);
@@ -1562,7 +1621,7 @@ public final class MainActivity extends StageActivity
     @SuppressLint({"NonConstantResourceId", "RtlHardcoded"})
     @Override
     public boolean onNavigationItemSelected(MenuItem item) {
-        int id = item.getItemId();
+        int id = getNavigationDestination(item.getItemId());
 
         if (id == R.id.nav_history_group) {
             if (isHistoryNavigationGrouped()) {
@@ -1592,7 +1651,8 @@ public final class MainActivity extends StageActivity
             case R.id.nav_subscription:
                 Bundle nav_subscription = new Bundle();
                 nav_subscription.putString(GalleryListScene.KEY_ACTION, GalleryListScene.ACTION_SUBSCRIPTION);
-                startSceneFirstly(new Announcer(GalleryListScene.class)
+                // Subscription lists are usually glanced at, so keep the page they were opened from.
+                startScene(new Announcer(SubscriptionListScene.class)
                         .setArgs(nav_subscription));
                 break;
             case R.id.nav_bookmark_subscription:
@@ -1628,18 +1688,17 @@ public final class MainActivity extends StageActivity
             case R.id.nav_favourite:
                 startScene(new Announcer(FavoritesScene.class));
                 break;
+            case R.id.nav_watch_later:
+                startScene(new Announcer(WatchLaterScene.class));
+                break;
             case R.id.nav_history:
                 startScene(new Announcer(HistoryScene.class));
                 break;
             case R.id.nav_reading_history:
-                if (Settings.isReadingHistoryEnabled()) {
-                    startScene(new Announcer(ReadingHistoryScene.class));
-                }
+                startScene(new Announcer(ReadingHistoryScene.class));
                 break;
             case R.id.nav_update_history:
-                if (Settings.getShowUpdateHistoryInSidebar()) {
-                    startScene(new Announcer(GalleryUpdateHistoryScene.class));
-                }
+                startScene(new Announcer(GalleryUpdateHistoryScene.class));
                 break;
             case R.id.nav_downloads:
                 startScene(new Announcer(DownloadsScene.class));
@@ -1687,13 +1746,36 @@ public final class MainActivity extends StageActivity
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    @Nullable
+    @Override
+    public View onCreateRightDrawerPushPanel(ViewGroup parent) {
+        return getTopScene() instanceof BaseScene scene
+                ? scene.onCreateDrawerPushPanel(scene.getLayoutInflater2(), parent) : null;
+    }
+
+    @Override
+    public boolean onRightDrawerPushCommitted() {
+        return getTopScene() instanceof BaseScene scene && scene.onDrawerPushCommitted();
+    }
+
     @Override
     public void onDrawerSlide(View drawerView, float percent) {
+        if (drawerView == mRightDrawer && getTopScene() instanceof BaseScene scene) {
+            scene.onRightDrawerSlide(percent);
+        }
         if (percent > 0f && isSubscriptionDrawer(drawerView)
                 && !mSubscriptionCountdownRunning) {
             startSubscriptionUpdateCountdown();
             renderYesterdayTopListBadge();
         }
+    }
+
+    /**
+     * 返回侧栏图片配额控件。归档对话框在页面没有余额时从这里读取。
+     */
+    @Nullable
+    public LimitsCountView getLimitsCountView() {
+        return limitsCountView;
     }
 
     @Override
@@ -1713,6 +1795,9 @@ public final class MainActivity extends StageActivity
 
     @Override
     public void onDrawerClosed(View drawerView) {
+        if (drawerView == mRightDrawer && getTopScene() instanceof BaseScene scene) {
+            scene.onRightDrawerSlide(0f);
+        }
         if (isSubscriptionDrawer(drawerView)) {
             dismissPopularGuide();
             stopSubscriptionUpdateCountdown();
@@ -1725,6 +1810,9 @@ public final class MainActivity extends StageActivity
             if (mHistorySidebarExpanded) {
                 mHistorySidebarExpanded = false;
                 updateHistoryNavigationItems();
+            }
+            if (mNavigationReach != null) {
+                mNavigationReach.reset();
             }
             RecyclerView menuView = findRecyclerView(mNavView);
             if (menuView != null) {

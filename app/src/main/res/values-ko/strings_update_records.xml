@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="gallery_update_page_count">업데이트 %1$d페이지</string>
     <string name="gallery_update_all_pages_reusable">이번 업데이트의 모든 페이지에 재사용할 수 있는 로컬 이미지가 있었습니다.</string>
     <string name="gallery_update_pages_unavailable">이번 업데이트에는 현재 로컬에서 읽을 수 있는 이미지가 없습니다.</string>
     <string name="gallery_update_log_additions_unknown">최신 로컬 버전에 일부 페이지 식별 정보가 없어 업데이트 페이지를 아직 확인할 수 없습니다.</string>
@@ -14,20 +13,20 @@
     <string name="gallery_update_history_read_progress">%1$d/%2$d</string>
     <string name="gallery_update_history_missing_token">갤러리 GID %1$d의 토큰이 저장되어 있지 않아 상세 정보를 불러올 수 없습니다.</string>
     <string name="settings_gallery_update_record_limit">업데이트 기록 수</string>
-    <string name="gallery_read_updates">업데이트만 읽기</string>
+    <string name="gallery_read_updates">업데이트 읽기</string>
     <string name="gallery_update_log">업데이트 로그</string>
     <string name="gallery_update_log_time">업데이트 시각</string>
     <string name="gallery_update_log_target">대상 갤러리: %1$d</string>
     <string name="gallery_update_log_legacy_notice">이전 기록에 페이지 식별 정보가 저장되어 있지 않아 업데이트 페이지를 열 수 없습니다.</string>
     <string name="gallery_update_log_no_added">이번 업데이트에는 읽을 페이지가 없습니다.</string>
-    <string name="gallery_update_log_added">업데이트 페이지:</string>
+    <string name="gallery_update_log_added">추가:</string>
     <string name="gallery_update_log_deleted">삭제:</string>
     <string name="gallery_update_log_none">없음</string>
     <string name="gallery_update_log_incomplete">페이지 정보가 불완전하여 업데이트되거나 삭제된 페이지를 정확히 확인할 수 없습니다.</string>
     <string name="gallery_update_log_versions">버전 계보 기록 보기</string>
     <string name="gallery_update_log_loading">업데이트 기록 불러오는 중…</string>
     <string name="gallery_update_log_unavailable">업데이트 기록을 더 이상 사용할 수 없음</string>
-    <string name="gallery_update_reader_progress">업데이트 %1$d/%2$d · p%3$d/%4$d</string>
+    <string name="gallery_update_reader_progress">%1$d/%2$d · p%3$d/%4$d</string>
     <string name="gallery_update_finalizing">갤러리 업데이트 마무리 중</string>
     <string name="gallery_update_finalization_failed">다운로드는 완료되었지만 업데이트 마무리에 실패했습니다. 갤러리 상세 화면에서 다시 시도하세요.</string>
     <string-array name="gallery_update_record_limit_entries">
@@ -94,4 +93,8 @@
     <string name="gallery_update_preview_deleted">삭제됨(이전 버전 쪽 번호)</string>
     <string name="gallery_update_preview_totals">이전 버전 %1$d쪽 · 새 버전 %2$d쪽</string>
     <string name="gallery_update_preview_source_changed">기기의 이전 버전이 변경되었습니다. 업데이트를 다시 확인하세요.</string>
+    <string name="gallery_view_updates">업데이트 보기</string>
+    <string name="gallery_view_updates_close">닫기</string>
+    <string name="gallery_view_updates_progress">페이지 정보 가져오는 중: %1$d · %2$d/%3$d</string>
+    <string name="gallery_view_updates_source">비교 버전: %1$s</string>
 </resources>

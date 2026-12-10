@@ -82,6 +82,8 @@
         </TableRow>
     </TableLayout>
 
-    <include layout="@layout/gallery_detail_more_indicator"/>
+    <include
+        android:id="@+id/info_more_indicator"
+        layout="@layout/gallery_detail_more_indicator"/>
 
 </FrameLayout>

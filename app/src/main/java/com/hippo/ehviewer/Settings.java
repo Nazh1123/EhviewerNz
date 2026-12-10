@@ -613,19 +613,12 @@ public class Settings {
             "auto_subscription_updates_bookmark";
     public static final String KEY_AUTO_SUBSCRIPTION_UPDATE_INTERVAL =
             "auto_subscription_update_interval";
-    public static final String KEY_SUBSCRIPTION_HOMEPAGE_SCAN = "subscription_homepage_scan";
     public static final String KEY_UPDATE_BOOKMARK_SUBSCRIPTIONS_ON_OPEN =
             "update_bookmark_subscriptions_on_open";
     public static final int DEFAULT_AUTO_SUBSCRIPTION_UPDATE_INTERVAL = 60;
 
     public static boolean getUpdateBookmarkSubscriptionsOnOpen() {
         return getBoolean(KEY_UPDATE_BOOKMARK_SUBSCRIPTIONS_ON_OPEN, false);
-    }
-
-    public static boolean getSubscriptionHomepageScan() {
-        // Disabled even for installations that previously enabled homepage scanning.
-        // return getBoolean(KEY_SUBSCRIPTION_HOMEPAGE_SCAN, false);
-        return false;
     }
 
     public static boolean getAutoSubscriptionUpdates() {
@@ -756,16 +749,63 @@ public class Settings {
     }
 
     public static final String KEY_GALLERY_UPDATE_RECORD_LIMIT = "gallery_update_record_limit";
-    public static final String KEY_SHOW_UPDATE_HISTORY_IN_SIDEBAR = "show_update_history_in_sidebar";
-    public static final String KEY_COLLAPSE_HISTORY_IN_SIDEBAR = "collapse_history_in_sidebar";
     public static final int DEFAULT_GALLERY_UPDATE_RECORD_LIMIT = 200;
 
-    public static boolean getCollapseHistoryInSidebar() {
-        return getBoolean(KEY_COLLAPSE_HISTORY_IN_SIDEBAR, false);
+    /*
+     * Left sidebar buttons for reading history, update records and watch later. Each is hidden,
+     * shown on its own, or put in the "History" drop-down; any button in the drop-down groups it.
+     */
+    public static final int SIDEBAR_BUTTON_HIDDEN = 0;
+    public static final int SIDEBAR_BUTTON_STANDALONE = 1;
+    public static final int SIDEBAR_BUTTON_IN_HISTORY = 2;
+
+    public static final String KEY_READING_HISTORY_SIDEBAR = "reading_history_sidebar";
+    public static final String KEY_UPDATE_HISTORY_SIDEBAR = "update_history_sidebar";
+    public static final String KEY_WATCH_LATER_SIDEBAR = "watch_later_sidebar";
+
+    /** Replaced by the sidebar button modes; read once to carry old choices over. */
+    static final String KEY_LEGACY_SHOW_UPDATE_HISTORY_IN_SIDEBAR = "show_update_history_in_sidebar";
+    static final String KEY_LEGACY_COLLAPSE_HISTORY_IN_SIDEBAR = "collapse_history_in_sidebar";
+
+    public static int getReadingHistorySidebar() {
+        // Recording used to show the button too.
+        return getSidebarButton(KEY_READING_HISTORY_SIDEBAR,
+                getBoolean(KEY_RECORD_READING_HISTORY, true));
     }
 
-    public static boolean getShowUpdateHistoryInSidebar() {
-        return getBoolean(KEY_SHOW_UPDATE_HISTORY_IN_SIDEBAR, false);
+    public static int getUpdateHistorySidebar() {
+        return getSidebarButton(KEY_UPDATE_HISTORY_SIDEBAR,
+                getBoolean(KEY_LEGACY_SHOW_UPDATE_HISTORY_IN_SIDEBAR, false));
+    }
+
+    public static int getWatchLaterSidebar() {
+        // Always shown on its own before.
+        if (!sSettingsPre.contains(KEY_WATCH_LATER_SIDEBAR)) {
+            putIntToStr(KEY_WATCH_LATER_SIDEBAR, SIDEBAR_BUTTON_STANDALONE);
+        }
+        return validSidebarButton(getIntFromStr(KEY_WATCH_LATER_SIDEBAR, SIDEBAR_BUTTON_STANDALONE));
+    }
+
+    /** Whether any button sits in the "History" drop-down, which then collapses the history entries. */
+    public static boolean isHistorySidebarGrouped() {
+        return getReadingHistorySidebar() == SIDEBAR_BUTTON_IN_HISTORY
+                || getUpdateHistorySidebar() == SIDEBAR_BUTTON_IN_HISTORY
+                || getWatchLaterSidebar() == SIDEBAR_BUTTON_IN_HISTORY;
+    }
+
+    private static int getSidebarButton(String key, boolean legacyShown) {
+        if (!sSettingsPre.contains(key)) {
+            int mode = !legacyShown ? SIDEBAR_BUTTON_HIDDEN
+                    : getBoolean(KEY_LEGACY_COLLAPSE_HISTORY_IN_SIDEBAR, false)
+                    ? SIDEBAR_BUTTON_IN_HISTORY : SIDEBAR_BUTTON_STANDALONE;
+            putIntToStr(key, mode);
+        }
+        return validSidebarButton(getIntFromStr(key, SIDEBAR_BUTTON_STANDALONE));
+    }
+
+    private static int validSidebarButton(int mode) {
+        return mode >= SIDEBAR_BUTTON_HIDDEN && mode <= SIDEBAR_BUTTON_IN_HISTORY
+                ? mode : SIDEBAR_BUTTON_STANDALONE;
     }
 
     public static int getGalleryUpdateRecordLimit() {
@@ -2016,6 +2056,16 @@ public class Settings {
         putBoolean(KEY_GUIDE_GALLERY, value);
     }
 
+    private static final String KEY_GUIDE_DETAIL_QUICK_ACTIONS = "guide_detail_quick_actions";
+
+    public static boolean getGuideDetailQuickActions() {
+        return getBoolean(KEY_GUIDE_DETAIL_QUICK_ACTIONS, true);
+    }
+
+    public static void putGuideDetailQuickActions(boolean value) {
+        putBoolean(KEY_GUIDE_DETAIL_QUICK_ACTIONS, value);
+    }
+
     private static final String KEY_GUIDE_DRAWER_LONG_PRESS = "guide_drawer_long_press";
     private static final String KEY_GUIDE_TOP_LIST_YESTERDAY = "guide_top_list_yesterday";
 
@@ -2042,6 +2092,7 @@ public class Settings {
                 .remove(KEY_GUIDE_DOWNLOAD_THUMB)
                 .remove(KEY_GUIDE_DOWNLOAD_LABELS)
                 .remove(KEY_GUIDE_GALLERY)
+                .remove(KEY_GUIDE_DETAIL_QUICK_ACTIONS)
                 .remove(KEY_GUIDE_DRAWER_LONG_PRESS)
                 .remove(KEY_GUIDE_TOP_LIST_YESTERDAY)
                 .apply();
@@ -2351,6 +2402,14 @@ public class Settings {
     public static int getDownloadTimeout() {
         int timeout = getIntFromStr(KEY_DOWNLOAD_TIMEOUT, DEFAULT_DOWNLOAD_TIMEOUT);
         return timeout < 0 ? DEFAULT_DOWNLOAD_TIMEOUT : timeout;
+    }
+
+    /**
+     * 实际用来中断卡住请求的秒数。0 表示沿用默认 10 秒，避免 OkHttp 把 0 当成不限时。
+     */
+    public static int getEffectiveDownloadTimeout() {
+        int timeout = getDownloadTimeout();
+        return timeout <= 0 ? DEFAULT_DOWNLOAD_TIMEOUT : timeout;
     }
 
     public static void setDownloadTimeout(int value) {

@@ -56,7 +56,8 @@ public class GalleryPreview implements Parcelable {
             return;
         }
         view.setClip(offsetX, offsetY, clipWidth, clipHeight);
-        view.load(imageKey, imageUrl, useNetwork);
+        // pageUrl 用作 hath 雪碧图的 Referer，避免直接用 /s/ 地址被拒。
+        view.load(imageKey, imageUrl, null, useNetwork, false, pageUrl);
     }
 
     public static GalleryPreview fromLocalFile(int position, UniFile file) {

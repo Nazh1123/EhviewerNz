@@ -398,6 +398,8 @@
     <string name="title_keyword_search">Select search keywords</string>
     <string name="title_keyword_search_action">Search keywords</string>
     <string name="title_keyword_search_empty">No searchable title parts were found</string>
+    <string name="artist_shortcut_coser" translatable="false">Coser</string>
+    <string name="artist_shortcut_title">Title extraction</string>
     <string name="search_cover">Search Cover</string>
     <string name="no_tags">No tags</string>
     <string name="no_comments">No comments</string>
@@ -545,7 +547,6 @@
     <string name="quick_organize_result">Organized %1$d galleries; skipped %2$d with unavailable metadata</string>
     <string name="download_labels">Download labels</string>
     <string name="select_label_range">Select range</string>
-    <string name="cancel_label_selection">Cancel selection</string>
     <string name="classify_selected_labels">Classify selected labels</string>
     <string name="select_label_range_start">Select the start of the range</string>
     <string name="select_label_range_end">Select the end of the range</string>
@@ -929,6 +930,7 @@
 
     <string name="settings_about">About</string>
     <string name="settings_about_declaration" translatable="false">EhViewer</string>
+    <string name="settings_about_title" translatable="false">EhViewer</string>
     <string name="settings_about_declaration_summary">EhViewer is not affiliated with E-Hentai.org in any way</string>
     <string name="settings_about_author">Author</string>
     <string name="settings_about_author_summary" translatable="false">SXJ_LonelyDog &lt;xiaojieonly$foxmail.com&gt;</string>
@@ -963,7 +965,7 @@
     <string name="settings_about_fork_title" translatable="false">Fork: EhViewerNz</string>
     <string name="settings_about_fork_name" translatable="false">EhViewerNz</string>
     <string name="settings_about_fork_declaration_summary">EhViewerNz is not affiliated with E-Hentai.org in any way</string>
-    <string name="settings_about_fork_author_summary" translatable="false">Nz</string>
+    <string name="settings_about_fork_author_summary" translatable="false">Nz &lt;nzh11237$gmail.com&gt;</string>
 
     <string name="proxy_enable">Enable</string>
     <string name="proxy_enabled">Enabled</string>
@@ -1283,6 +1285,10 @@
     <string name="gallery_old_version_progress">Old gallery (%1$d/%2$d)</string>
     <string name="gallery_update_state_updating">Updating</string>
     <string name="gallery_update_state_updated">Updated</string>
+    <string name="gallery_update_state_failed">Update failed</string>
+    <string name="gallery_update_preview">Update preview</string>
+    <string name="gallery_update_preview_loading">Loading update preview</string>
+    <string name="gallery_update_preview_unavailable">Update preview unavailable</string>
     <string name="gallery_update_no_new_version">This gallery has no newer version</string>
     <string name="gallery_update_no_parent">The selected gallery has no parent gallery</string>
     <string name="gallery_update_resolving">Resolving the complete parent chain…</string>
@@ -1332,18 +1338,25 @@
     <string name="animated_webp_long_press_speed_value">%1$sx</string>
     <string name="settings_animated_webp_long_press_speed_invalid">Enter a value from 0.1 to 3.0 with at most one decimal place</string>
     <string name="gallery_detail_back_to_top">Back to top</string>
+    <string name="gallery_detail_pull_to_preview">Pull up to open previews</string>
+    <string name="gallery_detail_release_to_preview">Release to open previews</string>
     <string name="sync_local_folder">Sync</string>
     <string name="sync_folder_processing">Scanning local folder…</string>
     <string name="sync_folder_success">Sync complete: %1$d added, %2$d updated</string>
     <string name="sync_folder_failed">Could not sync local folder</string>
     <string name="sync_folder_label_removed">Sync cancelled: the download label was removed</string>
-    <string name="offline_gallery_notice">- Currently viewing an offline page -</string>
+    <string name="offline_gallery_notice">- Offline page -</string>
     <string name="offline_gallery_refresh">Tap to refresh this page</string>
     <string name="offline_gallery_refreshing">Refreshing…</string>
     <string name="offline_gallery_no_tags">No locally saved tags</string>
     <string name="offline_gallery_no_images">No local images available</string>
     <string name="offline_gallery_previews">View local previews</string>
     <string name="offline_gallery_local_size">Local: %1$s</string>
+    <string name="local_gallery_notice">- Local gallery -</string>
+    <string name="local_gallery_kind_archive">Local archive</string>
+    <string name="local_gallery_kind_album">Local album</string>
+    <string name="local_gallery_source_unavailable">Cannot access the local source. It may have been moved, deleted or lost its permission</string>
+    <string name="local_gallery_removed">Removed from downloads</string>
     <string name="offline_gallery_local_pages">%1$d local pages</string>
     <string name="offline_gallery_saved_rating">Saved rating</string>
     <string name="settings_bookmark_subscription_management">Manage bookmark subscriptions</string>
@@ -1358,8 +1371,6 @@
     <string name="settings_test_bookmark_subscription_failed">Some bookmark subscription requests failed</string>
     <string name="settings_show_viewed_galleries">Show browsed galleries</string>
     <string name="settings_show_viewed_galleries_summary">Record the newest gallery in search results to mark previously browsed galleries when searching with the same conditions again.</string>
-    <string name="settings_subscription_homepage_scan">Scan homepage for subscription updates</string>
-    <string name="settings_subscription_homepage_scan_summary">Automatically scans the homepage during manual and automatic update checks when subscribed bookmarks N &gt; 8, minutes since the last update T &lt; 400, and T × 0.3 &lt; N. Otherwise, and for complex searches, uses bookmark searches. Check progress is preserved when switching. Bookmark subscription browsing is unchanged.</string>
     <string name="select_gallery_range_same_label">Select a gallery in the same label</string>
     <string name="subscription_global_short">Global Subs</string>
     <string name="subscription_bookmarks_short">Bookmarks</string>

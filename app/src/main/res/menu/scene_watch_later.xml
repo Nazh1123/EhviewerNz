@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <group android:id="@+id/group_watch_later_normal">
+        <item
+            android:id="@+id/action_multi_select"
+            android:icon="@drawable/v_check_all_dark_x24"
+            android:title="@string/multi_select"
+            app:showAsAction="always" />
+        <item
+            android:id="@+id/action_clear_read"
+            android:icon="@drawable/v_clear_read_dark_x24"
+            android:title="@string/watch_later_clear_read"
+            app:showAsAction="always" />
+        <item
+            android:id="@+id/action_clear_all"
+            android:icon="@drawable/v_clear_all_dark_x24"
+            android:title="@string/clear_all"
+            app:showAsAction="always" />
+    </group>
+
+    <group
+        android:id="@+id/group_watch_later_select"
+        android:visible="false">
+        <item
+            android:id="@+id/action_select_range"
+            android:icon="@drawable/v_select_range_dark_x24"
+            android:title="@string/select_label_range"
+            app:showAsAction="always" />
+        <item
+            android:id="@+id/action_select_older"
+            android:icon="@drawable/v_select_range_older_dark_x24"
+            android:title="@string/watch_later_select_older"
+            app:showAsAction="always" />
+        <item
+            android:id="@+id/action_select_all"
+            android:icon="@drawable/v_check_all_dark_x24"
+            android:title="@string/select_all"
+            app:showAsAction="always" />
+        <item
+            android:id="@+id/action_delete_selected"
+            android:icon="@drawable/v_delete_dark_x24"
+            android:title="@string/delete"
+            app:showAsAction="always" />
+    </group>
+
+</menu>

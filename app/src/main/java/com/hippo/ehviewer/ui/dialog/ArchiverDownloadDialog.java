@@ -23,10 +23,8 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.hippo.ehviewer.EhApplication;
 import com.hippo.ehviewer.R;
-import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.client.EhClient;
 import com.hippo.ehviewer.client.EhRequest;
-import com.hippo.ehviewer.client.EhUrl;
 import com.hippo.ehviewer.client.data.ArchiverData;
 import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.exception.NoHAtHClientException;
@@ -36,6 +34,7 @@ import com.hippo.ehviewer.download.ArchiveQuota;
 import com.hippo.ehviewer.client.parser.ArchiveQuotaParser;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.scene.EhCallback;
+import com.hippo.ehviewer.widget.LimitsCountView;
 import com.hippo.ehviewer.ui.scene.gallery.detail.GalleryDetailScene;
 import com.hippo.scene.SceneFragment;
 
@@ -45,6 +44,7 @@ public class ArchiverDownloadDialog implements
     final private Context context;
     final private GalleryDetailScene detailScene;
     private Dialog dialog;
+    private TextView galleryNameView;
     private TextView currentFunds;
     private TextView originalCost;
     private TextView originalSize;
@@ -148,6 +148,7 @@ public class ArchiverDownloadDialog implements
                 .setOnDismissListener(this)
                 .show();
 
+        galleryNameView = dialog.findViewById(R.id.dialog_archiver_gallery_name);
         currentFunds = dialog.findViewById(R.id.dialog_archiver_current_funds);
         originalCost = dialog.findViewById(R.id.dialog_archiver_original_cost);
         originalSize = dialog.findViewById(R.id.dialog_archiver_original_size);
@@ -219,14 +220,8 @@ public class ArchiverDownloadDialog implements
         data = result;
         archiveLoaded = true;
         updateDownloadButtons();
-        String cF;
-        if (Settings.getGallerySite() == EhUrl.SITE_E) {
-            cF = context.getString(R.string.archiver_dialog_current_funds) + data.funds;
-        } else {
-            cF = data.funds;
-        }
-
-        currentFunds.setText(cF);
+        bindGalleryName(result);
+        bindFunds(result);
         String oC = context.getString(R.string.archiver_dialog_cost, data.originalCost);
         String rC = context.getString(R.string.archiver_dialog_cost, data.resampleCost);
         originalCost.setText(oC);
@@ -239,6 +234,46 @@ public class ArchiverDownloadDialog implements
         resampleSize.setText(rS);
         progressBar.setVisibility(View.GONE);
         body.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * 显示归档页上的画廊名。解析不到标题时改用详情里已有的标题。
+     */
+    private void bindGalleryName(ArchiverData result) {
+        String name = result.galleryName;
+        if (name == null || name.isEmpty()) {
+            name = galleryDetail == null ? null : galleryDetail.title;
+        }
+        if (name == null) {
+            name = "";
+        }
+        galleryNameView.setText(name);
+    }
+
+    /**
+     * 显示余额。页面带有 GP 时直接使用；没有时读取侧栏配额，尚未加载则等请求回来再填。
+     * 对话框已关闭、未登录或配额请求失败时保留「当前拥有」文案。
+     */
+    private void bindFunds(ArchiverData result) {
+        String label = context.getString(R.string.archiver_dialog_current_funds);
+        if (result.funds != null && !result.funds.isEmpty()) {
+            currentFunds.setText(label + result.funds);
+            return;
+        }
+        currentFunds.setText(label);
+        MainActivity activity = detailScene.getActivity2();
+        if (activity == null) {
+            return;
+        }
+        LimitsCountView limitsCountView = activity.getLimitsCountView();
+        if (limitsCountView == null) {
+            return;
+        }
+        limitsCountView.loadImageLimits(text -> {
+            if (dialog != null && dialog.isShowing()) {
+                currentFunds.setText(label + text);
+            }
+        });
     }
 
     @Override

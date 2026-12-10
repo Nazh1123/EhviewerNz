@@ -16,12 +16,17 @@
 
 package com.hippo.ehviewer.widget;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import androidx.annotation.Nullable;
 import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.view.ViewCompat;
@@ -36,17 +41,61 @@ import java.util.List;
 public class EhDrawerLayout extends DrawerLayout {
 
     private static final float OPEN_GESTURE_DIRECTION_RATIO = 1.2f;
+    private static final float PUSH_COMMIT_FRACTION = 0.4f;
+    private static final int PUSH_MAX_ANIMATION_MS = 250;
 
+    /** Lets a leftward drag over the open right drawer pull in a full page panel. */
+    public interface RightDrawerPushCallback {
+        /** Returns the panel that follows the drag, or null when the open drawer has no such page. */
+        @Nullable
+        View onCreateRightDrawerPushPanel(ViewGroup parent);
+
+        /**
+         * The panel now covers the layout. Return true when a destination takes over; it must
+         * call {@link #closeRightDrawerImmediately()} once shown. False slides the panel back.
+         */
+        boolean onRightDrawerPushCommitted();
+    }
+
+    private final int mTouchSlop;
+    private final int mMinFlingVelocity;
     private float mGestureStartX;
     private float mGestureStartY;
     private List<View> mAboveSnackViewList;
 
+    @Nullable
+    private RightDrawerPushCallback mPushCallback;
+    private boolean mPushCandidate;
+    private boolean mPushing;
+    private boolean mPushCommitted;
+    private float mPushDownX;
+    private float mPushDownY;
+    @Nullable
+    private View mPushPanel;
+    @Nullable
+    private VelocityTracker mPushVelocity;
+    @Nullable
+    private ValueAnimator mPushAnimator;
+
     public EhDrawerLayout(Context context, AttributeSet attrs) {
         super(context, attrs);
+        mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        mMinFlingVelocity = ViewConfiguration.get(context).getScaledMinimumFlingVelocity() * 4;
     }
 
     public EhDrawerLayout(Context context, AttributeSet attrs, int defStyle) {
         super(context, attrs, defStyle);
+        mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        mMinFlingVelocity = ViewConfiguration.get(context).getScaledMinimumFlingVelocity() * 4;
+    }
+
+    public void setRightDrawerPushCallback(@Nullable RightDrawerPushCallback callback) {
+        mPushCallback = callback;
+    }
+
+    /** Whether a pushed page panel is shown or still settling. */
+    public boolean hasRightDrawerPushPanel() {
+        return mPushPanel != null;
     }
 
     /** Remove the completed transition shell when its destination scene takes over. */
@@ -57,6 +106,180 @@ public class EhDrawerLayout extends DrawerLayout {
             drawer.offsetLeftAndRight(getWidth() - drawer.getLeft());
             closeDrawer(drawer);
         }
+        removePushPanel();
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (mPushAnimator != null || mPushCommitted) {
+            // The panel is settling or handing over; the layout below must not react meanwhile.
+            return true;
+        }
+        if (mPushing) {
+            handlePushTouch(event);
+            return true;
+        }
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                mPushDownX = event.getX();
+                mPushDownY = event.getY();
+                mPushCandidate = mPushCallback != null && isRightDrawerSettledOpen();
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (!mPushCandidate) break;
+                float leftward = mPushDownX - event.getX();
+                float vertical = Math.abs(event.getY() - mPushDownY);
+                if (-leftward > mTouchSlop || (vertical > mTouchSlop && vertical >= leftward)) {
+                    mPushCandidate = false;
+                } else if (leftward > mTouchSlop
+                        && leftward > vertical * OPEN_GESTURE_DIRECTION_RATIO) {
+                    mPushCandidate = false;
+                    if (startPush(event)) return true;
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                mPushCandidate = false;
+                break;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean isRightDrawerSettledOpen() {
+        View drawer = findViewById(R.id.right_drawer);
+        return drawer != null && isDrawerOpen(drawer)
+                && drawer.getLeft() + drawer.getWidth() <= getWidth();
+    }
+
+    private boolean startPush(MotionEvent event) {
+        RightDrawerPushCallback callback = mPushCallback;
+        View drawer = findViewById(R.id.right_drawer);
+        if (callback == null || drawer == null || getWidth() <= 0) return false;
+        View panel = callback.onCreateRightDrawerPushPanel(this);
+        if (panel == null) return false;
+
+        // Release the drawer and its children without the tap-outside close: the cancel lands
+        // inside the open drawer, where the base layout keeps it open.
+        MotionEvent cancel = MotionEvent.obtain(event);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        cancel.setLocation(drawer.getLeft() + drawer.getWidth() / 2f,
+                drawer.getTop() + drawer.getHeight() / 2f);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+
+        int width = getWidth();
+        int top = drawer.getTop();
+        int bottom = drawer.getBottom();
+        panel.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY));
+        panel.layout(0, top, width, bottom);
+        panel.setTranslationX(width);
+        // In the black theme its left edge, which leads it over the content, gets the drawer outline.
+        DrawerOutline outline = DrawerOutline.from(getContext());
+        if (outline != null && panel.getForeground() == null) {
+            panel.setForeground(outline.newLeftEdgeDrawable());
+        }
+        getOverlay().add(panel);
+        mPushPanel = panel;
+        mPushing = true;
+        mPushVelocity = VelocityTracker.obtain();
+        handlePushTouch(event);
+        return true;
+    }
+
+    private void handlePushTouch(MotionEvent event) {
+        View panel = mPushPanel;
+        if (panel == null) {
+            mPushing = false;
+            return;
+        }
+        if (mPushVelocity != null) mPushVelocity.addMovement(event);
+        int width = getWidth();
+        float distance = Math.max(0f, Math.min(width, mPushDownX - event.getX()));
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_MOVE:
+                panel.setTranslationX(width - distance);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL: {
+                float velocity = 0f;
+                if (mPushVelocity != null) {
+                    mPushVelocity.computeCurrentVelocity(1000);
+                    velocity = mPushVelocity.getXVelocity();
+                    mPushVelocity.recycle();
+                    mPushVelocity = null;
+                }
+                mPushing = false;
+                boolean commit = event.getActionMasked() == MotionEvent.ACTION_UP
+                        && (velocity < -mMinFlingVelocity
+                        || (velocity <= mMinFlingVelocity && distance > width * PUSH_COMMIT_FRACTION));
+                settlePush(commit);
+                break;
+            }
+        }
+    }
+
+    private void settlePush(boolean commit) {
+        View panel = mPushPanel;
+        if (panel == null) return;
+        float start = panel.getTranslationX();
+        float end = commit ? 0f : getWidth();
+        ValueAnimator animator = ValueAnimator.ofFloat(start, end);
+        int width = Math.max(1, getWidth());
+        animator.setDuration((long) (PUSH_MAX_ANIMATION_MS * Math.abs(end - start) / width));
+        animator.setInterpolator(AnimationUtils.FAST_SLOW_INTERPOLATOR);
+        animator.addUpdateListener(a -> panel.setTranslationX((Float) a.getAnimatedValue()));
+        animator.addListener(new AnimatorListenerAdapter() {
+            private boolean mCanceled;
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                mCanceled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mPushAnimator != animation) return;
+                mPushAnimator = null;
+                if (mCanceled || mPushPanel != panel) return;
+                if (!commit) {
+                    removePushPanel();
+                    return;
+                }
+                mPushCommitted = true;
+                RightDrawerPushCallback callback = mPushCallback;
+                if (callback == null || !callback.onRightDrawerPushCommitted()) {
+                    mPushCommitted = false;
+                    settlePush(false);
+                }
+            }
+        });
+        mPushAnimator = animator;
+        animator.start();
+    }
+
+    private void removePushPanel() {
+        ValueAnimator animator = mPushAnimator;
+        mPushAnimator = null;
+        if (animator != null) animator.cancel();
+        if (mPushVelocity != null) {
+            mPushVelocity.recycle();
+            mPushVelocity = null;
+        }
+        if (mPushPanel != null) {
+            getOverlay().remove(mPushPanel);
+            mPushPanel = null;
+        }
+        mPushing = false;
+        mPushCommitted = false;
+        mPushCandidate = false;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removePushPanel();
+        super.onDetachedFromWindow();
     }
 
     @Override

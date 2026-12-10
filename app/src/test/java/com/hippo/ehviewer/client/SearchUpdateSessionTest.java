@@ -29,7 +29,7 @@ public class SearchUpdateSessionTest {
     private QuickSearch a,b;
     @Before public void setUp() {
         Settings.initialize(RuntimeEnvironment.getApplication());
-        RuntimeEnvironment.getApplication().deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(RuntimeEnvironment.getApplication());
         SearchUpdateStore.initialize(RuntimeEnvironment.getApplication());
         bookmarks.clear();scope="account/site";
         a=bookmark("uploader:alice");b=bookmark("uploader:bob");
@@ -101,7 +101,7 @@ public class SearchUpdateSessionTest {
         assertEquals(2,exact.size());assertTrue(exact.stream().noneMatch(BookmarkSubscriptionPlanner.Source::requiresVerification));
     }
     @Test public void emptyChildAtMergedEofCanDetectLaterOlderMatchingGallery() {
-        RuntimeEnvironment.getApplication().deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(RuntimeEnvironment.getApplication());
         SearchUpdateSession s=merged();
         s.observe(result(item(200,200,"bob"),item(90,90,"bob")),false);s.commit(false);
         try(SearchUpdateStore store=SearchUpdateStore.open()) {

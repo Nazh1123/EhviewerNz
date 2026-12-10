@@ -90,7 +90,7 @@ public class PopularGalleryRenderingTest {
     @Before public void setUp() throws Exception {
         historyExecutor = Runnable::run;
         Context app = RuntimeEnvironment.getApplication();
-        app.deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(app);
         SearchUpdateStore.initialize(app);
         ReflectionHelpers.setStaticField(Settings.class,"sEhConfig",new com.hippo.ehviewer.client.EhConfig());
         ReflectionHelpers.setStaticField(Settings.class, "sSettingsPre",
@@ -741,7 +741,7 @@ public class PopularGalleryRenderingTest {
     private SubscriptionUpdateManager subscriptionManager(int mode, long... gids) {
         Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);
         builder.setMode(mode);
-        scene.getContext().deleteDatabase(SearchUpdateStore.DATABASE);
+        SearchUpdateStore.deleteDatabase(scene.getContext());
         String ids=java.util.Arrays.stream(gids).mapToObj(Long::toString).collect(java.util.stream.Collectors.joining(","));
         Settings.putString("subscription_updates_unread_eh_gids",mode==ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION?"":ids);
         Settings.putString("subscription_updates_unread_bookmark_gids",mode==ListUrlBuilder.MODE_SUBSCRIPTION?"":ids);

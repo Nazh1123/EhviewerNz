@@ -1,17 +1,29 @@
 package com.hippo.ehviewer.ui.scene.gallery.detail;
 
+import android.content.Context;
+import android.net.Uri;
+
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.hippo.ehviewer.client.data.GalleryDetail;
 import com.hippo.ehviewer.client.data.GalleryInfo;
 import com.hippo.ehviewer.client.data.GalleryPreview;
 import com.hippo.ehviewer.client.data.GalleryTagGroup;
+import com.hippo.ehviewer.dao.DownloadInfo;
 import com.hippo.ehviewer.dao.GalleryTags;
 import com.hippo.ehviewer.gallery.GalleryProvider2;
+import com.hippo.ehviewer.gallery.ImportedGalleryProgress;
+import com.hippo.ehviewer.gallery.LocalFolderCoverStore;
+import com.hippo.ehviewer.gallery.LocalFolderGalleryScanner;
+import com.hippo.ehviewer.gallery.LocalFolderGallerySource;
+import com.hippo.ehviewer.gallery.LocalGalleryKind;
+import com.hippo.ehviewer.spider.SpiderDen;
 import com.hippo.ehviewer.spider.SpiderInfo;
 import com.hippo.ehviewer.spider.SpiderQueen;
 import com.hippo.unifile.UniFile;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,19 +39,140 @@ public final class OfflineGalleryDetail {
     final ArrayList<GalleryPreview> previews;
     final int startPage;
     final long imageBytes;
+    /** Non-null for galleries imported from local storage; such pages never offer previews. */
+    @Nullable final LocalGalleryKind localKind;
+    /** The imported folder's tree, the archive, or the album's download directory. */
+    @Nullable final Uri sourceUri;
+    @Nullable final String sourceRelativePath;
+    /** Whether the reader can open the source now (permission kept, files still present). */
+    final boolean sourceAvailable;
+    @Nullable final UniFile firstImage;
+    final long importTime;
 
     private OfflineGalleryDetail(GalleryDetail info, UniFile directory, UniFile cover,
                                  ArrayList<GalleryPreview> previews, int startPage, long imageBytes) {
+        this(info, directory, cover, previews, startPage, imageBytes, null, null, null,
+                !previews.isEmpty(), previews.isEmpty() ? null : previews.get(0).getLocalFile(), 0);
+    }
+
+    private OfflineGalleryDetail(GalleryDetail info, UniFile directory, UniFile cover,
+                                 ArrayList<GalleryPreview> previews, int startPage, long imageBytes,
+                                 @Nullable LocalGalleryKind localKind, @Nullable Uri sourceUri,
+                                 @Nullable String sourceRelativePath, boolean sourceAvailable,
+                                 @Nullable UniFile firstImage, long importTime) {
         this.info = info;
         this.directory = directory;
         this.cover = cover;
         this.previews = previews;
         this.startPage = startPage;
         this.imageBytes = imageBytes;
+        this.localKind = localKind;
+        this.sourceUri = sourceUri;
+        this.sourceRelativePath = sourceRelativePath;
+        this.sourceAvailable = sourceAvailable;
+        this.firstImage = firstImage;
+        this.importTime = importTime;
+    }
+
+    boolean isLocalGallery() { return localKind != null; }
+
+    /**
+     * Reads an imported gallery without enumerating it for previews. Folders are scanned once,
+     * with the reader's own limits, for their size and first image; archives are only checked.
+     */
+    @NonNull
+    static OfflineGalleryDetail readLocal(@NonNull Context context, @NonNull DownloadInfo download,
+                                          @NonNull LocalGalleryKind kind, @Nullable GalleryTags savedTags) {
+        OfflineGalleryDetail local = readLocalSource(context, download, kind, savedTags);
+        // Imports store a fixed marker ("Local Folder", ...), not a website user: searches that
+        // fall back to the uploader must not use it.
+        local.info.uploader = null;
+        return local;
+    }
+
+    @NonNull
+    private static OfflineGalleryDetail readLocalSource(@NonNull Context context, @NonNull DownloadInfo download,
+                                                        @NonNull LocalGalleryKind kind, @Nullable GalleryTags savedTags) {
+        int knownPages = Math.max(0, Math.max(download.pages, download.total));
+        switch (kind) {
+            case ALBUM: {
+                UniFile directory = null;
+                try {
+                    directory = SpiderDen.getExistingGalleryDownloadDir(download);
+                } catch (RuntimeException ignored) {
+                    // Reported as an unavailable source below.
+                }
+                GalleryInfo source = LocalGallerySummary.copy(download);
+                source.pages = knownPages;
+                OfflineGalleryDetail album = read(source, savedTags, directory);
+                GalleryDetail info = album != null ? album.info : baseInfo(source, savedTags);
+                if (info.pages <= 0) info.pages = knownPages;
+                ArrayList<GalleryPreview> previews = album != null ? album.previews : new ArrayList<>();
+                return new OfflineGalleryDetail(info, directory, album != null ? album.cover : null,
+                        previews, album != null ? album.startPage : 0,
+                        album != null ? album.imageBytes : 0, kind,
+                        directory != null ? directory.getUri() : null, null, !previews.isEmpty(),
+                        previews.isEmpty() ? null : previews.get(0).getLocalFile(), download.time);
+            }
+            case FOLDER: {
+                GalleryDetail info = baseInfo(download, savedTags);
+                LocalFolderGallerySource source = LocalFolderGallerySource.parse(download.archiveUri);
+                List<LocalFolderGalleryScanner.ImageEntry> images = new ArrayList<>();
+                if (source != null) {
+                    try {
+                        images = LocalFolderGalleryScanner.scan(context, source).images;
+                    } catch (LocalFolderGalleryScanner.ScanException | RuntimeException ignored) {
+                        // Moved, deleted or no longer authorized: show the saved information.
+                    }
+                }
+                long bytes = 0;
+                for (LocalFolderGalleryScanner.ImageEntry image : images) bytes += Math.max(0, image.size);
+                UniFile firstImage = images.isEmpty() ? null : toUniFile(context, images.get(0).uri);
+                File storedCover = LocalFolderCoverStore.find(context, download.gid);
+                UniFile cover = storedCover != null ? UniFile.fromFile(storedCover) : firstImage;
+                info.pages = images.isEmpty() ? knownPages : images.size();
+                return new OfflineGalleryDetail(info, null, cover, new ArrayList<>(),
+                        importedStartPage(context, download.gid, info.pages), bytes, kind,
+                        source != null ? source.getTreeUri() : null,
+                        source != null ? source.relativePath : null, !images.isEmpty(),
+                        firstImage, download.time);
+            }
+            case ARCHIVE:
+            default: {
+                GalleryDetail info = baseInfo(download, savedTags);
+                Uri uri = Uri.parse(download.archiveUri);
+                long bytes = 0;
+                boolean available = false;
+                try {
+                    UniFile file = UniFile.fromUri(context, uri);
+                    available = file != null && file.isFile();
+                    if (available) bytes = Math.max(0, file.length());
+                } catch (RuntimeException ignored) {
+                    // A lost grant throws SecurityException; the page still shows saved data.
+                }
+                ImportedGalleryProgress.Entry progress = ImportedGalleryProgress.get(context, download.gid);
+                info.pages = progress != null && progress.pages > 0 ? progress.pages : knownPages;
+                return new OfflineGalleryDetail(info, null, null, new ArrayList<>(),
+                        importedStartPage(context, download.gid, info.pages), bytes, kind, uri,
+                        null, available, null, download.time);
+            }
+        }
+    }
+
+    private static int importedStartPage(Context context, long gid, int pages) {
+        int page = ImportedGalleryProgress.getStartPage(context, gid);
+        return pages > 0 ? Math.max(0, Math.min(page, pages - 1)) : 0;
     }
 
     @Nullable
-    static OfflineGalleryDetail read(GalleryInfo source, GalleryTags savedTags, UniFile directory) {
+    private static UniFile toUniFile(Context context, Uri uri) {
+        if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+            return UniFile.fromFile(new File(uri.getPath()));
+        }
+        return UniFile.fromUri(context, uri);
+    }
+
+    private static GalleryDetail baseInfo(GalleryInfo source, @Nullable GalleryTags savedTags) {
         GalleryDetail info = new GalleryDetail();
         info.gid = source.gid;
         info.token = source.token;
@@ -56,6 +189,12 @@ public final class OfflineGalleryDetail {
         info.tags = tags(savedTags, source.simpleTags);
         info.generateSLang();
         info.language = language(info.tags, info.simpleLanguage);
+        return info;
+    }
+
+    @Nullable
+    static OfflineGalleryDetail read(GalleryInfo source, GalleryTags savedTags, UniFile directory) {
+        GalleryDetail info = baseInfo(source, savedTags);
 
         SpiderInfo spider = directory == null ? null
                 : SpiderInfo.readHeader(directory.findFile(SpiderQueen.SPIDER_INFO_FILENAME));
@@ -155,15 +294,36 @@ public final class OfflineGalleryDetail {
         if (!values.contains(tag)) values.add(tag);
     }
 
-    private static String language(GalleryTagGroup[] groups, String fallback) {
+    /**
+     * The language as the website's information row shows it ("Chinese"), not the raw tags
+     * ("chinese, translated"): translated and rewrite are only markers next to the name there.
+     */
+    static String language(GalleryTagGroup[] groups, String fallback) {
         for (GalleryTagGroup group : groups) if ("language".equals(group.groupName)) {
-            ArrayList<String> values = new ArrayList<>();
-            for (int i = 0; i < group.size(); i++) values.add(group.getTagAt(i));
-            return String.join(", ", values);
+            for (int i = 0; i < group.size(); i++) {
+                String tag = group.getTagAt(i).trim();
+                if (!tag.isEmpty() && !"translated".equalsIgnoreCase(tag)
+                        && !"rewrite".equalsIgnoreCase(tag)) {
+                    return capitalizeWords(tag);
+                }
+            }
         }
-        if (isEmpty(fallback)) return null;
-        Locale locale = Locale.forLanguageTag(fallback.toLowerCase(Locale.ROOT));
-        return locale.getDisplayLanguage(Locale.getDefault());
+        // Same as the pending header: galleries without a language tag are Japanese.
+        if (isEmpty(fallback)) return "Japanese";
+        Locale locale = Locale.forLanguageTag(fallback.trim().toLowerCase(Locale.ROOT));
+        String name = locale.getDisplayLanguage(Locale.ENGLISH);
+        return isEmpty(name) ? "Japanese" : name;
+    }
+
+    private static String capitalizeWords(String value) {
+        StringBuilder result = new StringBuilder(value.length());
+        boolean start = true;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            result.append(start ? Character.toUpperCase(c) : c);
+            start = c == ' ' || c == '-';
+        }
+        return result.toString();
     }
 
     private static boolean isEmpty(String value) { return value == null || value.trim().isEmpty(); }
