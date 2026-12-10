@@ -28,7 +28,7 @@ public final class WatchLaterOperations {
 
     @StringRes
     public static int menuLabel(long gid) {
-        return EhDB.containWatchLater(gid) ? R.string.watch_later_remove : R.string.watch_later_add;
+        return EhDB.containWatchLater(gid) ? R.string.watch_later_remove : R.string.watch_later;
     }
 
     @DrawableRes

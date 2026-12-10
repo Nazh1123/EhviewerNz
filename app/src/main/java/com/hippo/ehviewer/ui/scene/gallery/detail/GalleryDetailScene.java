@@ -160,6 +160,7 @@ import com.github.amlcurran.showcaseview.targets.PointTarget;
 import com.hippo.reveal.ViewAnimationUtils;
 import com.hippo.ripple.Ripple;
 import com.hippo.scene.Announcer;
+import com.hippo.ehviewer.ui.scene.watchlater.WatchLaterScene;
 import com.hippo.scene.SceneFragment;
 import com.hippo.scene.TransitionHelper;
 import com.hippo.text.Html;
@@ -954,6 +955,7 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
         mRangeDownload.setOnClickListener(this);
         mShare.setOnClickListener(this);
         mWatchLater.setOnClickListener(this);
+        mWatchLater.setOnLongClickListener(this);
         mRatingGroup.setOnClickListener(this);
         mArtist.setOnClickListener(this);
         mArtist.setOnLongClickListener(this);
@@ -3823,6 +3825,10 @@ public class GalleryDetailScene extends BaseScene implements View.OnClickListene
 //                CommonOperations.startDownload(activity, galleryInfo, true);
 //            }
             onDownload();
+            return true;
+        } else if (mWatchLater == v) {
+            // Tapping adds or removes the gallery; holding opens the list.
+            startScene(new Announcer(WatchLaterScene.class));
             return true;
         } else if (v == mHeartGroup) {
             GalleryInfo info = getGalleryInfo();

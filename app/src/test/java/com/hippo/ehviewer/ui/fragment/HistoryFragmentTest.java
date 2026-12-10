@@ -13,6 +13,7 @@ import com.hippo.ehviewer.Settings;
 import com.hippo.ehviewer.ui.MainActivity;
 import com.hippo.ehviewer.ui.scene.history.GalleryUpdateHistoryScene;
 import com.hippo.ehviewer.ui.scene.history.ReadingHistoryScene;
+import com.hippo.ehviewer.ui.scene.watchlater.WatchLaterScene;
 import com.hippo.preference.ListPreference;
 import com.hippo.scene.StageActivity;
 
@@ -79,32 +80,39 @@ public class HistoryFragmentTest {
         assertHistoryIntent(GalleryUpdateHistoryScene.class);
     }
 
-    @Test public void updateSidebarSwitchIsFirstDefaultsOffAndPersists() {
-        TwoStatePreference toggle = fragment.findPreference(Settings.KEY_SHOW_UPDATE_HISTORY_IN_SIDEBAR);
-        assertNotNull(toggle);
-        assertSame(toggle, toggle.getParent().getPreference(0));
-        assertEquals("在侧边栏显示按钮", toggle.getTitle().toString());
-        assertEquals("开启后在左侧边栏显示“更新记录”按钮", toggle.getSummary().toString());
-        assertFalse(toggle.isChecked());
-        assertFalse(Settings.getShowUpdateHistoryInSidebar());
-        assertTrue(toggle.callChangeListener(true));
-        toggle.setChecked(true);
-        assertTrue(Settings.getShowUpdateHistoryInSidebar());
+    @Test public void sidebarButtonListsFollowTheirSwitchesAndPersist() {
+        TwoStatePreference recording = fragment.findPreference(Settings.KEY_RECORD_READING_HISTORY);
+        ListPreference reading = fragment.findPreference(Settings.KEY_READING_HISTORY_SIDEBAR);
+        ListPreference updates = fragment.findPreference(Settings.KEY_UPDATE_HISTORY_SIDEBAR);
+        ListPreference watchLater = fragment.findPreference(Settings.KEY_WATCH_LATER_SIDEBAR);
+        assertSame(recording, recording.getParent().getPreference(0));
+        assertSame(reading, reading.getParent().getPreference(1));
+        assertSame(updates, updates.getParent().getPreference(0));
+        assertSame(watchLater, watchLater.getParent().getPreference(0));
+        assertEquals("稍后再看", watchLater.getParent().getTitle().toString());
+        assertEquals("在侧边栏显示按钮", reading.getTitle().toString());
+        assertArrayEquals(new CharSequence[]{"不显示", "独立显示", "放进“历史”下拉菜单"},
+                reading.getEntries());
+        // Recording was off, which used to hide the button too.
+        assertEquals("0", reading.getValue());
+        assertEquals("不显示", reading.getSummary().toString());
+        assertEquals("0", updates.getValue());
+        assertEquals("1", watchLater.getValue());
+        assertEquals("独立显示", watchLater.getSummary().toString());
+        assertTrue(watchLater.callChangeListener("2"));
+        watchLater.setValue("2");
+        assertEquals(Settings.SIDEBAR_BUTTON_IN_HISTORY, Settings.getWatchLaterSidebar());
+        assertTrue(Settings.isHistorySidebarGrouped());
         assertEquals(Activity.RESULT_OK, shadowOf(host).getResultCode());
+        assertNull(fragment.findPreference("collapse_history_in_sidebar"));
+        assertNull(fragment.findPreference("show_update_history_in_sidebar"));
     }
 
-    @Test public void collapseHistorySwitchIsAtTopDefaultsOffAndPersists() {
-        TwoStatePreference toggle = fragment.findPreference(Settings.KEY_COLLAPSE_HISTORY_IN_SIDEBAR);
-        assertSame(toggle, fragment.getPreferenceScreen().getPreference(0));
-        assertEquals("折叠显示历史入口", toggle.getTitle().toString());
-        assertEquals("开启时将左侧边栏中的“历史”“阅读历史”“更新记录”放到折叠菜单中",
-                toggle.getSummary().toString());
-        assertFalse(toggle.isChecked());
-        assertFalse(Settings.getCollapseHistoryInSidebar());
-        assertTrue(toggle.callChangeListener(true));
-        toggle.setChecked(true);
-        assertTrue(Settings.getCollapseHistoryInSidebar());
-        assertEquals(Activity.RESULT_OK, shadowOf(host).getResultCode());
+    @Test public void watchLaterOpensItsList() {
+        assertEquals("可长按“稍后再看”按钮进入",
+                fragment.findPreference("view_watch_later").getSummary().toString());
+        fragment.findPreference("view_watch_later").performClick();
+        assertHistoryIntent(WatchLaterScene.class);
     }
 
     private void assertHistoryIntent(Class<?> scene) {

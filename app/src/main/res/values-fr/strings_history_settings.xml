@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_collapse_history_in_sidebar">Regrouper les entrées de l’historique</string>
-    <string name="settings_collapse_history_in_sidebar_summary">Regroupe Historique, Historique de lecture et Enregistrements de mise à jour dans un menu repliable de la barre latérale gauche lorsque cette option est activée</string>
     <string name="browsing_history">Historique de navigation</string>
     <string name="history_sidebar_expand">Déplier le menu de l’historique</string>
     <string name="history_sidebar_collapse">Replier le menu de l’historique</string>
-    <string name="settings_show_update_history_in_sidebar">Afficher le bouton dans la barre latérale</string>
-    <string name="settings_show_update_history_in_sidebar_summary">Affiche un bouton Enregistrements de mise à jour dans la barre latérale gauche lorsque cette option est activée</string>
+    <string name="settings_sidebar_button">Afficher le bouton dans la barre latérale</string>
+    <string name="sidebar_button_hidden">Masqué</string>
+    <string name="sidebar_button_standalone">Indépendant</string>
+    <string name="sidebar_button_in_history">Dans le menu déroulant « Historique »</string>
+    <string name="settings_view_watch_later">Ouvrir « À regarder plus tard »</string>
+    <string name="settings_view_watch_later_summary">Appuyez longuement sur le bouton « À regarder plus tard » pour ouvrir</string>
     <string name="settings_history">Historique</string>
     <string name="settings_history_category_updates">Enregistrements de mise à jour</string>
     <string name="settings_history_category_gallery_info">Informations sur les galeries</string>

@@ -68,7 +68,9 @@ public class GalleryUpdateHistoryScene extends ToolbarScene implements GalleryUp
     private int openGeneration;
 
     @Override public int getNavCheckedItem() {
-        return Settings.getShowUpdateHistoryInSidebar() ? R.id.nav_update_history : R.id.nav_downloads;
+        // Without its own button the page belongs to the download list, whose menu opens it.
+        return Settings.getUpdateHistorySidebar() != Settings.SIDEBAR_BUTTON_HIDDEN
+                ? R.id.nav_update_history : R.id.nav_downloads;
     }
 
     @Nullable

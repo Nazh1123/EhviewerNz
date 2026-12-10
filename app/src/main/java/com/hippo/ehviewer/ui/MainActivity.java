@@ -49,6 +49,7 @@ import android.text.TextUtils;
 import android.text.style.TabStopSpan;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
@@ -729,38 +730,78 @@ public final class MainActivity extends StageActivity
     }
 
     private boolean isHistoryNavigationGrouped() {
-        return Settings.getCollapseHistoryInSidebar()
-                && (Settings.isReadingHistoryEnabled() || Settings.getShowUpdateHistoryInSidebar());
+        return Settings.isHistorySidebarGrouped();
     }
 
+    /** Rows inside the "History" drop-down, indented under it. */
     private static boolean isHistoryNavigationItem(@IdRes int itemId) {
-        return itemId == R.id.nav_history || itemId == R.id.nav_reading_history
-                || itemId == R.id.nav_update_history;
+        return itemId == R.id.nav_history || itemId == R.id.nav_reading_history_in_history
+                || itemId == R.id.nav_update_history_in_history
+                || itemId == R.id.nav_watch_later_in_history;
+    }
+
+    /** The sidebar setting of a button that can sit in the drop-down, or -1 for other rows. */
+    private static int getSidebarButton(@IdRes int itemId) {
+        if (itemId == R.id.nav_reading_history) return Settings.getReadingHistorySidebar();
+        if (itemId == R.id.nav_update_history) return Settings.getUpdateHistorySidebar();
+        if (itemId == R.id.nav_watch_later) return Settings.getWatchLaterSidebar();
+        return -1;
+    }
+
+    /** The drop-down copy of a button's row. */
+    @IdRes
+    private static int getInHistoryItem(@IdRes int itemId) {
+        if (itemId == R.id.nav_reading_history) return R.id.nav_reading_history_in_history;
+        if (itemId == R.id.nav_update_history) return R.id.nav_update_history_in_history;
+        if (itemId == R.id.nav_watch_later) return R.id.nav_watch_later_in_history;
+        return itemId;
+    }
+
+    /** The destination a row opens: drop-down copies open the same pages as their buttons. */
+    @IdRes
+    private static int getNavigationDestination(@IdRes int itemId) {
+        if (itemId == R.id.nav_reading_history_in_history) return R.id.nav_reading_history;
+        if (itemId == R.id.nav_update_history_in_history) return R.id.nav_update_history;
+        if (itemId == R.id.nav_watch_later_in_history) return R.id.nav_watch_later;
+        return itemId;
     }
 
     private void updateHistoryNavigationItems() {
         if (mNavView == null) return;
+        Menu menu = mNavView.getMenu();
+        int reading = Settings.getReadingHistorySidebar();
+        int updates = Settings.getUpdateHistorySidebar();
+        int watchLater = Settings.getWatchLaterSidebar();
         boolean grouped = isHistoryNavigationGrouped();
         boolean expanded = mHistorySidebarExpanded;
         boolean showChildren = !grouped || expanded;
-        MenuItem group = mNavView.getMenu().findItem(R.id.nav_history_group);
+        MenuItem group = menu.findItem(R.id.nav_history_group);
         group.setContentDescription(grouped ? getString(expanded
                 ? R.string.history_sidebar_collapse : R.string.history_sidebar_expand) : null);
         group.setVisible(grouped);
-        MenuItem history = mNavView.getMenu().findItem(R.id.nav_history);
+        MenuItem history = menu.findItem(R.id.nav_history);
         history.setTitle(grouped ? R.string.browsing_history : R.string.history);
         history.setVisible(showChildren);
-        mNavView.getMenu().findItem(R.id.nav_reading_history)
-                .setVisible(showChildren && Settings.isReadingHistoryEnabled());
-        mNavView.getMenu().findItem(R.id.nav_update_history)
-                .setVisible(showChildren && Settings.getShowUpdateHistoryInSidebar());
+        menu.findItem(R.id.nav_reading_history_in_history)
+                .setVisible(expanded && reading == Settings.SIDEBAR_BUTTON_IN_HISTORY);
+        menu.findItem(R.id.nav_update_history_in_history)
+                .setVisible(expanded && updates == Settings.SIDEBAR_BUTTON_IN_HISTORY);
+        menu.findItem(R.id.nav_watch_later_in_history)
+                .setVisible(expanded && watchLater == Settings.SIDEBAR_BUTTON_IN_HISTORY);
+        menu.findItem(R.id.nav_reading_history)
+                .setVisible(reading == Settings.SIDEBAR_BUTTON_STANDALONE);
+        menu.findItem(R.id.nav_update_history)
+                .setVisible(updates == Settings.SIDEBAR_BUTTON_STANDALONE);
+        menu.findItem(R.id.nav_watch_later)
+                .setVisible(watchLater == Settings.SIDEBAR_BUTTON_STANDALONE);
 
-        boolean historySelected = mNavCheckedItem == R.id.nav_history
-                || (mNavCheckedItem == R.id.nav_reading_history && Settings.isReadingHistoryEnabled())
-                || (mNavCheckedItem == R.id.nav_update_history && Settings.getShowUpdateHistoryInSidebar());
-        int checkedId = grouped && !expanded && historySelected
-                ? R.id.nav_history_group : mNavCheckedItem;
-        MenuItem checked = mNavView.getMenu().findItem(checkedId);
+        int checkedId = mNavCheckedItem;
+        boolean inHistory = getSidebarButton(checkedId) == Settings.SIDEBAR_BUTTON_IN_HISTORY;
+        if (inHistory) checkedId = getInHistoryItem(checkedId);
+        if (grouped && !expanded && (inHistory || checkedId == R.id.nav_history)) {
+            checkedId = R.id.nav_history_group;
+        }
+        MenuItem checked = menu.findItem(checkedId);
         mNavView.setCheckedItem(checked != null && checked.isVisible() ? checkedId : R.id.nav_stub);
     }
 
@@ -1580,7 +1621,7 @@ public final class MainActivity extends StageActivity
     @SuppressLint({"NonConstantResourceId", "RtlHardcoded"})
     @Override
     public boolean onNavigationItemSelected(MenuItem item) {
-        int id = item.getItemId();
+        int id = getNavigationDestination(item.getItemId());
 
         if (id == R.id.nav_history_group) {
             if (isHistoryNavigationGrouped()) {
@@ -1654,14 +1695,10 @@ public final class MainActivity extends StageActivity
                 startScene(new Announcer(HistoryScene.class));
                 break;
             case R.id.nav_reading_history:
-                if (Settings.isReadingHistoryEnabled()) {
-                    startScene(new Announcer(ReadingHistoryScene.class));
-                }
+                startScene(new Announcer(ReadingHistoryScene.class));
                 break;
             case R.id.nav_update_history:
-                if (Settings.getShowUpdateHistoryInSidebar()) {
-                    startScene(new Announcer(GalleryUpdateHistoryScene.class));
-                }
+                startScene(new Announcer(GalleryUpdateHistoryScene.class));
                 break;
             case R.id.nav_downloads:
                 startScene(new Announcer(DownloadsScene.class));

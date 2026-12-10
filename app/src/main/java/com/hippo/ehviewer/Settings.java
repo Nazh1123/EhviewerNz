@@ -749,16 +749,63 @@ public class Settings {
     }
 
     public static final String KEY_GALLERY_UPDATE_RECORD_LIMIT = "gallery_update_record_limit";
-    public static final String KEY_SHOW_UPDATE_HISTORY_IN_SIDEBAR = "show_update_history_in_sidebar";
-    public static final String KEY_COLLAPSE_HISTORY_IN_SIDEBAR = "collapse_history_in_sidebar";
     public static final int DEFAULT_GALLERY_UPDATE_RECORD_LIMIT = 200;
 
-    public static boolean getCollapseHistoryInSidebar() {
-        return getBoolean(KEY_COLLAPSE_HISTORY_IN_SIDEBAR, false);
+    /*
+     * Left sidebar buttons for reading history, update records and watch later. Each is hidden,
+     * shown on its own, or put in the "History" drop-down; any button in the drop-down groups it.
+     */
+    public static final int SIDEBAR_BUTTON_HIDDEN = 0;
+    public static final int SIDEBAR_BUTTON_STANDALONE = 1;
+    public static final int SIDEBAR_BUTTON_IN_HISTORY = 2;
+
+    public static final String KEY_READING_HISTORY_SIDEBAR = "reading_history_sidebar";
+    public static final String KEY_UPDATE_HISTORY_SIDEBAR = "update_history_sidebar";
+    public static final String KEY_WATCH_LATER_SIDEBAR = "watch_later_sidebar";
+
+    /** Replaced by the sidebar button modes; read once to carry old choices over. */
+    static final String KEY_LEGACY_SHOW_UPDATE_HISTORY_IN_SIDEBAR = "show_update_history_in_sidebar";
+    static final String KEY_LEGACY_COLLAPSE_HISTORY_IN_SIDEBAR = "collapse_history_in_sidebar";
+
+    public static int getReadingHistorySidebar() {
+        // Recording used to show the button too.
+        return getSidebarButton(KEY_READING_HISTORY_SIDEBAR,
+                getBoolean(KEY_RECORD_READING_HISTORY, true));
     }
 
-    public static boolean getShowUpdateHistoryInSidebar() {
-        return getBoolean(KEY_SHOW_UPDATE_HISTORY_IN_SIDEBAR, false);
+    public static int getUpdateHistorySidebar() {
+        return getSidebarButton(KEY_UPDATE_HISTORY_SIDEBAR,
+                getBoolean(KEY_LEGACY_SHOW_UPDATE_HISTORY_IN_SIDEBAR, false));
+    }
+
+    public static int getWatchLaterSidebar() {
+        // Always shown on its own before.
+        if (!sSettingsPre.contains(KEY_WATCH_LATER_SIDEBAR)) {
+            putIntToStr(KEY_WATCH_LATER_SIDEBAR, SIDEBAR_BUTTON_STANDALONE);
+        }
+        return validSidebarButton(getIntFromStr(KEY_WATCH_LATER_SIDEBAR, SIDEBAR_BUTTON_STANDALONE));
+    }
+
+    /** Whether any button sits in the "History" drop-down, which then collapses the history entries. */
+    public static boolean isHistorySidebarGrouped() {
+        return getReadingHistorySidebar() == SIDEBAR_BUTTON_IN_HISTORY
+                || getUpdateHistorySidebar() == SIDEBAR_BUTTON_IN_HISTORY
+                || getWatchLaterSidebar() == SIDEBAR_BUTTON_IN_HISTORY;
+    }
+
+    private static int getSidebarButton(String key, boolean legacyShown) {
+        if (!sSettingsPre.contains(key)) {
+            int mode = !legacyShown ? SIDEBAR_BUTTON_HIDDEN
+                    : getBoolean(KEY_LEGACY_COLLAPSE_HISTORY_IN_SIDEBAR, false)
+                    ? SIDEBAR_BUTTON_IN_HISTORY : SIDEBAR_BUTTON_STANDALONE;
+            putIntToStr(key, mode);
+        }
+        return validSidebarButton(getIntFromStr(key, SIDEBAR_BUTTON_STANDALONE));
+    }
+
+    private static int validSidebarButton(int mode) {
+        return mode >= SIDEBAR_BUTTON_HIDDEN && mode <= SIDEBAR_BUTTON_IN_HISTORY
+                ? mode : SIDEBAR_BUTTON_STANDALONE;
     }
 
     public static int getGalleryUpdateRecordLimit() {
