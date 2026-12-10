@@ -93,6 +93,11 @@ final class GalleryDetailQuickActions {
     private static final float BAR_TEXT_SP = 15f;
     /** The lines on both sides of the More chevron. */
     private static final int MORE_LINE_DP = 1;
+    /**
+     * Above and below the More chevron: 16 + 20 + 16 = 52dp, about 20% more on each side than
+     * the 36dp a {@link #CELL_PADDING_DP} row would be, so it is easier to hit.
+     */
+    private static final int MORE_PADDING_DP = 16;
     private static final float MORE_LINE_ALPHA = 0.4f;
 
     /**
@@ -278,7 +283,7 @@ final class GalleryDetailQuickActions {
         LinearLayout row = new LinearLayout(context);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER);
-        int padding = dp(context, CELL_PADDING_DP);
+        int padding = dp(context, MORE_PADDING_DP);
         row.setPadding(0, padding, 0, padding);
         row.setBackground(resolveItemBackground(context));
         row.setOnClickListener(v -> toggleMore());
@@ -306,6 +311,7 @@ final class GalleryDetailQuickActions {
 
         row.addView(createMoreLine(context, lineColor), createMoreLineParams(lineHeight, gap, false));
         row.setContentDescription(context.getText(R.string.gallery_detail_quick_actions_more));
+        mMoreToggle = row;
         syncMoreToggle();
         return row;
     }
@@ -335,8 +341,21 @@ final class GalleryDetailQuickActions {
         if (mMoreExpanded) revealMore();
     }
 
+    /**
+     * Turns the chevron, and while collapsed stretches the row down by half its height, so the
+     * blank space under the grid also expands More. The chevron keeps its place.
+     */
     private void syncMoreToggle() {
         if (mMoreIcon != null) mMoreIcon.setRotation(mMoreExpanded ? 180f : 0f);
+        View toggle = mMoreToggle;
+        if (toggle == null) return;
+        Context context = toggle.getContext();
+        int padding = dp(context, MORE_PADDING_DP);
+        int rowHeight = padding * 2 + dp(context, BAR_ICON_DP);
+        int bottom = mMoreExpanded ? padding : padding + rowHeight / 2;
+        if (toggle.getPaddingBottom() != bottom) {
+            toggle.setPadding(toggle.getPaddingLeft(), padding, toggle.getPaddingRight(), bottom);
+        }
     }
 
     /**
