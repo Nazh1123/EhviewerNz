@@ -47,6 +47,7 @@ class Image private constructor(
     private var mAnimatedWebpSampleSize = 0
     private var mSourceWidth = 0
     private var mSourceHeight = 0
+    private var mRegionSource: ImageRegionSource? = null
 
     init {
         mObtainedDrawable = null
@@ -138,6 +139,13 @@ class Image private constructor(
                 mObtainedDrawable = decodeWithBitmapFactory(source, simpleSize)
             }
         }
+        if (source != null && !hardware && mNativeImage == null) {
+            val bitmap = (mObtainedDrawable as? BitmapDrawable)?.bitmap
+            if (bitmap != null && (mSourceWidth > bitmap.width || mSourceHeight > bitmap.height)) {
+                // Sampled pages keep their file so zooming in can read full-resolution regions.
+                mRegionSource = ImageRegionSource.create(source, mSourceWidth, mSourceHeight)
+            }
+        }
         if (mObtainedDrawable == null && mNativeImage == null) {
             mObtainedDrawable = drawable
                 ?: throw IllegalArgumentException("数据解码出错")
@@ -203,6 +211,8 @@ class Image private constructor(
 
     @Synchronized
     fun recycle() {
+        mRegionSource?.close()
+        mRegionSource = null
         mNativeImage?.let {
             if (!it.isRecycled) it.recycle()
             mNativeImage = null
@@ -234,6 +244,11 @@ class Image private constructor(
         prepareBitmap()
         mObtainedDrawable!!.draw(Canvas(mBitmap!!))
     }
+
+    /** A new reference for the caller to close, or null when the page was not sampled. */
+    @Synchronized
+    fun retainRegionSource(): ImageRegionSource? =
+        if (isRecycled) null else mRegionSource?.retain()
 
     @Synchronized
     fun obtain(): Boolean {

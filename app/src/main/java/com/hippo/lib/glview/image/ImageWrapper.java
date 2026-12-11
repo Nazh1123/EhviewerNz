@@ -285,6 +285,13 @@ public class ImageWrapper {
         return mImage.isRecycled();
     }
 
+    /** Full-resolution regions for zooming; the caller closes the returned reference. */
+    public com.hippo.lib.image.ImageRegionSource retainRegionSource() {
+        boolean whole = mCut.left == 0 && mCut.top == 0 &&
+                mCut.right == mImage.getWidth() && mCut.bottom == mImage.getHeight();
+        return whole ? mImage.retainRegionSource() : null;
+    }
+
     /** Caller retains this wrapper while copying; animated sources fall back to static decoding. */
     public Bitmap createPreview(int edge) { return mImage.createPreview(edge); }
 
