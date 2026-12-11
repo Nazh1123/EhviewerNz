@@ -43,6 +43,8 @@ class RegionDetailTexture(
     private var desired = emptySet<Long>()
     private var loading = false
     private var disabled = false
+    /** Batches in a row that left requested tiles unread, such as reads failing for memory. */
+    private var failures = 0
     @Volatile private var closed = false
     private val sourceRect = RectF()
     private val cropped = RectF()
@@ -233,7 +235,9 @@ class RegionDetailTexture(
         }
         synchronized(this) {
             loading = false
-            if (failed) disabled = true
+            // Without a limit the next frame would read the same failing region again at once.
+            if (closed || results.size >= regions.size) failures = 0 else failures++
+            if (failed || failures >= MAX_FAILED_BATCHES) disabled = true
             for ((key, pixels) in results) {
                 if (!closed && !disabled && key in desired) ready.put(key, pixels)?.bitmap?.recycle()
                 else pixels.bitmap.recycle()
@@ -283,6 +287,7 @@ class RegionDetailTexture(
         private const val MAX_TILE_BYTES = 48L * 1024 * 1024
         private const val MAX_READ_BYTES = 40L * 1024 * 1024
         private const val MAX_UPLOADS_PER_FRAME = 6
+        private const val MAX_FAILED_BATCHES = 3
         private const val SQRT2 = 1.4142135f
         /** Tiles must be clearly sharper than the page bitmap to be worth reading. */
         private const val USEFUL = 0.9f
