@@ -118,7 +118,8 @@ class Image private constructor(
                             decoder.setTargetSampleSize(
                                 sampleWithinBudget(
                                     info.size.width, info.size.height,
-                                    max(screenSize, fileSample), powerOfTwo = false
+                                    max(screenSize, fileSample), powerOfTwo = false,
+                                    minWidth = readingWidth
                                 )
                             )
                             // Don't
@@ -162,7 +163,9 @@ class Image private constructor(
             mSourceWidth = bounds.outWidth
             mSourceHeight = bounds.outHeight
         }
-        val sample = sampleWithinBudget(bounds.outWidth, bounds.outHeight, fileSample ?: 1, powerOfTwo = true)
+        val sample = sampleWithinBudget(
+            bounds.outWidth, bounds.outHeight, fileSample ?: 1, powerOfTwo = true, minWidth = readingWidth
+        )
         if (sample > 1) {
             val option = BitmapFactory.Options().apply { inSampleSize = sample }
             val bitmap = BitmapFactory.decodeStream(source, null, option)
@@ -393,17 +396,30 @@ class Image private constructor(
             (OSUtils.getTotalMemory() / 32).coerceIn(16L * 1024 * 1024, 64L * 1024 * 1024)
         }
 
+        /** Fit-width reading needs this many pixels across: the short side of the screen. */
+        private val readingWidth: Int
+            get() = min(screenWidth, screenHeight).coerceAtLeast(0)
+
+        /**
+         * Raises [start] until the decoded page fits the budget, but never makes the page
+         * narrower than [minWidth] (or its own width): long strips read at fit width would
+         * otherwise be magnified, and only very tall pages exceed the budget at that width.
+         */
         @JvmStatic
-        internal fun sampleWithinBudget(width: Int, height: Int, start: Int, powerOfTwo: Boolean): Int {
+        internal fun sampleWithinBudget(
+            width: Int, height: Int, start: Int, powerOfTwo: Boolean, minWidth: Int = 0,
+        ): Int {
             var sample = start.coerceAtLeast(1)
             if (width <= 0 || height <= 0) return sample
             fun bytes(sample: Int) = ((width + sample - 1L) / sample) * ((height + sample - 1L) / sample) * 4L
+            fun next(sample: Int) = if (powerOfTwo) sample * 2 else sample + 1
             if (powerOfTwo) {
                 var power = 1
                 while (power < sample) power *= 2
                 sample = power
             }
-            while (bytes(sample) > maxDecodedBytes) sample = if (powerOfTwo) sample * 2 else sample + 1
+            val narrowest = min(width, minWidth.coerceAtLeast(1))
+            while (bytes(sample) > maxDecodedBytes && width / next(sample) >= narrowest) sample = next(sample)
             return sample
         }
 

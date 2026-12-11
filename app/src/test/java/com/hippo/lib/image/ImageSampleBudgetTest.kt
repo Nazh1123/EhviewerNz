@@ -27,6 +27,19 @@ class ImageSampleBudgetTest {
         }
     }
 
+    @Test fun theBudgetNeverNarrowsPagesBelowTheReadingWidth() {
+        // A long strip read at fit width keeps its full width, as before the budget.
+        assertEquals(1, Image.sampleWithinBudget(1000, 30000, 1, powerOfTwo = false, minWidth = 1440))
+        assertEquals(1, Image.sampleWithinBudget(1000, 30000, 1, powerOfTwo = true, minWidth = 1440))
+        // A wider strip is sampled only down to the reading width.
+        val wide = Image.sampleWithinBudget(3000, 60000, 1, powerOfTwo = false, minWidth = 1440)
+        assertEquals(2, wide)
+        // Photos far wider than the screen still fit the budget.
+        val photo = Image.sampleWithinBudget(5500, 8000, 1, powerOfTwo = false, minWidth = 1440)
+        assertTrue(5500 / photo >= 1440)
+        assertTrue(bytes(5500, 8000, photo) <= 64L * 1024 * 1024)
+    }
+
     @Test fun unknownBoundsKeepTheRequestedSample() {
         assertEquals(2, Image.sampleWithinBudget(-1, -1, 2, powerOfTwo = false))
     }
