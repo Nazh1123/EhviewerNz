@@ -2,7 +2,6 @@ package com.hippo.ehviewer.gallery;
 
 import android.app.Application;
 import android.content.Context;
-import android.content.ContextWrapper;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import com.hippo.ehviewer.Settings;
@@ -119,14 +118,6 @@ public class ArchiveAnimationDecodeTest {
         return bytes.toByteArray();
     }
 
-    private ArchiveGalleryProvider directOnlyProvider() {
-        Context directOnly = new ContextWrapper(context) {
-            @Override public Context getApplicationContext() { return this; }
-            @Override public File getCacheDir() { throw new AssertionError("Static decoding must not use a temporary file"); }
-        };
-        return new ArchiveGalleryProvider(directOnly, Uri.fromFile(new File(context.getCacheDir(), "direct.cbz")));
-    }
-
     private InputStream shortReads(byte[] bytes) {
         return new FilterInputStream(new ByteArrayInputStream(bytes)) {
             @Override public boolean markSupported() { return false; }
@@ -136,68 +127,49 @@ public class ArchiveAnimationDecodeTest {
         };
     }
 
-    @Test public void staticPngJpegAndWebpKeepDirectDecodingAndOriginalDimensions() throws Exception {
+    @Test public void staticPngJpegAndWebpAreSampledToTheScreenWithoutKeepingPageFiles() throws Exception {
         Settings.putExperimentalAnimatedWebpEnabled(true);
-        // The file decoder would sample these images against this small screen.
+        // Pages are decoded from a file like downloaded galleries, so they are sampled to the screen.
         Image.Companion.setScreenWidth(16);
         Image.Companion.setScreenHeight(16);
-        ArchiveGalleryProvider direct = directOnlyProvider();
-        try {
-            for (Bitmap.CompressFormat format : new Bitmap.CompressFormat[]{
-                    Bitmap.CompressFormat.PNG, Bitmap.CompressFormat.JPEG, Bitmap.CompressFormat.WEBP}) {
-                Image image = direct.decodeImage(shortReads(staticImage(format)), 0);
-                assertNotNull(format.toString(), image);
-                try {
-                    assertEquals(96, image.getWidth());
-                    assertEquals(128, image.getHeight());
-                    assertFalse(image.getAnimated());
-                    assertFalse(image.getControllableAnimationSource());
-                    assertEquals(0, NativeDecoder.calls);
-                } finally { image.recycle(); }
-            }
-        } finally { direct.stop(); }
-    }
-
-    @Test public void animationHeadersSurviveShortReadsAndReachDecoderWithAllOriginalBytes() throws Exception {
-        Settings.putExperimentalAnimatedWebpEnabled(true);
-        for (String name : new String[]{"disposal.gif", "blend.webp"}) {
-            byte[] original = animation(name);
-            Image image = provider.decodeImage(shortReads(original), 0);
-            assertNotNull(name, image);
+        File[] before = temporaryPages();
+        for (Bitmap.CompressFormat format : new Bitmap.CompressFormat[]{
+                Bitmap.CompressFormat.PNG, Bitmap.CompressFormat.JPEG, Bitmap.CompressFormat.WEBP}) {
+            Image image = provider.decodeImage(shortReads(staticImage(format)), 0);
+            assertNotNull(format.toString(), image);
             try {
-                assertTrue(image.getAnimationControlRequested());
-                assertArrayEquals(original, NativeDecoder.bytes);
+                assertTrue(format + " " + image.getWidth(), image.getWidth() < 96);
+                assertTrue(format + " " + image.getHeight(), image.getHeight() < 128);
+                assertFalse(image.getAnimated());
+                assertFalse(image.getControllableAnimationSource());
+                assertEquals(0, NativeDecoder.calls);
             } finally { image.recycle(); }
+            assertPageFilesRemoved(before);
         }
     }
 
     @Test public void staticStreamIsDrainedIncludingBytesAfterTheImage() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         bytes.write(staticImage(Bitmap.CompressFormat.PNG));
-        bytes.write(new byte[16384]); // Larger than the archive pipe's capacity.
+        bytes.write(new byte[16384]);
         ByteArrayInputStream input = new ByteArrayInputStream(bytes.toByteArray());
-        ArchiveGalleryProvider direct = directOnlyProvider();
-        try {
-            Image image = direct.decodeImage(input, 0);
-            assertNotNull(image);
-            try { assertEquals(0, input.available()); }
-            finally { image.recycle(); }
-        } finally { direct.stop(); }
+        Image image = provider.decodeImage(input, 0);
+        assertNotNull(image);
+        try { assertEquals(0, input.available()); }
+        finally { image.recycle(); }
     }
 
-    @Test public void shortOrInvalidHeadersDoNotRequireTemporaryStorage() throws Exception {
-        ArchiveGalleryProvider direct = directOnlyProvider();
-        try {
-            for (byte[] header : new byte[][]{new byte[0], new byte[]{'G', 'I', 'F'},
-                    new byte[]{'G', 'I', 'F', '8', '0', 'a'}}) {
-                assertNull(direct.decodeImage(shortReads(header), 0));
-            }
-            byte[] staticExtendedWebp = new byte[21];
-            System.arraycopy(new byte[]{'R', 'I', 'F', 'F'}, 0, staticExtendedWebp, 0, 4);
-            System.arraycopy(new byte[]{'W', 'E', 'B', 'P', 'V', 'P', '8', 'X'}, 0, staticExtendedWebp, 8, 8);
-            // VP8X alone is not an animation; the animation bit must also be present.
-            assertNull(direct.decodeImage(shortReads(staticExtendedWebp), 0));
-        } finally { direct.stop(); }
+    @Test public void shortOrInvalidPagesFailWithoutKeepingPageFiles() throws Exception {
+        File[] before = temporaryPages();
+        for (byte[] header : new byte[][]{new byte[0], new byte[]{'G', 'I', 'F'},
+                new byte[]{'G', 'I', 'F', '8', '0', 'a'}}) {
+            assertNull(provider.decodeImage(shortReads(header), 0));
+        }
+        byte[] staticExtendedWebp = new byte[21];
+        System.arraycopy(new byte[]{'R', 'I', 'F', 'F'}, 0, staticExtendedWebp, 0, 4);
+        System.arraycopy(new byte[]{'W', 'E', 'B', 'P', 'V', 'P', '8', 'X'}, 0, staticExtendedWebp, 8, 8);
+        assertNull(provider.decodeImage(shortReads(staticExtendedWebp), 0));
+        assertPageFilesRemoved(before);
     }
 
     @Test public void readFailureAndStoppedReaderRemoveTheirTemporaryFiles() throws Exception {
@@ -262,7 +234,7 @@ public class ArchiveAnimationDecodeTest {
         }
     }
 
-    @Test public void mixedPagesContinueThroughTheArchivePipeAfterStaticImageTrailingBytes() throws Exception {
+    @Test public void mixedPagesContinueAfterStaticImageTrailingBytes() throws Exception {
         Settings.putExperimentalAnimatedWebpEnabled(true);
         ByteArrayOutputStream padded = new ByteArrayOutputStream();
         padded.write(staticImage(Bitmap.CompressFormat.PNG));
@@ -294,6 +266,11 @@ public class ArchiveAnimationDecodeTest {
             archive.stop();
             for (Image image : decoded) image.recycle();
         }
+    }
+
+    /** Android unlinks an open page file at once; Windows keeps a mapped file until GC. */
+    private void assertPageFilesRemoved(File[] before) {
+        if (!System.getProperty("os.name", "").startsWith("Windows")) assertArrayEquals(before, temporaryPages());
     }
 
     private File[] temporaryPages() {

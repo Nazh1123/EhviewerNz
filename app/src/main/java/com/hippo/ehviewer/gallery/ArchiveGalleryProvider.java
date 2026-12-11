@@ -17,11 +17,11 @@
 package com.hippo.ehviewer.gallery;
 
 import android.content.Context;
-import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
 import android.os.Process;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.hippo.ehviewer.Analytics;
 import com.hippo.ehviewer.GetText;
 import com.hippo.ehviewer.R;
 import com.hippo.lib.glgallery.GalleryPageView;
@@ -35,10 +35,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.PushbackInputStream;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Stack;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -56,15 +52,12 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
   private volatile boolean stopped;
 
   private Thread archiveThread;
-  private Thread decodeThread;
 
   private volatile int size = STATE_WAIT;
   private String error;
 
   private final Stack<Integer> requests = new Stack<>();
-  private final AtomicInteger extractingIndex = new AtomicInteger(GalleryPageView.INVALID_INDEX);
-  private final LinkedHashMap<Integer, InputStream> streams = new LinkedHashMap<>();
-  private final AtomicInteger decodingIndex = new AtomicInteger(GalleryPageView.INVALID_INDEX);
+  private final AtomicInteger workingIndex = new AtomicInteger(GalleryPageView.INVALID_INDEX);
 
   public ArchiveGalleryProvider(Context context, Uri uri) {
     this(context, uri, factory(context.getApplicationContext(), uri));
@@ -150,10 +143,6 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
     archiveThread = new PriorityThread(
         new ArchiveTask(), "ArchiveTask" + '-' + id, Process.THREAD_PRIORITY_BACKGROUND);
     archiveThread.start();
-
-    decodeThread = new PriorityThread(
-        new DecodeTask(), "DecodeTask" + '-' + id, Process.THREAD_PRIORITY_BACKGROUND);
-    decodeThread.start();
   }
 
   @Override
@@ -164,10 +153,6 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
     if (archiveThread != null) {
       archiveThread.interrupt();
       archiveThread = null;
-    }
-    if (decodeThread != null) {
-      decodeThread.interrupt();
-      decodeThread = null;
     }
     synchronized (saveLock) {
       if (saveSource != null) {
@@ -184,14 +169,8 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
 
   @Override
   protected void onRequest(int index) {
-    boolean inDecodeTask;
-    synchronized (streams) {
-      inDecodeTask = streams.keySet().contains(index) || index == decodingIndex.get();
-    }
-
     synchronized (requests) {
-      boolean inArchiveTask = requests.contains(index) || index == extractingIndex.get();
-      if (!inArchiveTask && !inDecodeTask) {
+      if (!requests.contains(index) && index != workingIndex.get()) {
         requests.add(index);
         requests.notify();
       }
@@ -300,27 +279,38 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
           synchronized (requests) {
             while (requests.isEmpty()) requests.wait();
             index = requests.pop();
-            extractingIndex.set(index);
+            workingIndex.set(index);
           }
-          if (index < 0 || index >= pageNames.length) {
-            extractingIndex.set(GalleryPageView.INVALID_INDEX);
-            notifyPageFailed(index, GetText.getString(R.string.error_out_of_range));
-            continue;
-          }
-          Pipe pipe = new Pipe(4 * 1024);
-          synchronized (streams) {
-            if (streams.containsKey(index)) {
-              extractingIndex.set(GalleryPageView.INVALID_INDEX);
+          try {
+            if (index < 0 || index >= pageNames.length) {
+              notifyPageFailed(index, GetText.getString(R.string.error_out_of_range));
               continue;
             }
-            streams.put(index, pipe.inputStream);
-            streams.notifyAll();
+            File page;
+            try {
+              page = extractPage(source, index);
+            } catch (IOException failure) {
+              if (!stopped) notifyPageFailed(index, GetText.getString(R.string.error_reading_failed));
+              continue;
+            }
+            Image image = null;
+            try {
+              image = decodeFile(page, index);
+            } catch (IOException | RuntimeException | OutOfMemoryError failure) {
+              if (failure instanceof OutOfMemoryError) Analytics.recordException(failure);
+            }
+            // Done with this page: a request made from the result callback must be queued again.
+            workingIndex.set(GalleryPageView.INVALID_INDEX);
+            if (stopped) {
+              if (image != null) image.recycle();
+            } else if (image != null) {
+              notifyPageSucceed(index, image);
+            } else {
+              notifyPageFailed(index, GetText.getString(R.string.error_decoding_failed));
+            }
+          } finally {
+            workingIndex.set(GalleryPageView.INVALID_INDEX);
           }
-          try (java.io.OutputStream output = cancellable(pipe.outputStream)) {
-            source.extract(index, output);
-          } catch (IOException failure) {
-            if (!stopped) notifyPageFailed(index, GetText.getString(R.string.error_reading_failed));
-          } finally { extractingIndex.set(GalleryPageView.INVALID_INDEX); }
         }
       } catch (InterruptedException ignored) {
         Thread.currentThread().interrupt();
@@ -331,66 +321,6 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
           error = GetText.getString(R.string.error_invalid_archive);
           notifyDataChanged();
         }
-      } finally {
-        synchronized (streams) {
-          for (InputStream input : streams.values()) {
-            try { input.close(); } catch (IOException ignored) { }
-          }
-          streams.clear();
-        }
-      }
-    }
-  }
-
-  private class DecodeTask implements Runnable {
-    @Override
-    public void run() {
-      while (!Thread.currentThread().isInterrupted()) {
-        int index;
-        InputStream stream;
-        synchronized (streams) {
-          if (streams.isEmpty()) {
-            try {
-              streams.wait();
-            } catch (InterruptedException e) {
-              // Interrupted
-              break;
-            }
-            continue;
-          }
-
-          Iterator<Map.Entry<Integer, InputStream>> iterator = streams.entrySet().iterator();
-          Map.Entry<Integer, InputStream> entry = iterator.next();
-          iterator.remove();
-          index = entry.getKey();
-          try{
-            stream = entry.getValue();
-          } catch (ClassCastException e) {
-            notifyPageFailed(index, GetText.getString(R.string.error_decoding_failed));
-            decodingIndex.lazySet(index);
-            return;
-          }
-          decodingIndex.lazySet(index);
-        }
-
-        try (InputStream input = stream) {
-          Image image = decodeImage(input, index);
-          // Done with this page: a request made from the result callback must be queued again.
-          decodingIndex.set(GalleryPageView.INVALID_INDEX);
-          if (stopped) {
-            if (image != null) image.recycle();
-            continue;
-          }
-          if (image != null) {
-            notifyPageSucceed(index, image);
-          } else {
-            notifyPageFailed(index, GetText.getString(R.string.error_decoding_failed));
-          }
-        } catch (IOException | RuntimeException failure) {
-          if (!stopped) notifyPageFailed(index, GetText.getString(R.string.error_decoding_failed));
-        } finally {
-          decodingIndex.lazySet(GalleryPageView.INVALID_INDEX);
-        }
       }
     }
   }
@@ -399,57 +329,54 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
     if (stopped || Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException();
   }
 
-  /** Only animation sources need a complete, seekable file for the shared decoder. */
+  private File createPageFile() throws IOException {
+    return File.createTempFile("archive-reader-", ".image", context.getCacheDir());
+  }
+
+  /** The caller decodes the returned file, which {@link #decodeFile} always removes. */
+  private File extractPage(ArchivePageSource source, int index) throws IOException {
+    File page = createPageFile();
+    try {
+      try (java.io.OutputStream output = cancellable(new FileOutputStream(page))) {
+        source.extract(index, output);
+      }
+      checkActive();
+      return page;
+    } catch (IOException | RuntimeException failure) {
+      page.delete();
+      throw failure;
+    }
+  }
+
+  /** Test entry: copies one archive entry into a page file and decodes it like the reader. */
   Image decodeImage(InputStream input, int index) throws IOException {
     checkActive();
-    byte[] header = new byte[21];
-    PushbackInputStream source = new PushbackInputStream(input, header.length);
-    int count = 0;
-    while (count < header.length) {
-      int read = source.read(header, count, header.length - count);
-      if (read == -1) break;
-      count += read;
-      checkActive();
-    }
-    source.unread(header, 0, count);
-    if (!isAnimationSource(header, count)) {
-      Image image = Image.decode(BitmapDrawable.createFromStream(source, null), false);
-      try {
-        // A bitmap decoder may stop before EOF. Drain the entry so extraction can continue.
-        byte[] remaining = new byte[4096];
-        while (source.read(remaining) != -1) checkActive();
-        checkActive();
-        return image;
-      } catch (IOException | RuntimeException failure) {
-        if (image != null) image.recycle();
-        throw failure;
-      }
-    }
-    return decodeAnimation(source, index);
-  }
-
-  private static boolean isAnimationSource(byte[] header, int count) {
-    return (count >= 6 && header[0] == 'G' && header[1] == 'I' && header[2] == 'F'
-        && header[3] == '8' && (header[4] == '7' || header[4] == '9') && header[5] == 'a')
-        || (count >= 21 && header[0] == 'R' && header[1] == 'I' && header[2] == 'F'
-        && header[3] == 'F' && header[8] == 'W' && header[9] == 'E' && header[10] == 'B'
-        && header[11] == 'P' && header[12] == 'V' && header[13] == 'P'
-        && header[14] == '8' && header[15] == 'X' && (header[20] & 2) != 0);
-  }
-
-  private Image decodeAnimation(InputStream input, int index) throws IOException {
-    File temporary = File.createTempFile("archive-reader-", ".image", context.getCacheDir());
+    File page = createPageFile();
     try {
-      try (java.io.OutputStream output = cancellable(new FileOutputStream(temporary))) {
+      try (java.io.OutputStream output = cancellable(new FileOutputStream(page))) {
         com.hippo.lib.yorozuya.IOUtils.copy(input, output);
       }
       checkActive();
-      try (FileInputStream source = new FileInputStream(temporary)) {
-        return Image.decode(source, false, getAnimatedWebpDecodeMode(index));
-      }
+    } catch (IOException | RuntimeException failure) {
+      page.delete();
+      throw failure;
+    }
+    return decodeFile(page, index);
+  }
+
+  /**
+   * Pages are decoded from a seekable file, so the shared decoder can sample large pages to the
+   * screen and play animations. The file is unlinked as soon as it is open: nothing is left in
+   * the cache, even if the process dies, while an open descriptor still reads it.
+   */
+  private Image decodeFile(File page, int index) throws IOException {
+    try (FileInputStream source = new FileInputStream(page)) {
+      page.delete();
+      checkActive();
+      return Image.decode(source, false, getAnimatedWebpDecodeMode(index));
     } finally {
-      // Both decoders own their image data after decoding; no extracted page is retained on disk.
-      temporary.delete();
+      // Platforms that cannot unlink an open file remove it here.
+      page.delete();
     }
   }
 
