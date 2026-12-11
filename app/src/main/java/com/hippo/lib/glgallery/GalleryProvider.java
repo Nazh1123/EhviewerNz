@@ -443,8 +443,18 @@ public abstract class GalleryProvider {
         if (image.getAnimated() || image.getControllableAnimationSource()) mSuperResolutionAnimations.add(index);
         else mSuperResolutionAnimations.remove(index);
         ImageWrapper imageWrapper = new ImageWrapper(image);
-        mImageCache.add(index, imageWrapper);
-        notifyPageSucceed(index, imageWrapper);
+        // Hold a lease until the GL callback has its own: a page the cache cannot hold must
+        // still be shown, not recycled by the cache and requested again.
+        if (!imageWrapper.obtain()) {
+            request(index);
+            return;
+        }
+        try {
+            mImageCache.add(index, imageWrapper);
+            notifyPageSucceed(index, imageWrapper);
+        } finally {
+            imageWrapper.release();
+        }
     }
 
     public void notifyPageSucceed(int index, ImageWrapper image) {
@@ -637,7 +647,8 @@ public abstract class GalleryProvider {
         }
 
         public void add(Integer key, ImageWrapper value) {
-            if (!value.getAnimated() && value.obtain()) {
+            // LruCache evicts every entry, the new one included, for an entry above maxSize.
+            if (!value.getAnimated() && sizeOf(key, value) <= maxSize() && value.obtain()) {
                 put(key, value);
             }
 //            if (value.getFormat() != Image1.FORMAT_GIF && value.getFormat() == Image1.FORMAT_WEBP && value.obtain()) {

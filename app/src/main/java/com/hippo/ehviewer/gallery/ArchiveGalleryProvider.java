@@ -375,6 +375,8 @@ public class ArchiveGalleryProvider extends GalleryProvider2 {
 
         try (InputStream input = stream) {
           Image image = decodeImage(input, index);
+          // Done with this page: a request made from the result callback must be queued again.
+          decodingIndex.set(GalleryPageView.INVALID_INDEX);
           if (stopped) {
             if (image != null) image.recycle();
             continue;
