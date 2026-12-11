@@ -916,6 +916,11 @@ public class ImageTexture implements Texture, Animatable {
         }
     }
 
+    /** Null for animations and pages decoded at full size; the caller closes the reference. */
+    public com.hippo.lib.image.ImageRegionSource retainRegionSource() {
+        return mImage.getAnimated() ? null : mImage.retainRegionSource();
+    }
+
     public boolean isControllableAnimation() {
         return mControllableAnimation;
     }

@@ -25,6 +25,7 @@ import kotlin.math.min
 import androidx.core.graphics.createBitmap
 import com.hippo.ehviewer.Analytics
 import com.hippo.ehviewer.Settings
+import com.hippo.lib.yorozuya.OSUtils
 import java.nio.ByteBuffer
 import java.util.function.BooleanSupplier
 
@@ -44,6 +45,9 @@ class Image private constructor(
     private var mGifSource = false
     private var mAnimationControlRequested = false
     private var mAnimatedWebpSampleSize = 0
+    private var mSourceWidth = 0
+    private var mSourceHeight = 0
+    private var mRegionSource: ImageRegionSource? = null
 
     init {
         mObtainedDrawable = null
@@ -100,6 +104,8 @@ class Image private constructor(
                                 if (hardware) ALLOCATOR_DEFAULT else ALLOCATOR_SOFTWARE
                             // Sadly we must use software memory since we need copy it to tile buffer, fuck glgallery
                             // Idk it will cause how much performance regression
+                            mSourceWidth = info.size.width
+                            mSourceHeight = info.size.height
                             val safeScreenWidth = screenWidth.coerceAtLeast(1)
                             val safeScreenHeight = screenHeight.coerceAtLeast(1)
                             val screenSize = min(
@@ -110,7 +116,11 @@ class Image private constructor(
                             val fileSample =
                                 if (info.size.height > safeScreenHeight) (simpleSize ?: 1) else 1
                             decoder.setTargetSampleSize(
-                                max(screenSize, fileSample)
+                                sampleWithinBudget(
+                                    info.size.width, info.size.height,
+                                    max(screenSize, fileSample), powerOfTwo = false,
+                                    minWidth = readingWidth
+                                )
                             )
                             // Don't
                         }
@@ -119,20 +129,7 @@ class Image private constructor(
                     try {
                         // 重置流位置以便重新读取
                         source.channel.position(0)
-                        if (simpleSize != null) {
-                            val option = BitmapFactory.Options().apply {
-                                inSampleSize = simpleSize
-                            }
-                            val bitmap = BitmapFactory.decodeStream(source, null, option)
-                            if (bitmap == null) {
-                                throw IllegalArgumentException("BitmapFactory.decodeStream 回退解码返回空")
-                            }
-                            mObtainedDrawable =
-                                bitmap.toDrawable(EhApplication.getInstance().resources)
-                        } else {
-                            mObtainedDrawable = BitmapDrawable.createFromStream(source, null)
-                                ?: throw IllegalArgumentException("BitmapDrawable.createFromStream 回退解码返回空")
-                        }
+                        mObtainedDrawable = decodeWithBitmapFactory(source, simpleSize)
                     } catch (fallbackException: Exception) {
                         Analytics.recordException(fallbackException)
                         throw Exception("Android 9 解码失败", e)
@@ -140,20 +137,14 @@ class Image private constructor(
                 }
                 // Should we lazy decode it?
             } else {
-                if (simpleSize != null) {
-                    val option = BitmapFactory.Options().apply {
-                        inSampleSize = simpleSize
-                    }
-                    val bitmap = BitmapFactory.decodeStream(source, null, option)
-                    if (bitmap == null) {
-                        throw IllegalArgumentException("BitmapFactory.decodeStream 返回空")
-                    }
-                    mObtainedDrawable =
-                        BitmapDrawable(EhApplication.getInstance().resources, bitmap)
-                } else {
-                    mObtainedDrawable = BitmapDrawable.createFromStream(source, null)
-                        ?: throw IllegalArgumentException("BitmapDrawable.createFromStream 返回空")
-                }
+                mObtainedDrawable = decodeWithBitmapFactory(source, simpleSize)
+            }
+        }
+        if (source != null && !hardware && mNativeImage == null) {
+            val bitmap = (mObtainedDrawable as? BitmapDrawable)?.bitmap
+            if (bitmap != null && (mSourceWidth > bitmap.width || mSourceHeight > bitmap.height)) {
+                // Sampled pages keep their file so zooming in can read full-resolution regions.
+                mRegionSource = ImageRegionSource.create(source, mSourceWidth, mSourceHeight)
             }
         }
         if (mObtainedDrawable == null && mNativeImage == null) {
@@ -161,6 +152,35 @@ class Image private constructor(
                 ?: throw IllegalArgumentException("数据解码出错")
         }
     }
+
+    /** BitmapFactory only honours power-of-two samples for most formats. */
+    private fun decodeWithBitmapFactory(source: FileInputStream, fileSample: Int?): Drawable {
+        val mark = source.channel.position()
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeStream(source, null, bounds)
+        source.channel.position(mark)
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            mSourceWidth = bounds.outWidth
+            mSourceHeight = bounds.outHeight
+        }
+        val sample = sampleWithinBudget(
+            bounds.outWidth, bounds.outHeight, fileSample ?: 1, powerOfTwo = true, minWidth = readingWidth
+        )
+        if (sample > 1) {
+            val option = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bitmap = BitmapFactory.decodeStream(source, null, option)
+                ?: throw IllegalArgumentException("BitmapFactory.decodeStream 返回空")
+            return bitmap.toDrawable(EhApplication.getInstance().resources)
+        }
+        return BitmapDrawable.createFromStream(source, null)
+            ?: throw IllegalArgumentException("BitmapDrawable.createFromStream 返回空")
+    }
+
+    /** Full size of the encoded image; equal to [width] and [height] unless decoding sampled it. */
+    val sourceWidth: Int
+        get() = if (mSourceWidth > 0) mSourceWidth else width
+    val sourceHeight: Int
+        get() = if (mSourceHeight > 0) mSourceHeight else height
 
     val animated: Boolean
         get() = mNativeImage?.let { it.frameCount > 1 } ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -194,6 +214,8 @@ class Image private constructor(
 
     @Synchronized
     fun recycle() {
+        mRegionSource?.close()
+        mRegionSource = null
         mNativeImage?.let {
             if (!it.isRecycled) it.recycle()
             mNativeImage = null
@@ -225,6 +247,11 @@ class Image private constructor(
         prepareBitmap()
         mObtainedDrawable!!.draw(Canvas(mBitmap!!))
     }
+
+    /** A new reference for the caller to close, or null when the page was not sampled. */
+    @Synchronized
+    fun retainRegionSource(): ImageRegionSource? =
+        if (isRecycled) null else mRegionSource?.retain()
 
     @Synchronized
     fun obtain(): Boolean {
@@ -359,6 +386,42 @@ class Image private constructor(
 
         var screenWidth: Int = 0
         var screenHeight: Int = 0
+
+        /**
+         * One decoded page stays well inside the reader's image cache, so photos far larger than
+         * the screen are sampled even when their file is small. Zooming in reads details from the
+         * source file instead.
+         */
+        private val maxDecodedBytes: Long by lazy {
+            (OSUtils.getTotalMemory() / 32).coerceIn(16L * 1024 * 1024, 64L * 1024 * 1024)
+        }
+
+        /** Fit-width reading needs this many pixels across: the short side of the screen. */
+        private val readingWidth: Int
+            get() = min(screenWidth, screenHeight).coerceAtLeast(0)
+
+        /**
+         * Raises [start] until the decoded page fits the budget, but never makes the page
+         * narrower than [minWidth] (or its own width): long strips read at fit width would
+         * otherwise be magnified, and only very tall pages exceed the budget at that width.
+         */
+        @JvmStatic
+        internal fun sampleWithinBudget(
+            width: Int, height: Int, start: Int, powerOfTwo: Boolean, minWidth: Int = 0,
+        ): Int {
+            var sample = start.coerceAtLeast(1)
+            if (width <= 0 || height <= 0) return sample
+            fun bytes(sample: Int) = ((width + sample - 1L) / sample) * ((height + sample - 1L) / sample) * 4L
+            fun next(sample: Int) = if (powerOfTwo) sample * 2 else sample + 1
+            if (powerOfTwo) {
+                var power = 1
+                while (power < sample) power *= 2
+                sample = power
+            }
+            val narrowest = min(width, minWidth.coerceAtLeast(1))
+            while (bytes(sample) > maxDecodedBytes && width / next(sample) >= narrowest) sample = next(sample)
+            return sample
+        }
 
         @JvmStatic
         fun initialize(ehApplication: EhApplication) {

@@ -51,6 +51,7 @@ class ImageView extends GLView implements ImageTexture.Callback {
     private ImageTexture mOverlayTexture;
     private ImageTexture mEnhancedTexture;
     private com.hippo.lib.glview.image.EnhancedPageTexture mEnhancedTiles;
+    private com.hippo.lib.glview.image.RegionDetailTexture mRegionDetail;
     private final RectF mEnhancedSrc = new RectF();
     private final RectF mOverlaySrc = new RectF();
     private int mTextureWidth;
@@ -226,6 +227,7 @@ class ImageView extends GLView implements ImageTexture.Callback {
         int oldTextureHeight = mTextureHeight;
 
         mImageTexture = imageTexture;
+        setRegionDetail(imageTexture);
 
         if (imageTexture != null) {
             imageTexture.setCallback(this);
@@ -258,6 +260,20 @@ class ImageView extends GLView implements ImageTexture.Callback {
             mPendingViewport = viewport;
             requestLayout();
         }
+    }
+
+    /** Sampled pages read full-resolution regions while zoomed in past their bitmap. */
+    private void setRegionDetail(ImageTexture imageTexture) {
+        if (mRegionDetail != null) {
+            mRegionDetail.recycle();
+            mRegionDetail = null;
+        }
+        if (imageTexture == null) return;
+        com.hippo.lib.image.ImageRegionSource source = imageTexture.retainRegionSource();
+        if (source == null) return;
+        mRegionDetail = new com.hippo.lib.glview.image.RegionDetailTexture(
+                source, Math.max(1, imageTexture.getWidth()), Math.max(1, imageTexture.getHeight()));
+        mRegionDetail.setCallback(this::invalidate);
     }
 
     private Viewport captureViewport() {
@@ -692,6 +708,9 @@ class ImageView extends GLView implements ImageTexture.Callback {
         }
 
         if (!mSrcActual.isEmpty()) {
+            if (mRegionDetail != null && (mEnhancedTiles != null || mEnhancedTexture != null)) {
+                mRegionDetail.hide();
+            }
             if (mEnhancedTiles != null) {
                 texture.draw(canvas, mSrcActual, mDstActual);
                 float sx = (float) mEnhancedTiles.getWidth() / texture.getWidth();
@@ -707,6 +726,10 @@ class ImageView extends GLView implements ImageTexture.Callback {
                 mEnhancedTexture.draw(canvas, mEnhancedSrc, mDstActual);
             } else {
                 texture.draw(canvas, mSrcActual, mDstActual);
+                if (mRegionDetail != null) {
+                    mRegionDetail.setRoot(getGLRoot());
+                    mRegionDetail.draw(canvas, mSrcActual, mDstActual);
+                }
             }
             if (mOverlayTexture != null) {
                 float sx = (float) mOverlayTexture.getWidth() / texture.getWidth();
