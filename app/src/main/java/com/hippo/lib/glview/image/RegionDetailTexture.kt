@@ -28,7 +28,8 @@ class RegionDetailTexture(
     private val baseHeight: Int,
 ) {
     private class Tile(val bitmap: Bitmap, val region: Rect) {
-        val texture = BitmapTexture(bitmap)
+        // Upload textures default to opaque, which would draw transparent pixels as black.
+        val texture = BitmapTexture(bitmap).apply { setOpaque(!bitmap.hasAlpha()) }
         fun close() {
             texture.recycle()
             bitmap.recycle()
