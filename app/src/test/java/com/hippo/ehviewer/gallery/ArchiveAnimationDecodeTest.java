@@ -148,6 +148,19 @@ public class ArchiveAnimationDecodeTest {
         }
     }
 
+    @Test public void animationHeadersSurviveShortReadsAndReachDecoderWithAllOriginalBytes() throws Exception {
+        Settings.putExperimentalAnimatedWebpEnabled(true);
+        for (String name : new String[]{"disposal.gif", "blend.webp"}) {
+            byte[] original = animation(name);
+            Image image = provider.decodeImage(shortReads(original), 0);
+            assertNotNull(name, image);
+            try {
+                assertTrue(image.getAnimationControlRequested());
+                assertArrayEquals(original, NativeDecoder.bytes);
+            } finally { image.recycle(); }
+        }
+    }
+
     @Test public void staticStreamIsDrainedIncludingBytesAfterTheImage() throws Exception {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         bytes.write(staticImage(Bitmap.CompressFormat.PNG));
