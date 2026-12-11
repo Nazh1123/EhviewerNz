@@ -65,6 +65,10 @@ android {
         testOptions.unitTests.includeAndroidResources = true
         // Robolectric needs access to JDK internals when running on Java 21.
         testOptions.unitTests.all {
+            // Robolectric keeps up to three sandboxes per SDK alive, each with its own copy of
+            // the app's static state. The default 512m test heap runs out part way through
+            // the suite, and the worker then stalls in GC instead of failing.
+            maxHeapSize = '4g'
             jvmArgs '--add-opens=java.base/java.lang=ALL-UNNAMED',
                     '--add-opens=java.base/java.util=ALL-UNNAMED',
                     '--add-opens=java.base/java.io=ALL-UNNAMED',

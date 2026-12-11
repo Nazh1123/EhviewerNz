@@ -162,11 +162,7 @@ public class EhApplication extends RecordingApplication {
         return instance;
     }
 
-    @SuppressLint("StaticFieldLeak")
-    @Override
-    public void onCreate() {
-        instance = this;
-
+    private void installCrashHandler() {
         Thread.UncaughtExceptionHandler handler = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             try {
@@ -181,6 +177,18 @@ public class EhApplication extends RecordingApplication {
                 handler.uncaughtException(t, e);
             }
         });
+    }
+
+    @SuppressLint("StaticFieldLeak")
+    @Override
+    public void onCreate() {
+        instance = this;
+
+        // Robolectric creates one application per test in a single JVM. Each JVM-wide handler
+        // would wrap the previous one and keep every finished test's sandbox reachable.
+        if (!"robolectric".equals(Build.FINGERPRINT)) {
+            installCrashHandler();
+        }
 
         super.onCreate();
 //        if(BuildConfig.DEBUG){
