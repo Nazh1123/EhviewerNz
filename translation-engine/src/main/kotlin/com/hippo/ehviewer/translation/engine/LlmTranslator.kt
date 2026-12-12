@@ -33,8 +33,11 @@ class LlmTranslator(
     }
 
     fun parseResponse(queries: List<String>, raw: String, usage: Usage? = null): TranslateResult {
-        val content = raw.replace(Regex("<think>.*?</think>", RegexOption.DOT_MATCHES_ALL), "")
-            .trim().removeSuffix("```").trimEnd()
+        // Some chat templates prefill the opening tag. Never parse numbered reasoning as an answer.
+        val content = raw.substringAfterLast("</think>").trim().removeSuffix("```").trimEnd()
+        if ("<think>" in content || "<|" in marker.replace(content, ""))
+            return TranslateResult(queries, usage, "API returned incomplete reasoning or region markers",
+                queries.indices.filterTo(linkedSetOf()) { queries[it].isNotBlank() })
         val headers = marker.findAll(content).toList()
         val responses = arrayOfNulls<String>(queries.size)
         val occurrences = IntArray(queries.size)

@@ -12,6 +12,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [28], manifest = Config.NONE)
 class LlmProtocolTest {
+    @Test fun numberedReasoningAndBrokenDelimitersAreNeverPublished() {
+        val translator = LlmTranslator()
+        val source = listOf("a", "b")
+        for (response in listOf("<think><|1|>a?<|2|>b?", "<|1|>a<|bad|>b<|2|>c", "<|1|>a<|2|>b<|3")) {
+            val result = translator.parseResponse(source, response)
+            assertEquals(setOf(0, 1), result.missingIndices)
+            assertEquals(source, result.translations)
+        }
+        assertEquals(listOf("A", "B"), translator.parseResponse(source, "<|1|>draft</think><|1|>A<|2|>B").translations)
+    }
+
     @Test fun duplicateOrTruncatedMarkersRemainRetryable() = runBlocking<Unit> {
         for (response in listOf("<|1|>甲<|1|>乙", "<|1|甲", "<|1")) {
             val result = LlmTranslator(transport = { response to null }).translateDetailed(listOf("原文"))
