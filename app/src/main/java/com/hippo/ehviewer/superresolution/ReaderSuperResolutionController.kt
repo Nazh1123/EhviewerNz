@@ -79,6 +79,9 @@ class ReaderSuperResolutionController @JvmOverloads constructor(
             isSelected = selected
         }
     }
+    fun isAutomaticReading() = session.automaticReading
+    fun resumeAutomaticReading() { if (!session.enabled) toggle() }
+
     private fun toggle() {
         if (closed) return
         if (session.enabled) session.disable()

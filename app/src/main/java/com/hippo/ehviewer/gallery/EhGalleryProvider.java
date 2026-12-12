@@ -118,7 +118,7 @@ public class EhGalleryProvider extends GalleryProvider2 implements SpiderQueen.O
         return new EhGalleryProvider(context, galleryInfo, 0L, sourceGid, sourceToken);
     }
 
-    private boolean isUpdatesOnly() {
+    boolean isUpdatesOnly() {
         return mUpdateRecordTime > 0 || mPreviewSourceGid > 0;
     }
 

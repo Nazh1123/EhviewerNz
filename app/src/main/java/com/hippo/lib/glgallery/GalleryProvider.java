@@ -489,6 +489,8 @@ public abstract class GalleryProvider {
     public boolean hasTranslatedPage(int index) {
         return mTranslatedCache.getLive(index) != null;
     }
+    public int getTranslationCacheBytes() { return mTranslatedCache.maxSize(); }
+
     public boolean canPrefetchTranslationResult(int current, long bytes) {
         synchronized (mTranslatedCache) {
             ImageWrapper visible = mTranslatedCache.getLive(current);
@@ -648,7 +650,7 @@ public abstract class GalleryProvider {
 
         public void add(Integer key, ImageWrapper value) {
             // LruCache evicts every entry, the new one included, for an entry above maxSize.
-            if (!value.getAnimated() && sizeOf(key, value) <= maxSize() && value.obtain()) {
+            if (!value.getAnimated() && (long) value.getWidth() * value.getHeight() <= maxSize() / 4 && value.obtain()) {
                 put(key, value);
             }
 //            if (value.getFormat() != Image1.FORMAT_GIF && value.getFormat() == Image1.FORMAT_WEBP && value.obtain()) {

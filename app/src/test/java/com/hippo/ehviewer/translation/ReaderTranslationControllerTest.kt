@@ -124,6 +124,24 @@ class ReaderTranslationControllerTest {
         return shown
     }
 
+    @Test fun retryKeepsTheExistingOverlayWithoutCountingItAsFinished() {
+        withReaderUi { reader, provider, _, _ ->
+            reader.onPageChanged(0)
+            provider.setTranslationOverlay(0, Image.create(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))!!)
+            reader.showMenu(0)
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            dialog.listView.performItemClick(null, 1, 1)
+            assertTrue(provider.hasTranslatedPage(0))
+            val request = ReflectionHelpers.callInstanceMethod<TranslationPageRequest>(reader.session, "nextRequest")
+            assertTrue(request.force)
+            assertEquals(0, request.page)
+            assertFalse(reader.session.isPageSettled(0))
+            assertEquals(0, reader.session.queueCompleted())
+            assertTrue(provider.hasTranslatedPage(0))
+            dialog.dismiss()
+        }
+    }
+
     @Test fun partialPageShowsStatusAndRetriesMissingRegionsWithoutDroppingThePreview() {
         withReaderUi { reader, provider, _, panel ->
             ReflectionHelpers.setField(reader.session, "enabled", true)

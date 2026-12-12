@@ -210,6 +210,38 @@ class TranslationBackgroundTest {
         assertEquals(3, session.schedulingPriority())
     }
 
+    @Test fun fullQueueTracksTransitionsAndSkipsCompletedRunsWithoutReaderScans() {
+        val session = TranslationTasks.acquire(RuntimeEnvironment.getApplication(), Provider("sweep", 10000), null)
+        var checked = 0
+        try {
+            session.reader = object : GalleryTranslationSession.Reader {
+                override fun changed() = Unit
+                override fun hasTranslatedPage(page: Int): Boolean { checked++; return false }
+                override fun display(page: Int, image: Image) = image.recycle()
+            }
+            ReflectionHelpers.setField(session, "enabled", true)
+            ReflectionHelpers.setField(session, "fullGallery", true)
+            session.onPageChanged(0)
+            repeat(9999) { session.states[it] = R.string.translation_done }
+            session.states[1] = R.string.translation_failed
+            session.states[2] = R.string.translation_partial
+            checked = 0
+            assertEquals(9999, session.completed)
+            assertEquals(1, session.failed)
+            assertEquals(1, session.partial)
+            assertEquals(9999, next(session)!!.page)
+            assertTrue(checked < 10)
+            session.states.remove(1)
+            session.states[2] = R.string.translation_done
+            assertEquals(9998, session.completed)
+            assertEquals(0, session.failed)
+            assertEquals(0, session.partial)
+            assertEquals(1, session.firstUnsettled())
+            session.states.clear()
+            assertEquals(0, session.completed)
+        } finally { TranslationTasks.release(session) }
+    }
+
     @Test fun currentPagePriorityDoesNotInspectEveryPageOfALargeGallery() {
         val session = TranslationTasks.acquire(RuntimeEnvironment.getApplication(), Provider("large-gallery", 10000), null)
         var checked = 0

@@ -79,7 +79,9 @@ class BackgroundTranslationDeviceTest {
         await { onMainResult { !session.working } }
         assertEquals(listOf(3, 4, 5, 6, 7, 0, 1, 2), source.order.toList())
         onMain {
-            assertTrue(session.enabled)
+            // A closed reader keeps its gallery task only until the final page has finished.
+            assertFalse(session.enabled)
+            assertFalse(session.readerOpen)
             assertFalse(session.fullGallery)
             assertEquals(8, session.states.values.count { it == R.string.translation_animation })
         }

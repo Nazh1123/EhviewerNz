@@ -37,6 +37,8 @@ class ReaderTranslationController @JvmOverloads constructor(
     private var closed = false
     private val resultChanged = Runnable { if (!closed) updateFloatingControl() }
     private val observer = object : GalleryTranslationSession.Reader {
+        override val overlayLimit get() = provider.translationCacheBytes
+        override fun pageProgressChanged() { if (!closed) updatePageProgress() }
         override fun changed() {
             if (!closed) {
                 if (button.isSelected != enabled) updateUi()
@@ -70,7 +72,7 @@ class ReaderTranslationController @JvmOverloads constructor(
     }
 
     fun onPageReady(page: Int) {
-        if (!closed && page in pendingPages()) {
+        if (!closed && session.inWindow(page)) {
             updatePageProgress()
             updateQueueProgress()
             session.enqueue(page, false)
@@ -101,6 +103,9 @@ class ReaderTranslationController @JvmOverloads constructor(
         if (!closed) session.setBrowsing(true)
     }
 
+    fun isTranslating() = enabled
+    fun resumeTranslation() { if (!enabled) enable() }
+
     fun toggle() {
         if (closed) return
         if (enabled) disable() else enable()
@@ -122,7 +127,6 @@ class ReaderTranslationController @JvmOverloads constructor(
         updateUi()
     }
 
-    private fun pendingPages() = session.pendingPages()
     private fun isPageSettled(page: Int) = session.isPageSettled(page)
 
     private fun updateUi() {
@@ -151,11 +155,9 @@ class ReaderTranslationController @JvmOverloads constructor(
             visibility = if (message == null) View.GONE else View.VISIBLE
             if (message != null) setText(message)
         }
-        val pages = pendingPages()
-        if (!enabled || closed || pages.isEmpty()) return
+        if (!enabled || closed || session.total == 0) return
         val active = activeRequest
-        val page = active
-            ?: pages.firstOrNull { !isPageSettled(it) } ?: current
+        val page = active ?: session.firstUnsettled() ?: current
         // Between requests the next pending page keeps the distance indicator's meaning stable.
         val distance = current - page
         val showsDistance = distance in 1..2
@@ -191,13 +193,13 @@ class ReaderTranslationController @JvmOverloads constructor(
     private fun updateQueueProgress() {
         if (!enabled || closed) return
         // Count a fixed reading window. Advancing the worker must not shrink the range or reset the bar.
-        val pages = session.queuePages()
-        if (pages.isEmpty()) return
+        val total = session.total
+        if (total == 0) return
         val settled = session.queueCompleted()
         progressBar?.apply {
-            if (max != pages.size) max = pages.size
+            if (max != total) max = total
             if (progress != settled) setProgress(settled, false)
-            val description = activity.getString(R.string.translation_queue_progress, settled, pages.size)
+            val description = activity.getString(R.string.translation_queue_progress, settled, total)
             if (contentDescription != description) contentDescription = description
         }
     }
@@ -234,7 +236,7 @@ class ReaderTranslationController @JvmOverloads constructor(
                             enable { session.enqueue(page, true, retryMissing = true) }
                         } else {
                             disable()
-                            provider.removeTranslatedPage(page)
+                            // Keep the last usable overlay visible until a successful replacement.
                             timings.remove(page)
                             enable { session.enqueue(page, true) }
                         }

@@ -5,6 +5,7 @@ import androidx.preference.PreferenceManager
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.superresolution.EnhancedTilePage
 import com.hippo.ehviewer.translation.NativeMemoryPolicy
+import com.hippo.ehviewer.translation.TranslationOverlay
 import com.hippo.lib.image.Image
 import com.hippo.unifile.UniFile
 import java.io.File
@@ -29,10 +30,8 @@ class ReaderExistingResults(context: Context, private val provider: GalleryProvi
     private var active = true
     private val preferences = PreferenceManager.getDefaultSharedPreferences(app)
     internal var decodeTranslation: (UniFile) -> Image? = { file ->
-        file.openInputStream().use { input ->
-            android.graphics.BitmapFactory.decodeStream(input)?.let { bitmap ->
-                Image.decode(android.graphics.drawable.BitmapDrawable(app.resources, bitmap), false)
-            }
+        TranslationOverlay.decode(file, provider.translationCacheBytes)?.let { bitmap ->
+            Image.create(bitmap) ?: run { bitmap.recycle(); null }
         }
     }
     private val changed: (GalleryResultIndex.Companion.Change) -> Unit = { event ->

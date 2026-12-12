@@ -31,6 +31,23 @@ class DownloadedGalleryTasksTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
     private val context get() = RuntimeEnvironment.getApplication()
 
+    @Test fun subsetWorkersKeepTheirOwnOffsetsButShareTheFullGalleryResultIndex() {
+        val info = GalleryInfo().apply { gid = 8103 }
+        val providers = listOf(EhGalleryProvider(context, info), EhGalleryProvider(context, info, 123L),
+            RangeGalleryProvider(context, info, 0))
+        val workers = providers.map { TranslationTasks.acquire(context, it, info) }
+        val enhancements = providers.map { SuperResolutionTasks.acquire(context, it, info) }
+        try {
+            assertEquals(3, workers.toSet().size)
+            assertEquals(workers.map { it.identity }, enhancements.map { it.identity })
+            assertEquals(listOf("gallery:8103"), providers.map { GalleryResultIndex.identity(it, info) }.distinct())
+            assertSame(workers[1], TranslationTasks.acquire(context, EhGalleryProvider(context, info, 123L), info))
+        } finally {
+            workers.forEach(TranslationTasks::release)
+            enhancements.forEach(SuperResolutionTasks::release)
+        }
+    }
+
     @Test fun bothDetailActionsStartDetachedFullTasksAndWaitBehindTheCurrentGallery() {
         val blocker = GalleryPageWorkRegistry.acquire("detail-test-owner")
         val owner = GalleryPageWork.Queue({ true }, { listOf(0) }, { false }, fullGallery = { true })

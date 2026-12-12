@@ -345,6 +345,44 @@ class GalleryResultIndexTest {
         GalleryResultIndex.clearCache(app, sr)
         assertTrue(GalleryResultIndex.root(app).listFiles().orEmpty().isEmpty())
     }
+    @Test fun translationBudgetTracksReplacementsTouchesAndPartialCheckpointsWithoutRescanning() {
+        val cache = index()
+        val image = png()
+        val other = source.copy(name = "other")
+        val third = source.copy(name = "third")
+        val first = cache.write(source, tl, "png") { it.write(image) }
+        GalleryResultIndex.trimTranslations(app, image.size * 2L)
+        val orphan = first.parentFile!!.createFile("tl.orphan")!!
+        cache.write(source, tl, "png") { it.write(image) }
+        val second = cache.write(other, tl, "png") { it.write(image) }
+        GalleryResultIndex.trimTranslations(app, image.size * 2L)
+        assertTrue(orphan.exists())
+        assertNotNull(cache.find(source, tl))
+        val checkpoint = cache.write(third, tl, "regions") { it.write(1) }
+        val preview = cache.write(third, tl, "partial") { it.write(image) }
+        GalleryResultIndex.trimTranslations(app, image.size * 2L + 1)
+        assertTrue(first.exists())
+        assertFalse(second.exists())
+        assertTrue(preview.exists())
+        GalleryResultIndex.trimTranslations(app, image.size.toLong())
+        assertFalse(preview.exists())
+        assertFalse(checkpoint.exists())
+    }
+
+    @Test fun cachedRetryReplacesTheViewOnlyAfterSuccessfulEncoding() {
+        val saved = index(true).write(source, tl, "png") { it.write(png()) }
+        val cache = index()
+        assertThrows(IllegalStateException::class.java) {
+            cache.write(source, tl, "png") { error("encoding failed") }
+        }
+        assertEquals(saved.uri, cache.find(source, tl)!!.file!!.uri)
+        val replacement = cache.replaceTranslation(source, "png") { it.write(png(24, 24)) }
+        assertEquals(replacement.uri, cache.find(source, tl)!!.file!!.uri)
+        assertTrue(saved.isFile)
+        assertEquals(24, index(true).find(source, tl)!!.width)
+        assertFalse(replacement.exists())
+    }
+
     @Test fun cacheBudgetsAndDeletionAreIndependentForEachKindAndNeverDeleteOriginals() {
         val original = File(gallery, "001.jpg").apply { writeText("original") }
         val index = index()

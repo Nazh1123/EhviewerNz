@@ -306,6 +306,44 @@ class TranslationPersistenceLifecycleTest {
             assertTrue(store().isSkipped(store().key(provider.sources[0])))
         }
 
+    @Test fun failedRetryRestoresPublishedImageAndPreservesTheFailureStatus() {
+        val selected = options.copy(ahead = 0)
+        TranslationSettings(context).save(selected)
+        val file = store(selected).writeImage("previous") { it.write(provider.sources[0].readBytes()) }
+        withSession(selected) { session ->
+            var displays = 0
+            session.attach(object : GalleryTranslationSession.Reader {
+                override fun changed() = Unit
+                override fun hasTranslatedPage(page: Int) = displays > 0
+                override fun display(page: Int, image: Image) { displays++; image.recycle() }
+            })
+            session.disable()
+            session.onPageChanged(0)
+            assertTrue(session.enable())
+            session.enqueue(0, true)
+            await { !session.working }
+            assertEquals(1, displays)
+            assertTrue(file.isFile)
+            assertEquals(R.string.translation_models_required, session.states[0])
+        }
+    }
+
+    @Test fun fullRetryNeverReplacesACompletedOverlayWithAnEmptyOrPartialResult() = withSession { session ->
+        val key = store().key(provider.sources[0])
+        val old = store().writeImage(key) { it.write(provider.sources[0].readBytes()) }
+        val request = TranslationPageRequest(0, true)
+        val job = jobs.launch {
+            assertFalse(session.finishWithSource(0, request, key, options) { PageResult.Skipped("empty", stats) })
+            assertFalse(session.finishWithSource(0, request, key, options,
+                resume = { TranslationResume(listOf("a", "b"), mapOf(0 to "A")) }) {
+                PageResult.Translated(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888), stats)
+            })
+        }
+        await { job.isCompleted }
+        assertEquals(old.uri, store().existingImage(key)!!.uri)
+        assertTrue(old.isFile)
+    }
+
     @Test fun failedTranslationDoesNotPublishAnImageOrSkipMarker() = withSession { session ->
         val key = store().key(provider.sources[0])
         val job = jobs.launch {

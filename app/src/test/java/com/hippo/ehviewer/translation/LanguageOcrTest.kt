@@ -78,6 +78,16 @@ class LanguageOcrTest {
             page.recycle()
         }
     }
+    @Test fun loadedRecognizerReusesAvailabilityUntilReleased() = runBlocking {
+        var probes = 0
+        val page = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        LanguageOcr({ "en" }, {}, { probes++; true }) { Fake(it, mutableListOf()) }.use { router ->
+            repeat(3) { router.recognize(page, listOf(line())) }
+            assertEquals(1, probes)
+        }
+        page.recycle()
+    }
+
     @Test fun missingManualModelFallsBackAndSwitchesAfterInstallation() = runBlocking {
         var installed = false
         val events = mutableListOf<String>()

@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.gallery.GalleryProvider2
+import com.hippo.ehviewer.gallery.GalleryResultIndex
 import com.hippo.ehviewer.translation.TranslationService
 
 /** Main-thread registry shared by detachable reader controls and the foreground service. */
@@ -12,9 +13,11 @@ internal object SuperResolutionTasks {
     private val sessions = linkedMapOf<String, GallerySuperResolutionSession>()
     var listener: (() -> Unit)? = null
     fun acquire(context: Context, provider: GalleryProvider2, info: GalleryInfo?): GallerySuperResolutionSession {
-        val identity = info?.let { "gallery:${it.gid}" } ?: provider.translationIdentity
-            ?: "reader:${System.identityHashCode(provider)}"
-        return sessions.getOrPut(identity) { GallerySuperResolutionSession(context.applicationContext, provider, identity, info) }
+        val identity = GalleryResultIndex.taskIdentity(provider, info)
+        return sessions.getOrPut(identity) {
+            GallerySuperResolutionSession(context.applicationContext, provider, identity, info,
+                GalleryResultIndex.identity(provider, info))
+        }
     }
     fun active() = sessions.values.filter { it.enabled && it.working }
     fun wake(context: Context) { ContextCompat.startForegroundService(context, Intent(context, TranslationService::class.java)) }

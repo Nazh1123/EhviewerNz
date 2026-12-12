@@ -29,6 +29,7 @@ internal class GallerySuperResolutionSession(
     readerSource: GalleryProvider2,
     val identity: String,
     val galleryInfo: GalleryInfo?,
+    private val resultIdentity: String = identity,
 ) {
     interface Reader {
         fun changed()
@@ -86,6 +87,8 @@ internal class GallerySuperResolutionSession(
     private val pageQueue = GalleryPageWork.Queue(
         active = { !closed && enabled && (browsing || fullGallery) },
         pages = { pages() }, settled = { it in states },
+        ordered = { if (fullGallery) TranslationWindow.fullPageSequence(current, size) else pages().asSequence() },
+        contains = { if (fullGallery) it in 0 until size else it in pages() },
         ready = { size > 0 },
         fullGallery = { fullGallery },
         foregroundPages = {
@@ -145,6 +148,8 @@ internal class GallerySuperResolutionSession(
         if (worker == null && !fullGallery) releaseModels()
         changed()
     }
+
+    val automaticReading get() = enabled && singlePage == null && !fullGallery
 
     fun enable(): Boolean {
         enabled = true; singlePage = null; message = null
@@ -292,7 +297,7 @@ internal class GallerySuperResolutionSession(
             val download = galleryInfo?.let { EhApplication.getDownloadManager(context).getDownloadInfo(it.gid) }
             val directory = TranslationStorage.resultDirectory(context, download, provider, selected.persist)
             val entry = GalleryResultIndex.source(provider, page, galleryInfo?.gid)
-            val index = GalleryResultIndex.open(context, identity, galleryInfo?.gid, directory,
+            val index = GalleryResultIndex.open(context, resultIdentity, galleryInfo?.gid, directory,
                 selected.persist && directory != null && (download != null || provider is com.hippo.ehviewer.gallery.ArchiveGalleryProvider))
             if (!reconciledResults) {
                 index.reconcile(provider)
@@ -332,7 +337,7 @@ internal class GallerySuperResolutionSession(
                 }
                 SuperResolutionModels.lock.withLock {
                     // Final persistence belongs to the resolved result index; tile work stays in cache.
-                    val store = SuperResolutionStore(context, identity, selected.copy(persist = false), index, entry)
+                    val store = SuperResolutionStore(context, resultIdentity, selected.copy(persist = false), index, entry)
                     val key = store.key(source)
                     val force = withContext(NonCancellable + Dispatchers.Main) { forced.remove(page) }
                     val sourceName = entry.name

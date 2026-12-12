@@ -13,7 +13,10 @@ internal class GalleryPageWork(
     class Queue(val active: () -> Boolean, val pages: () -> List<Int>, val settled: (Int) -> Boolean,
                 val ready: () -> Boolean = { true },
                 val fullGallery: () -> Boolean = { false },
-                val foregroundPages: () -> List<Int> = { emptyList() })
+                val foregroundPages: () -> List<Int> = { emptyList() },
+                val ordered: () -> Sequence<Int> = { pages().asSequence() },
+                val contains: (Int) -> Boolean = { it in pages() },
+                val candidates: () -> Sequence<Int> = ordered)
 
     private val queues = mutableMapOf<Stage, Queue>()
     private val revision = MutableStateFlow(0L)
@@ -53,36 +56,32 @@ internal class GalleryPageWork(
         if (!ready()) changes.first { ready() }
     }
 
-    private fun remaining(): Map<Stage, List<Int>> = queues.mapValues { (stage, queue) ->
-        if (queue.active()) queue.pages().filter { !queue.settled(it) && admits(stage, it) } else emptyList()
-    }
-
-    private fun select(remaining: Map<Stage, List<Int>>): Int? {
-        val outstanding = remaining.values.flatten().toSet()
-        if (page !in outstanding) {
-            // Include settled translation pages in the ordering: their pending SR stage
-            // still precedes the next page's translation, including after a cache restore.
-            val ordered = Stage.entries.flatMap { stage ->
-                queues[stage]?.takeIf { it.active() }?.pages().orEmpty()
-            }
-            page = ordered.firstOrNull { it in outstanding }
-        }
-        return page
+    private fun pending(stage: Stage, position: Int): Boolean {
+        val queue = queues[stage] ?: return false
+        return queue.active() && queue.contains(position) && !queue.settled(position) && admits(stage, position)
     }
 
     fun next(stage: Stage): Int? {
-        if (coupled && queues.values.any { it.active() && !it.ready() }) return null
-        val remaining = remaining()
-        val selected = select(remaining) ?: return null
-        if (selected !in remaining[stage].orEmpty()) return null
-        if (stage == Stage.SUPER_RESOLUTION && selected in remaining[Stage.TRANSLATION].orEmpty()) return null
+        if (!coupled) {
+            val queue = queues[stage]?.takeIf { it.active() } ?: return null
+            return queue.candidates().firstOrNull { !queue.settled(it) && admits(stage, it) }.also { page = it }
+        }
+        if (queues.values.any { it.active() && !it.ready() }) return null
+        // Keep the selected page until both stages finish. A cached translation still gives
+        // its enhancement priority over the next page. Stop at the first matching position.
+        fun outstanding(position: Int) = Stage.entries.any { pending(it, position) }
+        val selected = page?.takeIf(::outstanding) ?: Stage.entries.asSequence()
+            .flatMap { queues.getValue(it).ordered() }.firstOrNull(::outstanding).also { page = it }
+            ?: return null
+        if (!pending(stage, selected)) return null
+        if (stage == Stage.SUPER_RESOLUTION && pending(Stage.TRANSLATION, selected)) return null
         return selected
     }
 
     suspend fun await(stage: Stage): Int? {
         awaitChangeUntil { next(stage) != null || queues[stage]?.let {
             // A queued gallery has unfinished pages even when none are admitted yet.
-            !it.active() || it.ready() && it.pages().all(it.settled)
+            !it.active() || it.ready() && it.candidates().all(it.settled)
         } != false }
         return next(stage)
     }

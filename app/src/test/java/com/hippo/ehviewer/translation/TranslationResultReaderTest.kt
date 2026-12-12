@@ -29,6 +29,18 @@ import org.robolectric.util.ReflectionHelpers
 class TranslationResultReaderTest {
     @get:Rule val temp = TemporaryFolder()
 
+    @Test fun oversizedOverlayRestoresOnceAndLeavesTheOriginalResolutionOnDisk() = withSession { session, provider, reader ->
+        reader.overlayLimit = 64
+        val file = remember(session, 3)
+        session.onPageChanged(3)
+        await { loader(session) == null && reader.hasTranslatedPage(3) }
+        provider.setShowTranslations(true)
+        assertEquals(4, provider.getTranslationOverlay(3).width)
+        assertEquals(8, android.graphics.BitmapFactory.decodeFile(file.absolutePath).width)
+        assertEquals(listOf(3), reader.delivered)
+        assertTrue(session.isPageSettled(3))
+    }
+
     @Test fun rapidNavigationDropsQueuedRestoresAndDisplaysTheLastPageWithoutInference() = withSession { session, provider, reader ->
         for (page in 0 until 8) remember(session, page)
         val gate = ReflectionHelpers.getField<TranslationImageWork>(session, "imageReads")
@@ -306,6 +318,7 @@ class TranslationResultReaderTest {
     }
 
     private class Reader(private val provider: Provider) : GalleryTranslationSession.Reader {
+        override var overlayLimit = Int.MAX_VALUE
         val delivered = mutableListOf<Int>()
         override fun changed() = Unit
         override fun hasTranslatedPage(page: Int) = provider.hasTranslatedPage(page)

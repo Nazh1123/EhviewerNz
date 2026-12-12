@@ -157,6 +157,12 @@ class TranslationWorkerLifecycleTest {
             assertEquals(listOf(3, 4, 5, 6, 7, 0, 1, 2).map { "full-exit:$it" }, source.order.toList())
             assertEquals(8, session.states.values.count { it == R.string.translation_animation })
             assertEquals(1, completions)
+            val next = TranslationTasks.acquire(RuntimeEnvironment.getApplication(), Provider(source), null)
+            try {
+                assertNotSame(session, next)
+                assertTrue(next.states.isEmpty())
+                assertFalse(next.enabled)
+            } finally { release(next) }
         } finally {
             source.finish.countDown()
             release(session)

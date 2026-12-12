@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import android.os.SystemClock
 import com.hippo.ehviewer.client.data.GalleryInfo
 import com.hippo.ehviewer.gallery.GalleryProvider2
+import com.hippo.ehviewer.gallery.GalleryResultIndex
 
 /** Main-thread registry shared by readers and the foreground service. */
 internal object TranslationTasks {
@@ -21,12 +22,11 @@ internal object TranslationTasks {
     private data class Completion(val session: GalleryTranslationSession, val total: Int, val failed: Int, val partial: Int)
 
     fun acquire(context: Context, readerProvider: GalleryProvider2, info: GalleryInfo?): GalleryTranslationSession {
-        val identity = info?.let { "gallery:${it.gid}" } ?: readerProvider.translationIdentity
-            ?: "reader:${System.identityHashCode(readerProvider)}"
+        val identity = GalleryResultIndex.taskIdentity(readerProvider, info)
         return sessions.getOrPut(identity) {
             val source = readerProvider.createTranslationProvider(context.applicationContext)
             GalleryTranslationSession(context.applicationContext, source ?: readerProvider,
-                source != null, identity, info, readerProvider.size())
+                source != null, identity, info, readerProvider.size(), GalleryResultIndex.identity(readerProvider, info))
         }
     }
 
@@ -74,7 +74,7 @@ internal object TranslationTasks {
         else (15_000 - (SystemClock.elapsedRealtime() - queuesIdleSince)).coerceAtLeast(0)
 
     fun completed(session: GalleryTranslationSession, total: Int, failed: Int) {
-        val partial = (0 until total).count { session.states[it] == com.hippo.ehviewer.R.string.translation_partial }
+        val partial = session.states.partial
         val notify = completionListener
         if (notify == null) pendingCompletions.add(Completion(session, total, failed, partial))
         else notify(session, total, failed, partial)

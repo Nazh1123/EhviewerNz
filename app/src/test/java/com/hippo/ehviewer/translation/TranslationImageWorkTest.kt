@@ -5,6 +5,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TranslationImageWorkTest {
+    @Test fun imageBudgetAllowsSmallPagesButDrainsBeforeLargeOrLowMemoryWork() = runBlocking {
+        withTimeout(3000) {
+            var available = 4000L
+            val gate = TranslationImageBudget { available }
+            val a = gate.reserve(10, 10)
+            val b = gate.reserve(10, 10)
+            val large = async(start = CoroutineStart.UNDISPATCHED) { gate.reserve(3000, 4000) }
+            gate.release(a)
+            yield()
+            assertFalse(large.isCompleted)
+            gate.release(b)
+            val largeBytes = large.await()
+            available = 0
+            val next = async(start = CoroutineStart.UNDISPATCHED) { gate.reserve(10, 10) }
+            assertFalse(next.isCompleted)
+            gate.release(largeBytes)
+            gate.release(next.await())
+        }
+    }
+
     @Test fun supersededOcrFinishesOnlyItsCurrentBatchBeforeReleasingNativeWork() = runBlocking {
         val request = TranslationPageRequest(0, false)
         val started = CompletableDeferred<Unit>()

@@ -23,8 +23,10 @@ internal class LanguageOcr(
         return checkNotNull(selected)
     }
     override suspend fun recognize(page: Bitmap, lines: List<TextLine>) = lock.withLock {
-        fun recognitionKey(): String = PpOcrModels.key(source())?.takeIf(available) ?: "ja"
-        val firstKey = recognitionKey()
+        fun recognitionKey(language: String): String =
+            PpOcrModels.key(language)?.takeIf { it == selectedKey || available(it) } ?: "ja"
+        val initialSource = source()
+        val firstKey = recognitionKey(initialSource)
         suspend fun run(key: String) {
             val backend = select(key)
             recognizeTranslationBatches(lines, 4) { backend.recognize(page, it) }
@@ -32,7 +34,7 @@ internal class LanguageOcr(
         }
         run(firstKey)
         observe(lines)
-        val resolvedKey = recognitionKey()
+        val resolvedKey = source().let { if (it == initialSource) firstKey else recognitionKey(it) }
         if (resolvedKey != firstKey) {
             lines.forEach { it.text = "" }
             run(resolvedKey)

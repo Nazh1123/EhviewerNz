@@ -3,6 +3,7 @@ package com.hippo.ehviewer.translation
 import com.hippo.lib.yorozuya.FileUtils
 import com.hippo.unifile.UniFile
 import com.hippo.ehviewer.gallery.GalleryResultIndex
+import com.hippo.ehviewer.gallery.TranslationCacheBudget
 import java.io.File
 import java.io.OutputStream
 import com.hippo.ehviewer.translation.engine.TranslationResume
@@ -21,6 +22,7 @@ internal class TranslationResultStore(
     private val filesRemoved: (List<UniFile>) -> Unit = {},
     private val resultIndex: GalleryResultIndex? = null,
     private val indexedSource: GalleryResultIndex.Source? = null,
+    private val replacement: Boolean = false,
     private val resultChanged: (UniFile?) -> Unit = {},
 ) {
     private val cache = TranslationCache(cacheDir, options.cacheLimitBytes) { files ->
@@ -144,7 +146,9 @@ internal class TranslationResultStore(
         if (file != null && file.delete()) filesRemoved(listOf(file))
     }
 
-    fun existingImage(key: String): UniFile? = existing(key, "webp") ?: existing(key, "png") ?: existing(key, "partial")
+    fun existingImage(key: String): UniFile? =
+        if (resultIndex != null && indexedSource != null) resultIndex.find(indexedSource, GalleryResultIndex.Kind.TL)?.file
+        else existing(key, "webp") ?: existing(key, "png") ?: existing(key, "partial")
 
     private fun checkpoint(image: UniFile): UniFile? = image.name?.let {
         image.parentFile?.findFile("${it.substringBeforeLast('.')}.regions")
@@ -198,6 +202,10 @@ internal class TranslationResultStore(
 
     fun writePartialPreview(key: String, writer: (OutputStream) -> Unit, keepCheckpoint: Boolean = false): UniFile {
         val result = write(key, "partial", writer)
+        if (resultIndex != null && indexedSource != null) {
+            resultChanged(null)
+            return result
+        }
         for (extension in listOf("webp", "png", "skip") + if (keepCheckpoint) emptyList() else listOf("regions")) {
             deleteResult(cached(key, extension))
             deleteResult(saved(key, extension))
@@ -212,7 +220,8 @@ internal class TranslationResultStore(
 
     private fun write(key: String, extension: String, writer: (OutputStream) -> Unit): UniFile {
         if (resultIndex != null && indexedSource != null)
-            return resultIndex.write(indexedSource, GalleryResultIndex.Kind.TL, extension, writer = writer)
+            return if (replacement) resultIndex.replaceTranslation(indexedSource, extension, writer)
+            else resultIndex.write(indexedSource, GalleryResultIndex.Kind.TL, extension, writer = writer)
         val dir = if (persists) checkNotNull(savedDirectory(key, true)) { "Gallery directory unavailable" }
             else cacheDirectory
         val name = if (persists) savedName(key, extension) else "${key}_tl.$extension"
@@ -224,6 +233,10 @@ internal class TranslationResultStore(
     fun writeImage(key: String, format: String, writer: (OutputStream) -> Unit): UniFile {
         require(format in listOf("png", "webp"))
         return write(key, format, writer).also {
+            if (resultIndex != null && indexedSource != null) {
+                resultChanged(it)
+                return@also
+            }
             if (persists) deleteResult(cached(key, format))
             for (extension in listOf("partial", "regions", "skip") + listOf("png", "webp").filter { it != format }) {
                 deleteResult(cached(key, extension))
@@ -272,6 +285,11 @@ internal class TranslationResultStore(
 
     fun recordSkipped(key: String) {
         write(key, "skip") { it.write("skipped".toByteArray(Charsets.UTF_8)) }
+        if (resultIndex != null && indexedSource != null) {
+            if (!persists) prune()
+            resultChanged(null)
+            return
+        }
         if (persists) cached(key, "skip")?.delete()
         for (extension in listOf("webp", "png", "partial", "regions")) {
             deleteResult(cached(key, extension))
@@ -298,10 +316,11 @@ internal class TranslationResultStore(
     }
 
     fun prune() {
-        cache.prune()
-        if (resultIndex != null) GalleryResultIndex.prune(
-            // The cache directory belongs to this application; the bound index owns its context.
-            resultIndex.applicationContext, GalleryResultIndex.Kind.TL, options.cacheLimitBytes)
+        if (resultIndex == null) cache.prune()
+        else {
+            if (TranslationCacheBudget.scanDue()) cache.prune()
+            GalleryResultIndex.trimTranslations(resultIndex.applicationContext, options.cacheLimitBytes)
+        }
     }
 
     companion object {
@@ -311,6 +330,7 @@ internal class TranslationResultStore(
         fun isPartial(file: UniFile) = file.name?.endsWith(".partial") == true
 
         fun touch(file: UniFile) {
+            TranslationCacheBudget.touch(file.uri)
             if (UniFile.isFileUri(file.uri)) file.uri.path?.let { File(it).setLastModified(System.currentTimeMillis()) }
         }
 

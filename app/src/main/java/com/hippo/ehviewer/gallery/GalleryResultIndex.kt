@@ -132,7 +132,11 @@ class GalleryResultIndex private constructor(
         }
     }
     fun find(source: Source, kind: Kind): Hit? = locked {
-        for ((directory, persistent) in listOfNotNull(localDirectory()?.let { it to true }, cacheDirectory to false)) {
+        val localDir = localDirectory()
+        val directories = listOfNotNull(localDir?.let { it to true }, cacheDirectory to false)
+        val cachedFirst = kind == Kind.TL && localDir != null &&
+            row(manifest(cacheDirectory), source, kind)?.optBoolean("replacement") == true
+        for ((directory, persistent) in if (cachedFirst) directories.asReversed() else directories) {
             val json = manifest(directory)
             val entry = row(json, source, kind) ?: continue
             if (source.stamp.isNotEmpty() && entry.optString("stamp").isNotEmpty() && source.stamp != entry.optString("stamp")) {
@@ -154,6 +158,11 @@ class GalleryResultIndex private constructor(
                     entry.optBoolean("fromOriginal")) { out -> image.openInputStream().use { it.copyTo(out) } }
                 return@locked find(source, kind)
             }
+            if (!persistent && kind == Kind.TL) {
+                TranslationCacheBudget.touch(image.uri)
+                // Preserve recency across restarts without rewriting a gallery manifest on each read.
+                image.uri.path?.let { File(it).setLastModified(System.currentTimeMillis()) }
+            }
             if (entry.optString("state") == "skip") return@locked Hit(null, "skip", 0, 0, 1, persistent)
             return@locked Hit(image, entry.optString("state", "complete"), entry.optInt("width"),
                 entry.optInt("height"), entry.optInt("scale", 1), persistent, entry.optBoolean("fromOriginal"))
@@ -166,11 +175,14 @@ class GalleryResultIndex private constructor(
               writer: (OutputStream) -> Unit): UniFile =
         writeStaged(source, kind, format, scale, fromOriginal, writer)
 
+    internal fun replaceTranslation(source: Source, format: String, writer: (OutputStream) -> Unit) =
+        writeStaged(source, Kind.TL, format, 1, false, writer, replacement = true)
+
     fun writeOriginal(source: Source, writer: (OutputStream) -> Unit): UniFile =
         writeStaged(source, Kind.ORIGINAL, null, 1, false, writer)
 
     private fun writeStaged(source: Source, kind: Kind, format: String?, scale: Int, fromOriginal: Boolean,
-                            writer: (OutputStream) -> Unit): UniFile {
+                            writer: (OutputStream) -> Unit, replacement: Boolean = false): UniFile {
         require(if (kind == Kind.ORIGINAL) format == null || format in originalFormats.values
             else format in resultFormats)
         val epochs = locked { locks.map { it.deleted[kind.ordinal] } to cacheDeleted[kind.ordinal] }
@@ -188,7 +200,7 @@ class GalleryResultIndex private constructor(
             return locked {
                 check(locks.map { it.deleted[kind.ordinal] } == epochs.first &&
                     (persist && local != null || cacheDeleted[kind.ordinal] == epochs.second)) { "Result was deleted during encoding" }
-                publish(source, kind, extension, scale, fromOriginal, staged, bounds)
+                publish(source, kind, extension, scale, fromOriginal, staged, bounds, replacement)
             }
         } finally { staged.delete() }
     }
@@ -239,7 +251,7 @@ class GalleryResultIndex private constructor(
     }
 
     private fun publish(source: Source, kind: Kind, format: String, scale: Int, fromOriginal: Boolean, staged: File,
-                        bounds: BitmapFactory.Options): UniFile {
+                        bounds: BitmapFactory.Options, replacement: Boolean): UniFile {
         val persistent = persist && local != null
         val directory = if (persistent) checkNotNull(localDirectory(true)) { "Result directory unavailable" } else {
             check(cache.isDirectory || cache.mkdirs()); cacheDirectory
@@ -274,6 +286,8 @@ class GalleryResultIndex private constructor(
                     .put("width", bounds.outWidth).put("height", bounds.outHeight).put("scale", scale)
                     .put("stamp", source.stamp).put("sourceId", source.uri.takeIf { it.isNotEmpty() }?.let(::digest).orEmpty())
                     .put("used", System.currentTimeMillis())
+                if (replacement && !persistent && localDirectory()?.let { row(manifest(it), source, kind) } != null)
+                    entry.put("replacement", true)
                 if (kind == Kind.SR) entry.put("fromOriginal", fromOriginal)
                 page.put(kind.key, entry)
                 commit(directory, json, source, kind)
@@ -283,6 +297,11 @@ class GalleryResultIndex private constructor(
                     target.findFile(if (persistent) filename(source.name, kind, "regions") else "${kind.key}.regions")?.delete()
                 }
                 if (persistent) removeCache(source, kind)
+                else if (kind == Kind.TL) {
+                    val checkpoint = if (format == "partial") target.findFile("tl.regions")?.length() ?: 0L else 0L
+                    TranslationCacheBudget.put(TranslationCacheBudget.Page(directory, source.name, temporary.uri,
+                        temporary.length() + checkpoint, entry.getLong("used")))
+                }
                 record(source, kind, temporary.takeIf { kind == Kind.ORIGINAL || format in setOf("png", "webp") })
             } else published = true
         } catch (error: Throwable) {
@@ -356,6 +375,8 @@ class GalleryResultIndex private constructor(
     private fun removeRow(directory: UniFile, json: JSONObject, source: Source, kind: Kind) {
         val pages = json.getJSONObject("pages")
         val page = pages.getJSONObject(source.name)
+        if (kind == Kind.TL && page.optJSONObject(kind.key)?.optString("uri") != "done")
+            TranslationCacheBudget.remove(directory, source.name)
         page.remove(kind.key)
         if (page.length() == 0) pages.remove(source.name)
         commit(directory, json, source, kind)
@@ -438,7 +459,10 @@ class GalleryResultIndex private constructor(
         })
         @Volatile var revision = 0L
             private set
-        internal fun dropMemory() = ResultIndexLocks.exclusive { documents.clear() }
+        internal fun dropMemory() = ResultIndexLocks.exclusive {
+            documents.clear()
+            TranslationCacheBudget.reset()
+        }
         fun root(context: Context) = File(context.cacheDir, "gallery-results")
         internal fun digest(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -466,10 +490,21 @@ class GalleryResultIndex private constructor(
         }
         fun open(context: Context, identity: String, gid: Long?, local: UniFile?, persist: Boolean) =
             GalleryResultIndex(context.applicationContext, identity, gid, local, persist)
+        // Workers use visible offsets, persisted results always use the original gallery and page.
+        internal fun taskIdentity(provider: GalleryProvider2, info: GalleryInfo?): String {
+            val gallery = identity(provider, info)
+            if (info == null) return gallery
+            return when (provider) {
+                is RangeGalleryProvider, is UpdatedGalleryProvider -> checkNotNull(provider.translationIdentity)
+                is EhGalleryProvider -> if (provider.isUpdatesOnly) checkNotNull(provider.translationIdentity) else gallery
+                else -> gallery
+            }
+        }
         fun identity(provider: GalleryProvider2, info: GalleryInfo?) = info?.let { "gallery:${it.gid}" }
             ?: provider.translationIdentity ?: "reader:${System.identityHashCode(provider)}"
         @JvmStatic fun clearCache(context: Context, kind: Kind) = ResultIndexLocks.exclusive {
             cacheDeleted[kind.ordinal]++
+            if (kind == Kind.TL) TranslationCacheBudget.reset()
             for (gallery in root(context).listFiles().orEmpty()) {
                 val index = GalleryResultIndex(context, "", null, null, false)
                 val directory = checkNotNull(UniFile.fromFile(gallery))
@@ -533,8 +568,26 @@ class GalleryResultIndex private constructor(
         }
 
         internal fun pruneEmptyDirectories(directory: UniFile) = ResultIndexLocks.exclusive { pruneEmptyTree(directory) }
+        internal fun trimTranslations(context: Context, limit: Long) {
+            if (!TranslationCacheBudget.scanDue() && TranslationCacheBudget.oldestOver(limit) == null) return
+            ResultIndexLocks.exclusive {
+                if (TranslationCacheBudget.scanDue()) prune(context, Kind.TL, limit)
+                else evictTranslations(context, limit)
+            }
+        }
+
+        private fun evictTranslations(context: Context, limit: Long) {
+            val index = GalleryResultIndex(context, "", null, null, false)
+            while (true) {
+                val page = TranslationCacheBudget.oldestOver(limit) ?: break
+                index.remove(page.directory, index.manifest(page.directory), Source(page.name), Kind.TL)
+                // The system may already have removed this cache folder.
+                TranslationCacheBudget.remove(page.directory, page.name)
+            }
+        }
+
         @JvmStatic fun prune(context: Context, kind: Kind, limit: Long) = ResultIndexLocks.exclusive {
-            data class Candidate(val index: GalleryResultIndex, val dir: UniFile, val json: JSONObject, val source: Source, val size: Long, val used: Long)
+            data class Candidate(val index: GalleryResultIndex, val dir: UniFile, val json: JSONObject, val source: Source, val image: android.net.Uri, val size: Long, val used: Long)
             val candidates = mutableListOf<Candidate>()
             for (gallery in root(context).listFiles().orEmpty()) {
                 val index = GalleryResultIndex(context, "", null, null, false)
@@ -548,8 +601,14 @@ class GalleryResultIndex private constructor(
                     }
                     val bytes = if (kind == Kind.ORIGINAL) image.length() else dir.findFile(digest(name))?.listFiles().orEmpty()
                         .filter { it.name?.startsWith("${kind.key}.") == true }.sumOf { it.length() }
-                    candidates += Candidate(index, dir, json, source, bytes, entry.optLong("used"))
+                    val used = if (kind == Kind.TL) maxOf(image.lastModified(), entry.optLong("used")) else entry.optLong("used")
+                    candidates += Candidate(index, dir, json, source, image.uri, bytes, used)
                 }
+            }
+            if (kind == Kind.TL) {
+                TranslationCacheBudget.replace(candidates.map { TranslationCacheBudget.Page(it.dir, it.source.name, it.image, it.size, it.used) })
+                evictTranslations(context, limit)
+                return@exclusive
             }
             var size = candidates.sumOf { it.size }
             for (candidate in candidates.sortedBy { it.used }) if (size > limit) {

@@ -33,8 +33,11 @@ internal class GalleryTranslationSession(
     val identity: String,
     val galleryInfo: GalleryInfo?,
     private var knownSize: Int,
+    private val resultIdentity: String = identity,
 ) {
     interface Reader {
+        val overlayLimit: Int get() = Int.MAX_VALUE
+        fun pageProgressChanged() = changed()
         fun changed()
         fun hasTranslatedPage(page: Int): Boolean
         fun display(page: Int, image: Image)
@@ -67,7 +70,7 @@ internal class GalleryTranslationSession(
     private val models = TranslationModels(context)
     private val memoryPolicy = NativeMemoryPolicy(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val states = mutableMapOf<Int, Int>()
+    val states = TranslationPageStates()
     val timings = mutableMapOf<Int, PageStats>()
     private val sourceAttempts = mutableMapOf<Int, Int>()
     private val forced = mutableSetOf<Int>()
@@ -106,12 +109,14 @@ internal class GalleryTranslationSession(
     private val resultLock = Mutex()
     private val sourceLock = Mutex()
     private val imageReads = TranslationImageWork()
+    private val apiImages = TranslationImageBudget(memoryPolicy::apiImageBudget)
     private val preparationWork = TranslationImageWork()
     private val navigationSettler = TranslationNavigationSettler()
     private val pageWork = GalleryPageWorkRegistry.acquire(identity)
     private val pageQueue = GalleryPageWork.Queue(
         active = { enabled && (readerOpen || fullGallery) },
         pages = { pendingPages() }, settled = { isPageSettled(it) },
+        ordered = { pendingPageSequence() }, contains = ::inWindow, candidates = { candidates() },
         ready = { size > 0 },
         fullGallery = { fullGallery },
         foregroundPages = {
@@ -143,8 +148,8 @@ internal class GalleryTranslationSession(
     val total: Int get() = if (fullGallery) size.coerceAtLeast(0) else
         TranslationWindow.pages(current, size, activeOptions.ahead).size
     val completed: Int get() = queueCompleted()
-    val failed: Int get() = queuePages().count { states[it] in setOf(R.string.translation_failed, R.string.translation_models_required) }
-    val partial: Int get() = queuePages().count { states[it] == R.string.translation_partial }
+    val failed: Int get() = if (fullGallery) states.failed else queuePages().count { states[it] in setOf(R.string.translation_failed, R.string.translation_models_required) }
+    val partial: Int get() = if (fullGallery) states.partial else queuePages().count { states[it] == R.string.translation_partial }
     val activePage: Int? get() = activeRequest?.takeUnless { it.isObsolete }?.page
 
     fun onPageChanged(page: Int) {
@@ -236,13 +241,13 @@ internal class GalleryTranslationSession(
     private fun resultSourceName(page: Int): String = GalleryResultIndex.source(provider, page, galleryInfo?.gid).let {
         indexedSources[it.name] = it; it.name
     }
-    private fun resultStore(options: TranslationOptions, sourceName: String? = null): TranslationResultStore {
+    private fun resultStore(options: TranslationOptions, sourceName: String? = null, replacement: Boolean = false): TranslationResultStore {
         val download = galleryInfo?.let { EhApplication.getDownloadManager(context).getDownloadInfo(it.gid) }
         val directory = TranslationStorage.resultDirectory(context, download, provider, options.persistDownloaded)
         // An available source folder can retain each completed page while the rest
         // of the gallery is still downloading, paused, or failed.
         val downloaded = directory != null && (download != null || provider is com.hippo.ehviewer.gallery.ArchiveGalleryProvider)
-        val index = GalleryResultIndex.open(context, identity, galleryInfo?.gid, directory,
+        val index = GalleryResultIndex.open(context, resultIdentity, galleryInfo?.gid, directory,
             options.persistDownloaded && downloaded)
         if (!reconciledResults && provider.size() > 0) {
             index.reconcile(provider)
@@ -252,7 +257,7 @@ internal class GalleryTranslationSession(
             directory, options, galleryInfo?.gid, downloaded,
             sourceName, filesRemoved = { files ->
                 GalleryProcessingProgress.forget(context, files.map { it.uri })
-            }, resultIndex = index,
+            }, resultIndex = index, replacement = replacement,
             indexedSource = sourceName?.let { indexedSources[it] ?: GalleryResultIndex.Source(it) }) { result ->
                 galleryInfo?.gid?.let { gid ->
                     if (sourceName != null) GalleryProcessingProgress.record(context, gid,
@@ -298,9 +303,9 @@ internal class GalleryTranslationSession(
             if (!results.persists) return@withLock
             for ((page, key) in keys) {
                 val pageResults = resultStore(options, names[page])
-                val file = pageResults.existingImage(key)
-                val retained = file?.let { pageResults.retain(key, it) }
-                if (retained != null || pageResults.isSkipped(key)) withContext(Dispatchers.Main) {
+                val hit = pageResults.findSavedResult() ?: continue
+                val retained = hit.image
+                withContext(Dispatchers.Main) {
                     if (generation == epoch && completedKeys[page] == key) {
                         if (retained != null) completedFiles[page] = retained
                         retainedKeys.add(key)
@@ -363,6 +368,17 @@ internal class GalleryTranslationSession(
                     var engine: ResumablePipeline? = retained?.engine
                     var translator: AutoCloseable? = retained?.translator
                     var modelsUnavailable = false
+                    // Model maintenance cannot run while this worker owns TranslationRuntime.lock.
+                    // A new turn checks again, and external descriptors still validate on every load.
+                    val imagesReady by lazy { models.ready() }
+                    val nativeReady by lazy { NativeModelStore(context).ready(options) }
+                    var mlReadySource: String? = null
+                    suspend fun mlReady(selected: TranslationOptions): Boolean {
+                        if (mlReadySource == selected.mlKitSource) return true
+                        if (!OfflineTranslator.isReady(selected.target, selected.mlKitSource)) return false
+                        mlReadySource = selected.mlKitSource
+                        return true
+                    }
                     val memoryEpoch = TranslationRuntime.memoryEpoch
                     fun retainNativeModels() = options.backend == TranslationBackend.NATIVE_LLM &&
                         enabled && browsing && generation == epoch &&
@@ -371,12 +387,18 @@ internal class GalleryTranslationSession(
                         suspend fun process(request: TranslationPageRequest): Unit = withContext(request) {
                             val pageJob = currentCoroutineContext().job
                             val page = request.page
+                            var imageReservation = 0L
                             val source = File.createTempFile("translation-source-", ".img", context.cacheDir)
                             try {
                                 status(epoch, page, R.string.translation_working)
                                 request.sourceName = resultSourceName(page)
-                                val savedResults = resultStore(resolvedOptions(options), request.sourceName)
-                                if (!request.force && resultLock.withLock {
+                                var pageOptions = resolvedOptions(options)
+                                val firstSource = indexedSources[request.sourceName]
+                                val savedResults = resultStore(pageOptions, request.sourceName)
+                                var checkedRevision = -1L
+                                suspend fun reuseResult(savedResults: TranslationResultStore): Boolean = resultLock.withLock {
+                                    if (request.force || checkedRevision == GalleryResultIndex.revision) return@withLock false
+                                    checkedRevision = GalleryResultIndex.revision
                                     val hit = savedResults.findSavedResult() ?: return@withLock false
                                     withContext(Dispatchers.Main) {
                                         if (generation == epoch) completedNames[page] = checkNotNull(request.sourceName)
@@ -394,7 +416,8 @@ internal class GalleryTranslationSession(
                                         status(epoch, page, R.string.translation_no_text)
                                         true
                                     }
-                                }) return@withContext
+                                }
+                                if (reuseResult(savedResults)) return@withContext
                                 if (!sourceLock.withLock {
                                         savedResults.copyDownloadedOriginal(source) ||
                                             provider.save(page, requireNotNull(UniFile.fromFile(source)))
@@ -417,8 +440,9 @@ internal class GalleryTranslationSession(
                                 ensureActive()
                                 request.ensureRelevant()
                                 request.sourceName = resultSourceName(page)
-                                var pageOptions = resolvedOptions(options)
-                                var results = resultStore(pageOptions, request.sourceName)
+                                val sameSource = firstSource == indexedSources[request.sourceName]
+                                if (!sameSource) checkedRevision = -1L
+                                var results = if (sameSource) savedResults else resultStore(pageOptions, request.sourceName)
                                 withContext(Dispatchers.Main) {
                                     if (generation == epoch) completedNames[page] = checkNotNull(request.sourceName)
                                 }
@@ -428,76 +452,12 @@ internal class GalleryTranslationSession(
                                 }
                                 var key = results.key(source)
                                 var preparationKey = results.preparationKey(source)
-                                var lookupKeys = listOf(key)
                                 val retranslate = request.force && !request.retryMissing
-                                suspend fun invalidateRenderedResult() = resultLock.withLock {
-                                    lookupKeys.forEach { results.invalidate(it) }
-                                    results.invalidateLegacy(source)
-                                }
-                                suspend fun reuseResult(): Boolean = resultLock.withLock {
-                                    if (request.force) return@withLock false
-                                    var hit = results.findResult(lookupKeys)
-                                    if (hit == null && lookupKeys.size == 1) {
-                                        lookupKeys = results.lookupKeys(source, key)
-                                        hit = results.findResult(lookupKeys)
-                                    }
-                                    while (hit != null) {
-                                        val result = hit
-                                        if (result.image != null) {
-                                            if (display(epoch, page, results.retain(key, result.image), key, results.persists)) {
-                                                results.discardCachedAliases(lookupKeys, key)
-                                                return@withLock true
-                                            }
-                                            request.ensureRelevant()
-                                            results.invalidate(result.key)
-                                        } else {
-                                            withContext(Dispatchers.Main) {
-                                                completedKeys[page] = key
-                                                if (results.persists) retainedKeys.add(key)
-                                            }
-                                            if (result.key != key) results.recordSkipped(key)
-                                            results.discardCachedAliases(lookupKeys, key)
-                                            status(epoch, page, R.string.translation_no_text)
-                                            return@withLock true
-                                        }
-                                        hit = results.findResult(lookupKeys)
-                                    }
-                                    val legacy = results.findLegacyResult(source) ?: return@withLock false
-                                    if (legacy.image == null) {
-                                        results.recordSkipped(key)
-                                        results.invalidateLegacy(source)
-                                        withContext(Dispatchers.Main) { completedKeys[page] = key }
-                                        status(epoch, page, R.string.translation_no_text)
-                                        return@withLock true
-                                    }
-                                    val rendered = legacy.image.openInputStream().use { BitmapFactory.decodeStream(it) }
-                                        ?: return@withLock false
-                                    try {
-                                        val original = decodeBounded(source, options.backend)
-                                        try {
-                                            if (original.width != rendered.width || original.height != rendered.height)
-                                                return@withLock false
-                                            TranslationOverlay.extract(original, rendered)
-                                        } finally { original.recycle() }
-                                        val writer: (java.io.OutputStream) -> Unit = {
-                                            WebpEncoder.writeLossless(rendered, it)
-                                        }
-                                        val checkpoint = results.readResume(legacy.key, legacy.image)
-                                        // A partial without a valid checkpoint keeps its partial status.
-                                        val migrated = if (TranslationResultStore.isPartial(legacy.image)) {
-                                            if (checkpoint != null) results.writePartial(key, checkpoint, writer)
-                                            else results.writePartialPreview(key, writer)
-                                        } else results.writeImage(key, WebpEncoder.losslessExtension(rendered), writer)
-                                        results.invalidateLegacy(source)
-                                        display(epoch, page, migrated, key, results.persists)
-                                    } finally { rendered.recycle() }
-                                }
-                                if (reuseResult()) return@withContext
-                                if (request.force) lookupKeys = results.lookupKeys(source, key)
-                                var resume = if (request.retryMissing) lookupKeys.firstNotNullOfOrNull { results.readResume(it) } else null
-                                if (modelsUnavailable || !models.ready() ||
+                                // Indexed results are independent of the language. Recheck only on source/index changes.
+                                if (reuseResult(results)) return@withContext
+                                if (modelsUnavailable || !imagesReady ||
                                     options.backend == TranslationBackend.NATIVE_LLM &&
-                                    options.source != TranslationLanguages.AUTO_SOURCE && !NativeModelStore(context).ready(options)) {
+                                    options.source != TranslationLanguages.AUTO_SOURCE && !nativeReady) {
                                     modelsUnavailable = true
                                     modelsRequired(epoch, request)
                                     return@withContext
@@ -506,7 +466,7 @@ internal class GalleryTranslationSession(
                                     // Cached results need neither model checksums nor a language model.
                                     val modelSet = try {
                                         if (options.backend == TranslationBackend.ML_KIT && options.source != TranslationLanguages.AUTO_SOURCE) {
-                                            check(OfflineTranslator.isReady(pageOptions.target, pageOptions.mlKitSource)) { "Language model missing" }
+                                            check(mlReady(pageOptions)) { "Language model missing" }
                                         }
                                         models.verified()
                                     } catch (cancel: CancellationException) {
@@ -561,12 +521,14 @@ internal class GalleryTranslationSession(
                                     if (options.backend == TranslationBackend.LLM_API) checkNotNull(engine).warmUp()
                                 }
                                 if (retranslate) {
-                                    invalidateRenderedResult()
                                     TranslationRuntime.preparedPages.invalidate(preparationKey)
                                 }
                                 val activeEngine = checkNotNull(engine)
                                 request.ensureRelevant()
-                                val bitmap = imageReads.run { decodeBounded(source, options.backend) }
+                                val bounds = imageBounds(source)
+                                if (options.backend == TranslationBackend.LLM_API)
+                                    imageReservation = apiImages.reserve(bounds.outWidth, bounds.outHeight)
+                                val bitmap = imageReads.run { decodeBounded(source, options.backend, bounds) }
                                 // A new automatic task must classify fresh OCR from the current model.
                                 var prepared = if (options.source == TranslationLanguages.AUTO_SOURCE && sourceLanguage.language == null)
                                     null else TranslationRuntime.preparedPages.take(preparationKey)
@@ -604,18 +566,14 @@ internal class GalleryTranslationSession(
                                         results = resultStore(pageOptions, request.sourceName)
                                         key = results.key(source)
                                         preparationKey = results.preparationKey(source)
-                                        lookupKeys = results.lookupKeys(source, key)
-                                        if (retranslate) invalidateRenderedResult()
-                                        resume = if (request.retryMissing) lookupKeys.firstNotNullOfOrNull { results.readResume(it) } else null
                                     }
-                                    // Concurrent OCR may resolve the language while this page is being prepared.
-                                    if (reuseResult()) return@withContext
+                                    if (reuseResult(results)) return@withContext
                                     val translationIdentity = pageOptions.cacheIdentity()
                                     TranslationRuntime.preparedPages.takeCheckpoint(preparationKey, translationIdentity, retranslate)?.let {
                                         prepared?.restoreTranslations(translationIdentity, it)
                                     }
                                     if (pageOptions.backend == TranslationBackend.NATIVE_LLM && prepared!!.regions.isNotEmpty() &&
-                                        !NativeModelStore(context).ready(pageOptions)) {
+                                        !nativeReady) {
                                         modelsUnavailable = true
                                         modelsRequired(epoch, request)
                                         return@withContext
@@ -628,13 +586,15 @@ internal class GalleryTranslationSession(
                                             }
                                             return@withContext
                                         }
-                                        if (!OfflineTranslator.isReady(pageOptions.target, pageOptions.mlKitSource)) {
+                                        if (!mlReady(pageOptions)) {
                                             modelsUnavailable = true
                                             modelsRequired(epoch, request)
                                             return@withContext
                                         }
                                     }
-                                    if (resume != null) prepared?.restoreTranslations(translationIdentity, resume!!)
+                                    if (request.retryMissing) results.readResume(key)?.let {
+                                        prepared?.restoreTranslations(translationIdentity, it)
+                                    }
                                     if (withContext(Dispatchers.Main) { TranslationTasks.scheduler.shouldYield(checkNotNull(turn)) }) {
                                         yielded.set(true)
                                         throw YieldTranslationTurn()
@@ -674,7 +634,14 @@ internal class GalleryTranslationSession(
                                     "Page ${page + 1} failed before rendering (${error.javaClass.simpleName})")
                                 status(epoch, page, if (request.retryMissing) R.string.translation_partial else R.string.translation_failed)
                             } finally {
+                                if (imageReservation > 0L) apiImages.release(imageReservation)
                                 source.delete()
+                                withContext(NonCancellable) {
+                                    if (request.force && !request.retryMissing && !request.isObsolete && generation == epoch) {
+                                        try { restoreAfterFailedRetry(epoch, request, options) }
+                                        catch (_: Exception) { /* Leave the original failure visible. */ }
+                                    }
+                                }
                                 withContext(NonCancellable + Dispatchers.Main) {
                                     finishRequest(epoch, request)
                                     TranslationTasks.scheduler.pageFinished(checkNotNull(turn))
@@ -694,10 +661,11 @@ internal class GalleryTranslationSession(
                                 yielded.set(true)
                                 null
                             } else withContext(Dispatchers.Main) {
-                                if (pageWork.coupled && pageWork.next(GalleryPageWork.Stage.TRANSLATION) == null) {
+                                val selected = if (pageWork.coupled) pageWork.next(GalleryPageWork.Stage.TRANSLATION) else null
+                                if (pageWork.coupled && selected == null) {
                                     yielded.set(true)
                                     null
-                                } else nextRequest(if (pageWork.coupled) pageWork.next(GalleryPageWork.Stage.TRANSLATION) else null)
+                                } else nextRequest(selected)
                             }
                         }, process = ::process)
                     } catch (cancel: CancellationException) {
@@ -736,7 +704,7 @@ internal class GalleryTranslationSession(
                         if (worker === runningWorker) {
                             worker = null
                             working = false
-                            if (generation == epoch && fullGallery && pendingPages().all { isPageSettled(it) } && size > 0) {
+                            if (generation == epoch && fullGallery && firstUnsettled() == null && size > 0) {
                                 TranslationTasks.completed(this@GalleryTranslationSession, size, failed)
                                 fullGallery = false
                                 serviceRequested = false
@@ -744,14 +712,16 @@ internal class GalleryTranslationSession(
                             if (ownsProvider && sourceStarted) {
                                 try { provider.stop() } finally { sourceStarted = false }
                             }
-                            if (!fullGallery && pendingPages().all { isPageSettled(it) }) serviceRequested = false
+                            if (!fullGallery && firstUnsettled() == null) serviceRequested = false
                             changed()
                         }
                     } finally {
                         turn?.let { TranslationTasks.scheduler.release(it) }
                         // Reader events can arrive after nextRequest() returned null while the
                         // engine is closing. Recheck before declaring the session idle.
-                        if (enabled && worker == null && (fullGallery || yielded.get() || pendingPages().any { !isPageSettled(it) })) startWorker()
+                        if (enabled && worker == null && (fullGallery || yielded.get() || firstUnsettled() != null)) startWorker()
+                        else if (worker == null && !readerOpen && reader == null && !fullGallery)
+                            TranslationTasks.release(this@GalleryTranslationSession)
                         else if (worker == null) retainedModels.idle()
                     }
                 }
@@ -786,10 +756,10 @@ internal class GalleryTranslationSession(
             forced.add(page); states.remove(page); sourceAttempts.remove(page)
             changed()
         }
-        if (fullGallery || pendingPages().any { !isPageSettled(it) } || size <= 0) startWorker()
+        if (fullGallery || firstUnsettled() != null || size <= 0) startWorker()
     }
 
-    // Runs only on the UI thread. Rebuilding this list drops obsolete pending work on every turn.
+    // Materialize only for callers that need the complete order, including settled pages.
     fun pendingPages(): List<Int> = pendingPageSequence().toList()
 
     private fun pendingPageSequence(): Sequence<Int> = if (!readerOpen && !fullGallery) emptySequence() else if (fullGallery)
@@ -798,25 +768,41 @@ internal class GalleryTranslationSession(
     else TranslationWindow.pages(current, size, activeOptions.ahead,
         pendingStart.takeIf { it >= 0 } ?: current).asSequence()
 
-    fun isPageSettled(page: Int): Boolean = page !in forced &&
-        (page in loadingPages || reader?.hasTranslatedPage(page) == true || states[page] in completedStates &&
-            (states[page] !in imageStates || !browsing || reader == null ||
-                if (fullGallery) page !in restorePages else page != current))
+    fun inWindow(page: Int) = if (fullGallery) page in 0 until size else page in pendingPageSequence()
+
+    private fun candidates(): Sequence<Int> {
+        if (!fullGallery || restorePages.isNotEmpty()) return pendingPageSequence()
+        val anchor = if (current in 0 until size && pendingStart >= 0) minOf(current, pendingStart) else current
+        return states.unfinished(anchor, size)
+    }
+
+    fun firstUnsettled() = candidates().firstOrNull { !isPageSettled(it) }
+
+    private fun retryPending(page: Int) = page in forced ||
+        activeRequests[page]?.let { it.force && !it.isObsolete && states[page] !in completedStates } == true
+
+    fun isPageSettled(page: Int): Boolean {
+        if (retryPending(page)) return false
+        if (page in loadingPages) return true
+        val state = states[page]
+        if (state in completedStates && (state !in imageStates || !browsing || reader == null ||
+                if (fullGallery) page !in restorePages else page != current)) return true
+        if (reader?.hasTranslatedPage(page) != true) return false
+        if (fullGallery && state == null)
+            states[page] = completedFiles[page]?.let(::imageState) ?: R.string.translation_done
+        return true
+    }
 
     private fun nextRequest(): TranslationPageRequest? = nextRequest(null)
 
     private fun nextRequest(selectedPage: Int?): TranslationPageRequest? {
         if (!enabled) return null
-        val pages = pendingPages()
-        if (fullGallery) {
-            // Adopt valid reader images so detaching the reader cannot erase completed progress.
-            pages.filter { it !in forced && states[it] == null && reader?.hasTranslatedPage(it) == true }
-                .forEach { states[it] = completedFiles[it]?.let(::imageState) ?: R.string.translation_done }
-        }
         val concurrent = activeOptions.backend == TranslationBackend.LLM_API
-        val page = pages.firstOrNull { (selectedPage == null || selectedPage == it) &&
-            pageWork.admits(GalleryPageWork.Stage.TRANSLATION, it) &&
-            (!concurrent || it !in activeRequests) && !isPageSettled(it) } ?: return null
+        val pages = if (selectedPage == null) candidates() else sequenceOf(selectedPage).filter { inWindow(it) }
+        val page = pages.firstOrNull {
+            (!concurrent || it !in activeRequests) && pageWork.admits(GalleryPageWork.Stage.TRANSLATION, it) &&
+                !isPageSettled(it)
+        } ?: return null
         val restoring = states[page] in imageStates && restorePages.remove(page)
         val request = TranslationPageRequest(page, forced.remove(page), restoring, partialRetries.remove(page))
         if (!concurrent) activeRequests.clear()
@@ -834,7 +820,7 @@ internal class GalleryTranslationSession(
     fun queuePages() = if (fullGallery) (0 until size.coerceAtLeast(0)).toList()
         else TranslationWindow.pages(current, size, activeOptions.ahead)
 
-    fun queueCompleted() = queuePages().count { it !in forced &&
+    fun queueCompleted() = if (fullGallery) states.completed else queuePages().count { !retryPending(it) &&
         (states[it] in completedStates || reader?.hasTranslatedPage(it) == true) }
 
     /** Current reader page, its lookahead, then all detached or out-of-window work. */
@@ -847,7 +833,7 @@ internal class GalleryTranslationSession(
             if (current in window && !isPageSettled(current)) return 0
             if (window.any { !isPageSettled(it) }) return 1
         }
-        return if (size > 0 && pendingPageSequence().none { !isPageSettled(it) }) 3 else 2
+        return if (size > 0 && firstUnsettled() == null) 3 else 2
     }
 
     private fun finishRequest(epoch: Int, request: TranslationPageRequest) {
@@ -892,7 +878,10 @@ internal class GalleryTranslationSession(
                                       stage: TranslationStage, fraction: Float) = withContext(Dispatchers.Main) {
         if (enabled && generation == epoch && activeRequests[request.page] === request && !request.isObsolete) {
             request.progress.update(stage, fraction)
-            if (activeRequest === request) changed()
+            if (activeRequest === request) {
+                reader?.pageProgressChanged()
+                TranslationTasks.listener?.invoke()
+            }
         }
     }
 
@@ -913,16 +902,23 @@ internal class GalleryTranslationSession(
                     resultLock.withLock {
                         // Download completion may have changed while this page was translating.
                         val sourceName = request.sourceName ?: resultSourceName(request.page)
-                        val results = resultStore(options, sourceName)
+                        val results = resultStore(options, sourceName, replacement = request.force)
                         val checkpoint = resume()
+                        // A partial retry must not replace a previously complete page with fewer regions.
+                        if (request.force && checkpoint != null &&
+                            results.existingImage(key)?.let { !TranslationResultStore.isPartial(it) } == true)
+                            return@withContext false
                         TranslationOverlay.extract(original, result.page)
                         // Hold one encoding lease even if navigation releases the reader's lease.
                         // Image.create wraps this exact Bitmap; it does not copy the full page.
                         val image = checkNotNull(Image.create(result.page))
                         check(image.obtain())
                         renderedImage = image
+                        val fitsReader = withContext(Dispatchers.Main) {
+                            result.page.width.toLong() * result.page.height <= (reader?.overlayLimit ?: Int.MAX_VALUE) / 4
+                        }
                         val previewReader = withContext(Dispatchers.Main) {
-                            if (enabled && generation == epoch && !request.isObsolete && browsing &&
+                            if (fitsReader && !request.force && enabled && generation == epoch && !request.isObsolete && browsing &&
                                 (!fullGallery || kotlin.math.abs(request.page.toLong() - current) <= activeOptions.ahead))
                                 reader?.also { it.display(request.page, image) }
                             else null
@@ -940,18 +936,19 @@ internal class GalleryTranslationSession(
                                     completedNames[request.page] = sourceName
                                 }
                             }
-                            check(display(epoch, request.page, output, key, results.persists, image, previewReader)) {
+                            check(display(epoch, request.page, output, key, results.persists, image.takeIf { fitsReader }, previewReader)) {
                                 "Cannot display translated page"
                             }
                         }
-                        results.prune()
+                        if (!results.persists) results.prune()
                     }
                     true
                 }
                 is PageResult.Skipped -> {
                     resultLock.withLock {
                         val sourceName = request.sourceName ?: resultSourceName(request.page)
-                        val results = resultStore(options, sourceName)
+                        val results = resultStore(options, sourceName, replacement = request.force)
+                        if (request.force && results.existingImage(key) != null) return@withContext false
                         results.recordSkipped(key)
                         withContext(Dispatchers.Main) {
                             if (enabled && generation == epoch && !request.isObsolete) {
@@ -976,18 +973,32 @@ internal class GalleryTranslationSession(
         }
     }
 
-    private suspend fun display(epoch: Int, page: Int, file: UniFile, key: String, persistent: Boolean,
-                                rendered: Image? = null, previewReader: Reader? = null): Boolean {
-        // Background work saves files only; never accumulate gallery bitmaps in memory.
-        val needsImage = withContext(Dispatchers.Main) {
-            browsing && reader != null && (!fullGallery ||
-                kotlin.math.abs(page.toLong() - current) <= activeOptions.ahead)
+    private suspend fun restoreAfterFailedRetry(epoch: Int, request: TranslationPageRequest, options: TranslationOptions) {
+        val page = request.page
+        val name = request.sourceName ?: return
+        val failure = withContext(Dispatchers.Main) { states[page] }
+        if (failure != R.string.translation_failed && failure != R.string.translation_models_required) return
+        resultLock.withLock {
+            val store = resultStore(options, name)
+            val hit = store.findSavedResult() ?: return@withLock
+            val file = hit.image ?: return@withLock
+            display(epoch, page, file, hit.key, store.persists, state = failure)
         }
+    }
+
+    private suspend fun display(epoch: Int, page: Int, file: UniFile, key: String, persistent: Boolean,
+                                rendered: Image? = null, previewReader: Reader? = null, state: Int? = null): Boolean {
+        // Background work saves files only; never accumulate gallery bitmaps in memory.
+        val imageLimit = withContext(Dispatchers.Main) {
+            reader?.overlayLimit?.takeIf { browsing && (!fullGallery ||
+                kotlin.math.abs(page.toLong() - current) <= activeOptions.ahead) }
+        }
+        val needsImage = imageLimit != null
         var bitmap: Bitmap? = null
         var transferred = false
         try {
             if (needsImage && rendered == null) imageReads.run {
-                bitmap = file.openInputStream().use { BitmapFactory.decodeStream(it) }
+                bitmap = TranslationOverlay.decode(file, checkNotNull(imageLimit))
             }
             if (needsImage && rendered == null && bitmap == null) return false
             return withContext(Dispatchers.Main) {
@@ -1003,7 +1014,7 @@ internal class GalleryTranslationSession(
                 completedFiles[page] = file
                 completedKeys[page] = key
                 if (persistent) retainedKeys.add(key)
-                states[page] = imageState(file)
+                states[page] = state ?: imageState(file)
                 restorePages.remove(page)
                 restoreReaderResults()
                 changed()
@@ -1107,7 +1118,7 @@ internal class GalleryTranslationSession(
                             // Assign inside IO: cancellation must not discard an owned bitmap
                             // while returning from withContext before the finally can recycle it.
                             imageReads.run {
-                                bitmap = if (file.isFile) file.openInputStream().use { BitmapFactory.decodeStream(it) } else null
+                                bitmap = if (file.isFile) TranslationOverlay.decode(file, observer.overlayLimit) else null
                                 if (bitmap != null) TranslationResultStore.touch(file)
                             }
                         }
@@ -1196,10 +1207,14 @@ internal class GalleryTranslationSession(
         private fun imageState(file: UniFile) = if (TranslationResultStore.isPartial(file)) R.string.translation_partial else R.string.translation_done
         val completedStates = setOf(R.string.translation_done, R.string.translation_failed,
             R.string.translation_partial, R.string.translation_models_required, R.string.translation_no_text, R.string.translation_animation)
-        internal fun decodeBounded(file: File, backend: TranslationBackend = TranslationBackend.NATIVE_LLM): Bitmap {
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, options)
-            require(options.outWidth > 0 && options.outHeight > 0)
+        private fun imageBounds(file: File) = BitmapFactory.Options().apply {
+            inJustDecodeBounds = true
+            BitmapFactory.decodeFile(file.absolutePath, this)
+            require(outWidth > 0 && outHeight > 0)
+        }
+
+        internal fun decodeBounded(file: File, backend: TranslationBackend = TranslationBackend.NATIVE_LLM,
+                                   options: BitmapFactory.Options = imageBounds(file)): Bitmap {
             options.inJustDecodeBounds = false
             options.inPreferredConfig = Bitmap.Config.ARGB_8888
             options.inSampleSize = 1

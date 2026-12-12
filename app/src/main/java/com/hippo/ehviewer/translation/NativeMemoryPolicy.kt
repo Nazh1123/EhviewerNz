@@ -7,6 +7,17 @@ import android.content.Context
 internal class NativeMemoryPolicy(context: Context) {
     private val manager = context.getSystemService(ActivityManager::class.java)
 
+    fun apiImageBudget(): Long {
+        val manager = manager ?: return 0L
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        if (manager.isLowRamDevice || info.lowMemory) return 0L
+        val heap = Runtime.getRuntime()
+        val headroom = heap.maxMemory() - (heap.totalMemory() - heap.freeMemory())
+        return minOf(384 * MIB, (info.availMem - info.threshold).coerceAtLeast(0) / 5,
+            headroom.coerceAtLeast(0) * 2)
+    }
+
     fun canRetain(): Boolean {
         val manager = manager ?: return false
         val info = ActivityManager.MemoryInfo()

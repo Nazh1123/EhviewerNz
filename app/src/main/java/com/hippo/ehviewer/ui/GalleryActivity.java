@@ -189,9 +189,13 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
     public static final String KEY_PARENT_PREVIEW_TOKEN = "parent_preview_token";
     private static final String KEY_RANGE_SOURCE_PAGE = "range_source_page";
     private boolean mRangeReaderMode;
+    private boolean mResumeTranslation;
+    private boolean mResumeSuperResolution;
     private static final String KEY_UPDATE_SOURCE_PAGE = "update_source_page";
     private static final String KEY_READER_UPDATE_RECORD_GID = "reader_update_record_gid";
     private static final String KEY_READER_UPDATE_RECORD_TIME = "reader_update_record_time";
+    private static final String KEY_RESUME_SUPER_RESOLUTION = "resume_super_resolution";
+    private static final String KEY_RESUME_TRANSLATION = "resume_translation";
     private static final String KEY_READER_MODE_SWITCH = "reader_mode_switch";
     private long mUpdateRecordGid;
     private long mUpdateRecordTime;
@@ -776,6 +780,9 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
                 mAnimatedWebpGallerySpeed);
         if (mPendingReaderModeSwitch != null) {
             outState.putParcelable(KEY_READER_MODE_SWITCH, mPendingReaderModeSwitch);
+            outState.putBoolean(KEY_RESUME_SUPER_RESOLUTION, mSuperResolutionController != null
+                    && mSuperResolutionController.isAutomaticReading());
+            outState.putBoolean(KEY_RESUME_TRANSLATION, mTranslationController != null && mTranslationController.isTranslating());
         }
     }
 
@@ -786,6 +793,8 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             Intent modeSwitch = savedInstanceState.getParcelable(KEY_READER_MODE_SWITCH);
             if (modeSwitch != null) {
                 setIntent(modeSwitch);
+                mResumeSuperResolution = savedInstanceState.getBoolean(KEY_RESUME_SUPER_RESOLUTION);
+                mResumeTranslation = savedInstanceState.getBoolean(KEY_RESUME_TRANSLATION);
                 mAnimatedWebpGalleryPlaying = savedInstanceState.getBoolean(
                         KEY_ANIMATED_WEBP_GALLERY_PLAYING, true);
                 mAnimatedWebpGallerySpeed = savedInstanceState.getFloat(
@@ -1049,7 +1058,15 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
         mSize = mGalleryProvider.size();
         mCurrentIndex = startPage;
         if (mTranslationController != null) mTranslationController.onPageChanged(startPage);
+        if (mResumeTranslation && mTranslationController != null) {
+            mResumeTranslation = false;
+            mTranslationController.resumeTranslation();
+        }
         if (mSuperResolutionController != null) mSuperResolutionController.onPageChanged(startPage);
+        if (mResumeSuperResolution && mSuperResolutionController != null) {
+            mResumeSuperResolution = false;
+            mSuperResolutionController.resumeAutomaticReading();
+        }
         if (mExistingResults != null) mExistingResults.onPageChanged(startPage);
         if (mOriginalController != null) mOriginalController.onPageChanged(startPage);
         if (mGalleryView != null) {
@@ -1187,7 +1204,7 @@ public class GalleryActivity extends EhActivity implements SeekBar.OnSeekBarChan
             mCacheFileName = null;
         }
         mImageSaveToCallback = null;
-        closeReaderControllers(isFinishing());
+        closeReaderControllers(isFinishing() || mPendingReaderModeSwitch != null);
         mImageFileExecutor.shutdownNow();
         mAnimatedWebpLifecycleResumed = false;
         mAnimatedWebpLifecycleGeneration++;
