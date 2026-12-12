@@ -101,6 +101,7 @@ public class DirGalleryProvider extends GalleryProvider2 implements Runnable {
     protected boolean hasChangedImageFile(int index, UniFile previous, UniFile current) {
         return !sameFile(previous, current);
     }
+    @Nullable protected UniFile resolveMissingSource(int index) { return null; }
     protected void onMissingFile(int index) { notifyPageWait(index); }
 
     @Override
@@ -232,6 +233,7 @@ public class DirGalleryProvider extends GalleryProvider2 implements Runnable {
             return false;
         }
         UniFile source = fileList[index];
+        if (source == null) source = resolveMissingSource(index);
         if (source == null) return false;
         if (source.getUri().equals(file.getUri())) return true;
         try (InputStream input = source.openInputStream();

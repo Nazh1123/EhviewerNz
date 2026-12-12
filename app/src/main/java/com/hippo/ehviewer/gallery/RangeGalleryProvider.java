@@ -103,6 +103,15 @@ public final class RangeGalleryProvider extends DirGalleryProvider {
         return imageFiles;
     }
 
+    @Override protected UniFile resolveMissingSource(int index) {
+        // A processing copy uses fixed positions and has no download listener.
+        int[] pages = sourcePages;
+        if (watch || index < 0 || index >= pages.length) return null;
+        if (directory == null) directory = SpiderDen.getExistingGalleryDownloadDir(gallery);
+        UniFile file = directory != null ? SpiderDen.findImageFile(directory, pages[index]) : null;
+        return file != null && SpiderDen.isReadableImage(file) ? file : null;
+    }
+
     private void refreshImageFile(UniFile[] files, int index, boolean downloaded) {
         UniFile file = directory != null ? SpiderDen.findImageFile(directory, sourcePages[index]) : null;
         if (file != null && !SpiderDen.isReadableImage(file)) file = null;

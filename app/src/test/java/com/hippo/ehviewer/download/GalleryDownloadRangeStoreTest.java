@@ -153,6 +153,27 @@ public class GalleryDownloadRangeStoreTest {
         assertNull(DownloadReadingProgress.resolve(gallery.gid, null));
     }
 
+    @Test public void processingCopyRechecksOnlyTheMissingSourceSlot() throws Exception {
+        store.apply(gallery, GalleryPageRange.parse("10,20,30", 30));
+        SpiderDen.findImageFile(directory, 19).delete();
+        RangeGalleryProvider worker = (RangeGalleryProvider) new RangeGalleryProvider(context, gallery, 19)
+                .createTranslationProvider(context);
+        UniFile output = UniFile.fromFile(folder.newFile());
+        Thread decoder = new Thread(worker);
+        try {
+            decoder.start();
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (worker.size() < 0 && System.nanoTime() < end) Thread.sleep(5);
+            assertEquals(3, worker.size());
+            assertFalse(worker.save(1, output));
+            image(19);
+            imageLookups.clear();
+            assertTrue(worker.save(1, output));
+            assertEquals(java.util.List.of(19), java.util.List.copyOf(imageLookups));
+            assertEquals(png.length, output.length());
+        } finally { decoder.interrupt(); decoder.join(5000); }
+    }
+
     @Test public void completedRangePagePublishesOnlyItsFixedSlot() throws Exception {
         store.apply(gallery, GalleryPageRange.parse("10,20,30", 30));
         SpiderDen.findImageFile(directory, 19).delete();
