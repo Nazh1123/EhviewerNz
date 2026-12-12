@@ -135,7 +135,8 @@ public final class SubscriptionDisplaySnapshot {
         return result;
     }
 
-    Set<Long> capturedUnreadGids() { return capturedUnread; }
+    /** All captured IDs, including results still buffered behind the frozen first batch. */
+    public Set<Long> capturedUnreadGids() { return capturedUnread; }
 
     public boolean isFresh() {
         long age = SystemClock.elapsedRealtime() - freshnessRealtime;

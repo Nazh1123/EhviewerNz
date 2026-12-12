@@ -459,6 +459,7 @@ public class GalleryListScene extends BaseScene
     private final Set<Long> mSubscriptionNewGids = new HashSet<>();
     private SeenGalleryHistory.Search mSeenSearch;
     private SearchUpdateSession mEhSearchSession;
+    private boolean mHistoryContinuation;
     private CompletableFuture<GalleryHistory> mPendingGalleryHistory;
     private int mGalleryHistoryGeneration;
     private final Handler mHistoryHandler = new Handler(Looper.getMainLooper());
@@ -468,7 +469,7 @@ public class GalleryListScene extends BaseScene
     };
 
     private record GalleryHistory(String scope, SeenGalleryHistory.Search search,
-                                  SearchUpdateSession subscription, Set<Long> unread) {
+                                  SearchUpdateSession subscription, Set<Long> unread, boolean continuation) {
         boolean tracksPages() { return search != null || subscription != null; }
     }
 
@@ -3851,6 +3852,10 @@ public class GalleryListScene extends BaseScene
     }
 
     private void startGalleryHistory(boolean captureUnread) {
+        startGalleryHistory(captureUnread, false);
+    }
+
+    private void startGalleryHistory(boolean captureUnread, boolean continuation) {
         mGalleryHistoryGeneration++;
         mPendingGalleryHistory = null;
         ListUrlBuilder builder = mUrlBuilder.clone();
@@ -3865,7 +3870,7 @@ public class GalleryListScene extends BaseScene
             SearchUpdateSession session = websiteSubscription
                     ? new SearchUpdateSession(builder, null, true, scope) : null;
             Set<Long> unread = manager == null ? Set.of() : manager.loadUnreadGalleryGids(scope, mode);
-            return new GalleryHistory(scope, search, session, unread);
+            return new GalleryHistory(scope, search, session, unread, continuation);
         }, EhApplication.getSearchHistoryExecutor());
     }
 
@@ -3881,8 +3886,8 @@ public class GalleryListScene extends BaseScene
         boolean websiteSubscription = mUrlBuilder.getMode() == ListUrlBuilder.MODE_SUBSCRIPTION;
         if (mPendingGalleryHistory == null && ((ordinarySearch && mSeenSearch != null && mSeenSearch.session() == null)
                 || (websiteSubscription && mEhSearchSession == null))) {
-            // A restored list has its display boundary, but no live browsing session yet.
-            startGalleryHistory(false);
+            // A resumed cursor never saw the new head that may have arrived since saving.
+            startGalleryHistory(false, true);
         }
         CompletableFuture<GalleryHistory> loading = mPendingGalleryHistory;
         CompletableFuture<GalleryHistory> history = loading;
@@ -3894,7 +3899,8 @@ public class GalleryListScene extends BaseScene
                 display.accept(Set.of());
                 return;
             }
-            history = CompletableFuture.completedFuture(new GalleryHistory(session.scope(), search, subscription, Set.of()));
+            history = CompletableFuture.completedFuture(new GalleryHistory(
+                    session.scope(), search, subscription, Set.of(), mHistoryContinuation));
         }
 
         int generation = mGalleryHistoryGeneration;
@@ -3924,6 +3930,7 @@ public class GalleryListScene extends BaseScene
                 mPendingGalleryHistory = null;
                 mSeenSearch = state.search();
                 mEhSearchSession = state.subscription();
+                mHistoryContinuation = state.continuation();
                 mSubscriptionPendingUnread.addAll(state.unread());
             }
             display.accept(prepared.confirmed());
@@ -3939,7 +3946,7 @@ public class GalleryListScene extends BaseScene
         if (mSeenSearch == null || mSeenSearch.session() == null
                 || !Settings.getShowViewedGalleries() && !mSeenSearch.subscribed()) return false;
         mSeenSearch.session().observe(result, hasMore, confirmed);
-        saveGalleryBrowsing(SeenGalleryHistory.captureSave(mSeenSearch));
+        saveGalleryBrowsing(SeenGalleryHistory.captureSave(mSeenSearch, mHistoryContinuation));
         return true;
     }
 
@@ -3998,11 +4005,12 @@ public class GalleryListScene extends BaseScene
                 if (mEhSearchSession != null) {
                     mEhSearchSession.observe(result, hasMoreResults, confirmed);
                     mSubscriptionNewGids.addAll(mEhSearchSession.displayNewGids());
-                    Runnable save = mEhSearchSession.captureBrowsingCommit();
+                    boolean continuation = mHistoryContinuation;
+                    Runnable save = mEhSearchSession.captureBrowsingCommit(continuation);
                     String scope = mEhSearchSession.scope();
                     saveGalleryBrowsing(() -> {
                         save.run();
-                        if (scope.equals(SubscriptionSearchContext.key())) {
+                        if (!continuation && scope.equals(SubscriptionSearchContext.key())) {
                             try (SearchUpdateStore store = SearchUpdateStore.open()) {
                                 store.acknowledgeLegacy(scope, "eh");
                             }

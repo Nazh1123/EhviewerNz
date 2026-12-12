@@ -124,11 +124,11 @@ final class BookmarkSubscriptionCoordinator {
             builder.setPageIndex(0);
         }
 
-        void startHistory(String scope) {
+        void startHistory(String scope, SearchUpdateSession.ActiveBookmarks activeBookmarks) {
             if (history != null) return;
             ListUrlBuilder requestBuilder = builder.clone();
             history = CompletableFuture.supplyAsync(
-                    () -> new SearchUpdateSession(requestBuilder, plan, true, scope),
+                    () -> new SearchUpdateSession(requestBuilder, plan, true, scope, activeBookmarks),
                     EhApplication.getSearchHistoryExecutor());
         }
 
@@ -154,6 +154,7 @@ final class BookmarkSubscriptionCoordinator {
     private final ArrayList<Source> mSources = new ArrayList<>();
     private final ArrayDeque<PendingRequest> mRequestQueue = new ArrayDeque<>();
     private final Set<Long> mEmittedGids = new HashSet<>();
+    private SearchUpdateSession.ActiveBookmarks mActiveBookmarks = new SearchUpdateSession.ActiveBookmarks();
     private final Set<Long> mSessionNewGids = new HashSet<>();
     private final Map<Long, LinkedHashSet<QuickSearch>> mMatchingQuickSearches =
             new HashMap<>();
@@ -359,7 +360,7 @@ final class BookmarkSubscriptionCoordinator {
             mRestoredSnapshot = snapshot;
             mCacheContext = snapshot.contextKey;
             mReusedResultCompletedTimeMillis = snapshot.completedTimeMillis;
-            mSessionNewGids.addAll(snapshot.unreadGids());
+            mSessionNewGids.addAll(snapshot.capturedUnreadGids());
             for (GalleryInfo gallery : snapshot.galleries) mEmittedGids.add(gallery.gid);
             mListener.onBookmarkSubscriptionBatch(taskId,
                     SubscriptionGallerySnapshot.copy(com.hippo.ehviewer.Settings.getShowViewedGalleries()
@@ -536,6 +537,7 @@ final class BookmarkSubscriptionCoordinator {
         mPendingBatch.clear();
         mEmittedGids.clear();
         mSessionNewGids.clear();
+        mActiveBookmarks = new SearchUpdateSession.ActiveBookmarks();
         mMatchingQuickSearches.clear();
         mLatestEhState = GallerySeenState.empty();
         mLatestBookmarkState = GallerySeenState.empty();
@@ -674,7 +676,7 @@ final class BookmarkSubscriptionCoordinator {
                                 source.plan != null && source.plan.isMergedUploaderSearch(),
                                 sourceRatingMinimum(source));
             }
-            source.startHistory(mCacheContext);
+            source.startHistory(mCacheContext, mActiveBookmarks);
             source.request = request;
             mClient.execute(request);
         }
@@ -725,7 +727,7 @@ final class BookmarkSubscriptionCoordinator {
     private void withSourceHistory(Source source, GalleryListParser.Result page, Consumer<Set<Long>> accept) {
         int generation = mGeneration;
         String scope = mCacheContext;
-        source.startHistory(scope);
+        source.startHistory(scope, mActiveBookmarks);
         source.history.thenCombine(
                 CompletableFuture.supplyAsync(() -> SearchUpdateSession.loadPageConfirmations(scope, page),
                         EhApplication.getSearchHistoryExecutor()), SourceHistory::new)

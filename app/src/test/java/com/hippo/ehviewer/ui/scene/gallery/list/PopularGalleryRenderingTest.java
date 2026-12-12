@@ -776,6 +776,18 @@ public class PopularGalleryRenderingTest {
                 com.hippo.ehviewer.client.SeenGalleryHistory.open(acceptedSearch).baseline().minute());
     }
 
+    @Test public void bookmarkEditsCoalesceHistoryCleanupInBackground() {
+        List<Runnable> historyJobs = new ArrayList<>();
+        historyExecutor = historyJobs::add;
+        com.hippo.ehviewer.client.SeenGalleryHistory.scheduleBookmarkTrim();
+        com.hippo.ehviewer.client.SeenGalleryHistory.scheduleBookmarkTrim();
+        assertEquals(1, historyJobs.size());
+        historyJobs.remove(0).run();
+        com.hippo.ehviewer.client.SeenGalleryHistory.scheduleBookmarkTrim();
+        assertEquals(1, historyJobs.size());
+        historyJobs.remove(0).run();
+    }
+
     @Test public void historyForAReplacedSearchCannotPublishOrAcknowledgeItsPage() {
         Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);
         builder.setMode(ListUrlBuilder.MODE_NORMAL);
@@ -842,6 +854,57 @@ public class PopularGalleryRenderingTest {
         ReflectionHelpers.callInstanceMethod(scene, "onGetGalleryListSuccess",
                 ClassParameter.from(GalleryListParser.Result.class, page),
                 ClassParameter.from(int.class, ReflectionHelpers.getField(helper, "mCurrentTaskId")));
+    }
+
+    @Test public void restoredSubscribedSearchPaginationCannotClearANewerUpdate() {
+        builder.setMode(ListUrlBuilder.MODE_NORMAL);
+        builder.setKeyword("restored");
+        QuickSearch bookmark = builder.toQuickSearch();
+        bookmark.subscribed = true;
+        bookmarks.add(bookmark);
+        assertRestoredPagePreservesUpdates();
+    }
+
+    @Test public void restoredEhSubscriptionPaginationCannotClearANewerUpdate() {
+        builder.setMode(ListUrlBuilder.MODE_SUBSCRIPTION);
+        assertRestoredPagePreservesUpdates();
+    }
+
+    private void assertRestoredPagePreservesUpdates() {
+        Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);
+        helper.refresh();
+        deliverSubscriptionPage(true, 100, 90);
+        assertEquals(List.of(100L, 90L), ids(helper.getData()));
+        Bundle saved = new Bundle();
+        scene.onSaveInstanceState(saved);
+        ReflectionHelpers.setField(scene, "mSeenSearch", null);
+        ReflectionHelpers.setField(scene, "mEhSearchSession", null);
+        try (SearchUpdateStore store = SearchUpdateStore.open()) {
+            String key = SearchUpdateStore.queryKey(builder);
+            String scope = SubscriptionSearchContext.key();
+            var check = new SearchUpdateStore.Pass(store.read(scope, key));
+            var fresh = galleries(200, 100, 90, 80, 70);
+            check.observe(fresh, fresh, fresh.get(4).posted, false);
+            store.commit(check, false);
+            var before = store.read(scope, key);
+            assertEquals(java.util.Set.of(200L), before.unread());
+            ReflectionHelpers.callInstanceMethod(scene, "onRestore", ClassParameter.from(Bundle.class, saved));
+            builder = ReflectionHelpers.getField(scene, "mUrlBuilder");
+            ReflectionHelpers.callInstanceMethod(adapter, "onSourceDataSetChanged");
+            assertTrue(helper.requestNextPage());
+            deliverSubscriptionPage(true, 80);
+            assertTrue(helper.requestNextPage());
+            deliverSubscriptionPage(false, 70);
+            assertEquals(List.of(100L, 90L, 80L, 70L), ids(helper.getData()));
+            var after = store.read(scope, key);
+            assertEquals(before.unread(), after.unread());
+            assertEquals(before.checked, after.checked);
+            assertEquals(before.viewed, after.viewed);
+            assertEquals(before.floor, after.floor);
+            refresh(200, 100, 90);
+            assertEquals(Arrays.asList(200L, null, 100L, 90L), visibleIds());
+            assertTrue(store.read(scope, key).unread().isEmpty());
+        }
     }
 
     @Test public void viewedSearchUsesPreviousMaximumAndPaginationKeepsTheBoundary() {

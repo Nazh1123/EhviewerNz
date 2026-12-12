@@ -1195,6 +1195,38 @@ public class SubscriptionCheckReuseTest {
         assertEquals(1, requests.size()); coordinator.cancel();
     }
 
+    @Test public void restoredBookmarkBufferKeepsCapturedUnreadBeyondFirstBatch() throws Exception {
+        Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);
+        Settings.putBoolean(Settings.KEY_AUTO_SUBSCRIPTION_UPDATES_EH, false);
+        enableBookmark();
+        enableBookmark();
+        bookmarks.get(1).keyword = "second";
+        start(true);
+        succeed(0, page(100, null));
+        succeed(1, page(100, null));
+        start(true);
+        succeed(2, page(200, null));
+        succeed(3, page(150, null));
+        int mode = ListUrlBuilder.MODE_BOOKMARK_SUBSCRIPTION;
+        assertEquals(Set.of(200L, 150L), manager.getUnreadGalleryGids(mode));
+        flushResultWrites();
+        manager = new SubscriptionUpdateManager(RuntimeEnvironment.getApplication());
+        var saved = manager.getReusableCheckResult(mode);
+        var snapshot = saved.displaySnapshot(mode);
+        assertEquals(Set.of(200L), snapshot.unreadGids());
+        var shown = new ArrayList<List<Long>>();
+        var coordinator = recordingCoordinator(shown);
+        coordinator.refresh(1, List.of(), false, saved);
+        manager.acknowledgeSnapshot(snapshot);
+        assertTrue(manager.getUnreadGalleryGids(mode).isEmpty());
+        coordinator.loadMore(2, 0);
+        assertEquals(List.of(List.of(200L), List.of(150L)), shown);
+        assertTrue(coordinator.isNewGallery(page(150, null).galleryInfoList.get(0)));
+        assertEquals(Set.of(200L), snapshot.unreadGids());
+        assertEquals(4, requests.size());
+        coordinator.cancel();
+    }
+
     @Test public void reopeningAndPagingAnOlderSnapshotPreserveLaterUnreadResults() throws Exception {
         enableBookmark();
         seedEh(page(100, null).galleryInfoList);

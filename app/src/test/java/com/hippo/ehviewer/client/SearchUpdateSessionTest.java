@@ -26,12 +26,14 @@ import static com.hippo.ehviewer.client.GallerySeenStateTest.gallery;
 public class SearchUpdateSessionTest {
     private static final List<QuickSearch> bookmarks=new ArrayList<>();
     private static String scope;
+    private static int subscribedReads, revision;
     private QuickSearch a,b;
     @Before public void setUp() {
         Settings.initialize(RuntimeEnvironment.getApplication());
         SearchUpdateStore.deleteDatabase(RuntimeEnvironment.getApplication());
         SearchUpdateStore.initialize(RuntimeEnvironment.getApplication());
         bookmarks.clear();scope="account/site";
+        subscribedReads = revision = 0;
         a=bookmark("uploader:alice");b=bookmark("uploader:bob");
         seed(a);seed(b);
     }
@@ -76,6 +78,41 @@ public class SearchUpdateSessionTest {
             assertTrue(store.read(scope,key(a)).unread().isEmpty());
         }
     }
+    @Test public void oneRoundSharesActiveKeysUntilABookmarkChanges() {
+        var active = new SearchUpdateSession.ActiveBookmarks();
+        var planA = BookmarkSubscriptionPlanner.planExact(List.of(a)).get(0);
+        var planB = BookmarkSubscriptionPlanner.planExact(List.of(b)).get(0);
+        var first = new SearchUpdateSession(planA.createBuilder(), planA, true, scope, active);
+        var second = new SearchUpdateSession(planB.createBuilder(), planB, true, scope, active);
+        first.observe(result(item(110,110,"alice")), false);
+        second.observe(result(item(120,120,"bob")), false);
+        first.commit(false);
+        second.commit(false);
+        assertEquals(1, subscribedReads);
+        b.subscribed = false;
+        revision++;
+        second.captureBrowsingCommit().run();
+        assertEquals(2, subscribedReads);
+        try (var store = SearchUpdateStore.open()) {
+            assertEquals(Set.of(120L), store.read(scope,key(b)).unread());
+        }
+    }
+
+    @Test public void mergedAttributionDeduplicatesOwnersAndUsesEnrichedDisplayMetadata() {
+        bookmark("uploader:alice");
+        SearchUpdateSession session = merged();
+        var raw = item(115,115,null);
+        var page = result(raw, item(100,100,"bob"));
+        page.galleryInfoList = List.of(item(115,115,"alice"));
+        session.observe(page, false);
+        session.commit(false);
+        try (var store = SearchUpdateStore.open()) {
+            assertEquals(Set.of(115L), store.read(scope,key(a)).unread());
+            assertTrue(store.read(scope,key(b)).unread().isEmpty());
+            assertEquals(2, store.read(scope,key(a)).version);
+        }
+    }
+
     @Test public void editedOrUnsubscribedConditionCannotCommitAnInFlightOldDefinition() {
         String oldKey=key(a);SearchUpdateSession s=merged();
         s.observe(result(item(110,110,"alice"),item(95,95,"bob"),item(90,90,"bob")),false);
@@ -154,6 +191,10 @@ public class SearchUpdateSessionTest {
         @Implementation protected static String key(){return scope;}
     }
     @Implements(EhDB.class) public static class DbShadow {
-        @Implementation protected static List<QuickSearch> getSubscribedQuickSearch(){return bookmarks.stream().filter(q->q.subscribed).toList();}
+        @Implementation protected static long getQuickSearchRevision() { return revision; }
+        @Implementation protected static List<QuickSearch> getSubscribedQuickSearch() {
+            subscribedReads++;
+            return bookmarks.stream().filter(q -> q.subscribed).toList();
+        }
     }
 }

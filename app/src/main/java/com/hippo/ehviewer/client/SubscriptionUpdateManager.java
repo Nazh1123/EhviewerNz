@@ -878,10 +878,11 @@ public final class SubscriptionUpdateManager {
                 android.util.Log.w("SubscriptionResults", "Unable to plan bookmark checks", error);
             }
         }
+        var activeBookmarks = new SearchUpdateSession.ActiveBookmarks();
         for (Source source : sources) {
             if (generation != mGeneration) return;
             try {
-                source.session = new SearchUpdateSession(source.builder, source.plan, true, scope);
+                source.session = new SearchUpdateSession(source.builder, source.plan, true, scope, activeBookmarks);
             } catch (RuntimeException error) {
                 android.util.Log.w("SubscriptionResults", "Unable to read subscription checkpoint", error);
             }

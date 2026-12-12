@@ -8,6 +8,7 @@ import com.hippo.ehviewer.dao.QuickSearch;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,28 @@ public final class SearchUpdateSession {
     private final Map<String, SearchUpdateStore.Pass> passes = new LinkedHashMap<>();
     private final Map<QuickSearch, String> owners = new LinkedHashMap<>();
     private final boolean subscription;
+    private final ActiveBookmarks activeBookmarks;
+
+    /** Shared by sources of one check or list. Revalidate after edits, including mid-check removals. */
+    public static final class ActiveBookmarks {
+        private long revision = -1;
+        private Set<String> keys;
+
+        synchronized Set<String> keys() {
+            long current = EhDB.getQuickSearchRevision();
+            if (keys == null || current != revision) {
+                Set<String> updated = new HashSet<>();
+                for (QuickSearch bookmark : EhDB.getSubscribedQuickSearch()) {
+                    ListUrlBuilder builder = new ListUrlBuilder();
+                    builder.set(bookmark);
+                    updated.add(SearchUpdateStore.queryKey(builder));
+                }
+                keys = Set.copyOf(updated);
+                revision = current;
+            }
+            return keys;
+        }
+    }
 
     /** An empty child's unbounded historical frontier must not force a populated union to EOF. */
     public static List<BookmarkSubscriptionPlanner.Source> plan(List<QuickSearch> bookmarks) {
@@ -55,7 +78,13 @@ public final class SearchUpdateSession {
 
     public SearchUpdateSession(ListUrlBuilder builder, BookmarkSubscriptionPlanner.Source plan,
                                boolean subscription, String scope) {
+        this(builder, plan, subscription, scope, new ActiveBookmarks());
+    }
+
+    public SearchUpdateSession(ListUrlBuilder builder, BookmarkSubscriptionPlanner.Source plan,
+                               boolean subscription, String scope, ActiveBookmarks activeBookmarks) {
         this.scope = scope;
+        this.activeBookmarks = activeBookmarks;
         this.plan = plan;
         this.subscription = subscription;
         try (SearchUpdateStore store = SearchUpdateStore.open()) {
@@ -75,6 +104,7 @@ public final class SearchUpdateSession {
         scope = baseline.context;
         plan = null;
         subscription = false;
+        activeBookmarks = null;
         passes.put(baseline.query, new SearchUpdateStore.Pass(baseline));
     }
 
@@ -92,23 +122,55 @@ public final class SearchUpdateSession {
         }
     }
 
+    private static final class QueryPage {
+        final List<GalleryInfo> raw = new ArrayList<>(), qualified = new ArrayList<>();
+        final Set<Long> confirmed = new HashSet<>();
+    }
+
     public void observe(GalleryListParser.Result result, boolean hasMore, Set<Long> confirmed) {
         List<GalleryInfo> raw = rawGalleries(result);
         List<GalleryInfo> qualified = qualifiedGalleries(result);
-        for (Map.Entry<String, SearchUpdateStore.Pass> entry : passes.entrySet()) {
-            List<GalleryInfo> ownRaw = new ArrayList<>(), ownQualified = new ArrayList<>();
-            Set<Long> ownConfirmed = new HashSet<>();
-            for (GalleryInfo gallery : raw) if (matches(entry.getKey(), gallery)) {
-                ownRaw.add(identity(result, gallery));
-                if (confirmed.contains(gallery.gid)) ownConfirmed.add(gallery.gid);
+        String tail = result.rawTailPosted;
+        if (tail == null && !raw.isEmpty()) tail = raw.get(raw.size() - 1).posted;
+
+        if (plan == null || !plan.isCombined() && passes.size() == 1) {
+            List<GalleryInfo> all = new ArrayList<>(raw.size()), visible = new ArrayList<>(qualified.size());
+            for (GalleryInfo gallery : raw) all.add(identity(result, gallery));
+            for (GalleryInfo gallery : qualified) visible.add(identity(result, gallery));
+            passes.values().iterator().next().observe(all, visible, tail, hasMore, confirmed);
+            return;
+        }
+        Map<String, QueryPage> pages = new LinkedHashMap<>();
+        for (String key : passes.keySet()) pages.put(key, new QueryPage());
+        // A filtered row can be a different object with enriched uploader/category information.
+        // Reuse attribution only for the same object, never just for a matching GID.
+        Map<GalleryInfo, Set<QueryPage>> matches = new IdentityHashMap<>();
+        distribute(result, raw, false, confirmed, pages, matches);
+        distribute(result, qualified, true, confirmed, pages, matches);
+        for (var entry : pages.entrySet()) {
+            QueryPage page = entry.getValue();
+            // Even an empty child advances through the shared source's publication window.
+            passes.get(entry.getKey()).observe(page.raw, page.qualified, tail, hasMore, page.confirmed);
+        }
+    }
+
+    private void distribute(GalleryListParser.Result result, List<GalleryInfo> galleries, boolean qualified,
+                            Set<Long> confirmed, Map<String, QueryPage> pages,
+                            Map<GalleryInfo, Set<QueryPage>> matches) {
+        for (GalleryInfo gallery : galleries) {
+            Set<QueryPage> targets = matches.computeIfAbsent(gallery, row -> {
+                Set<QueryPage> unique = new HashSet<>();
+                for (QuickSearch bookmark : plan.matchingGalleryBookmarks(row)) {
+                    unique.add(pages.get(owners.get(bookmark)));
+                }
+                return unique;
+            });
+            if (targets.isEmpty()) continue;
+            GalleryInfo value = identity(result, gallery);
+            for (QueryPage page : targets) {
+                (qualified ? page.qualified : page.raw).add(value);
+                if (confirmed.contains(gallery.gid)) page.confirmed.add(gallery.gid);
             }
-            for (GalleryInfo gallery : qualified) if (matches(entry.getKey(), gallery)) {
-                ownQualified.add(identity(result, gallery));
-                if (confirmed.contains(gallery.gid)) ownConfirmed.add(gallery.gid);
-            }
-            String tail = result.rawTailPosted;
-            if (tail == null && !raw.isEmpty()) tail = raw.get(raw.size() - 1).posted;
-            entry.getValue().observe(ownRaw, ownQualified, tail, hasMore, ownConfirmed);
         }
     }
 
@@ -126,14 +188,6 @@ public final class SearchUpdateSession {
         identity.gid = gallery.gid;
         identity.posted = page.rawPublicationTimes.getOrDefault(gallery.gid, gallery.posted);
         return identity;
-    }
-
-    private boolean matches(String key, GalleryInfo gallery) {
-        if (plan == null) return true;
-        for (QuickSearch bookmark : plan.matchingGalleryBookmarks(gallery)) {
-            if (key.equals(owners.get(bookmark))) return true;
-        }
-        return false;
     }
 
     public boolean complete() {
@@ -168,9 +222,16 @@ public final class SearchUpdateSession {
 
     /** A restored cursor only confirms galleries fetched by this continuation. */
     public Runnable captureBrowsingCommit(boolean continuation) {
+        return captureBrowsingCommit(continuation, null);
+    }
+
+    Runnable captureBrowsingCommit(boolean continuation, Runnable onQueryInserted) {
         Map<String, SearchUpdateStore.Pass> captured = new LinkedHashMap<>();
         passes.forEach((query, pass) -> captured.put(query, pass.snapshotForCommit()));
-        return () -> commit(captured, (store, pass) -> store.commitCapturedPage(pass, continuation));
+        return () -> commit(captured, (store, pass) -> {
+            boolean inserted = store.commitCapturedPage(pass, continuation);
+            if (inserted && onQueryInserted != null) onQueryInserted.run();
+        });
     }
 
     public void commit(boolean browsing) {
@@ -180,14 +241,10 @@ public final class SearchUpdateSession {
     private void commit(Map<String, SearchUpdateStore.Pass> pending,
                         BiConsumer<SearchUpdateStore, SearchUpdateStore.Pass> save) {
         if (!scope.equals(SubscriptionSearchContext.key())) return;
-        Set<String> active = new HashSet<>();
-        if (plan != null && subscription) for (QuickSearch bookmark : EhDB.getSubscribedQuickSearch()) {
-            ListUrlBuilder builder = new ListUrlBuilder(); builder.set(bookmark);
-            active.add(SearchUpdateStore.queryKey(builder));
-        }
+        Set<String> active = plan != null && subscription ? activeBookmarks.keys() : null;
         try (SearchUpdateStore store = SearchUpdateStore.open()) {
             for (Map.Entry<String, SearchUpdateStore.Pass> entry : pending.entrySet()) {
-                if (plan != null && subscription && !active.contains(entry.getKey())) continue;
+                if (active != null && !active.contains(entry.getKey())) continue;
                 save.accept(store, entry.getValue());
             }
         }

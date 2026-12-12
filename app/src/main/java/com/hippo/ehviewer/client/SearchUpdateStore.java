@@ -148,10 +148,8 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
     }
 
     /**
-     * Version 2 keyed every row by the whole context, so any filter or setting change started an
-     * empty scope. Keep the scope that was in use (the one written most recently) under the durable
-     * scope; the other scopes are unreachable leftovers. Ordinary searches cannot be re-keyed because
-     * only their hashes were stored, so their divider state starts over once.
+     * A v2 key hashes the account, site and filters together. Only an exact match proves
+     * ownership. Keep unverified rows under their old keys, even if they were touched last.
      */
     private static void migrateScopes(SQLiteDatabase db) {
         ScopeMigration migration;
@@ -161,45 +159,24 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             Log.w("SearchUpdateStore", "Search state kept under legacy scopes", error);
             return;
         }
-        try {
-            moveLatestScope(db, migration);
-        } catch (RuntimeException error) {
-            // Never leave the database unopenable: starting over only costs one baseline check.
-            Log.w("SearchUpdateStore", "Unable to migrate search state; starting over", error);
-            db.execSQL("DELETE FROM galleries");
-            db.execSQL("DELETE FROM queries");
-        }
-    }
-
-    private static void moveLatestScope(SQLiteDatabase db, ScopeMigration migration) {
-        String latest = null;
-        try (Cursor c = db.rawQuery("SELECT q.scope FROM galleries g JOIN queries q ON q.id=g.query_id "
-                + "ORDER BY g.touched DESC LIMIT 1", null)) {
-            if (c.moveToFirst()) latest = c.getString(0);
-        }
-        // Only initialized-empty queries: fall back to the scope the current settings produced.
-        if (latest == null) latest = migration.legacyKey();
-        // Rows written under other conditions than the current ones rebase on their next check.
-        String conditions = latest.equals(migration.legacyKey()) ? migration.conditions() : "";
+        // SQLiteOpenHelper runs the upgrade in a transaction. Let a failed move roll back.
         Set<String> queries = new HashSet<>(migration.queries());
         queries.add("eh-subscription");
         queries.add("legacy-unread:eh");
         queries.add("legacy-unread:bookmark");
         for (String query : queries) {
-            String from = SubscriptionProgressStore.key(latest, query);
+            String from = SubscriptionProgressStore.key(migration.legacyKey(), query);
             String to = id(migration.scope(), query);
             ContentValues state = new ContentValues();
-            state.put("id", to); state.put("scope", migration.scope()); state.put("conditions", conditions);
-            db.delete("galleries", "query_id=?", new String[]{to});
-            db.delete("queries", "id=?", new String[]{to});
-            if (db.update("queries", state, "id=?", new String[]{from}) == 0) continue;
+            state.put("id", to);
+            state.put("scope", migration.scope());
+            state.put("conditions", migration.conditions());
+            if (db.updateWithOnConflict("queries", state, "id=? AND scope=?",
+                    new String[]{from, migration.legacyKey()}, SQLiteDatabase.CONFLICT_IGNORE) == 0) continue;
             ContentValues owner = new ContentValues();
             owner.put("query_id", to);
             db.update("galleries", owner, "query_id=?", new String[]{from});
         }
-        db.execSQL("DELETE FROM galleries WHERE query_id NOT IN (SELECT id FROM queries WHERE scope=?)",
-                new Object[]{migration.scope()});
-        db.execSQL("DELETE FROM queries WHERE scope<>?", new Object[]{migration.scope()});
     }
 
     /** Pagination and presentation do not define the identity of a logical search. */
@@ -388,18 +365,23 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         private final Map<Long, GalleryInfo> raw = new LinkedHashMap<>();
         private final Map<Long, GalleryInfo> eligible = new LinkedHashMap<>();
         private final Set<Long> pendingGids = new HashSet<>();
-        private PageChanges pageChanges;
+        private final Set<Long> pageConfirmed = new HashSet<>();
+        private Pass previousPage;
+        private int pageNumber;
         private boolean continuation;
         private long floor, head, scannedFloor;
         private boolean first = true, done, exhausted;
         // Successive queued snapshots share the last successful write of this browsing pass.
         private final CommitVersion commitVersion;
 
-        private record PageChanges(int number, PageChanges previous, Set<Long> gids) { }
-
         private static final class CommitVersion {
             long expected;
-            PageChanges savedPage;
+            long savedFloor = -1;
+            int savedPage;
+            // Writer-owned history for checkpoint reconciliation and conflicts. No UI reads.
+            final Map<Long, GalleryInfo> savedRaw = new HashMap<>();
+            final Map<Long, GalleryInfo> savedEligible = new HashMap<>();
+            final Set<Long> savedConfirmed = new HashSet<>();
             boolean superseded;
             CommitVersion(long expected) { this.expected = expected; }
         }
@@ -414,17 +396,17 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         }
 
         Pass snapshotForCommit() {
-            int number = pageChanges == null ? 1 : pageChanges.number + 1;
-            pageChanges = new PageChanges(number, pageChanges, Set.copyOf(pendingGids));
+            // Only copy this page. The baseline is immutable and the writer owns previous saves.
+            Pass copy = new Pass(baseline, commitVersion);
+            copy.pageNumber = ++pageNumber;
+            copy.previousPage = previousPage;
+            previousPage = copy;
+            for (Long gid : pendingGids) {
+                copy.raw.put(gid, raw.get(gid));
+                if (eligible.containsKey(gid)) copy.eligible.put(gid, eligible.get(gid));
+                if (pageConfirmed.contains(gid)) copy.pageConfirmed.add(gid);
+            }
             pendingGids.clear();
-            Pass copy = new Pass(new Snapshot(baseline.scope, baseline.context, baseline.query, baseline.initialized,
-                    baseline.version, baseline.checked, baseline.viewed, baseline.head, baseline.floor,
-                    baseline.complete, baseline.exhausted, baseline.conditions, baseline.expectedConditions,
-                    baseline.entries, new HashSet<>(baseline.confirmed)),
-                    commitVersion);
-            copy.raw.putAll(raw);
-            copy.eligible.putAll(eligible);
-            copy.pageChanges = pageChanges;
             copy.floor = floor;
             copy.head = head;
             copy.scannedFloor = scannedFloor;
@@ -456,7 +438,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
                 raw.putIfAbsent(gallery.gid, gallery);
                 pendingGids.add(gallery.gid);
             }
-            baseline.confirmed.addAll(confirmed);
+            pageConfirmed.addAll(confirmed);
             long tail = GallerySeenState.postedMinute(rawTailPosted);
             if (tail > 0) scannedFloor = tail;
             if (first) { floor = tail; first = false; }
@@ -478,17 +460,22 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
 
         public Set<Long> newGids() {
             Set<Long> result = new HashSet<>();
-            for (GalleryInfo gallery : eligible.values()) if (baseline.isNew(gallery)) result.add(gallery.gid);
+            for (GalleryInfo gallery : eligible.values()) {
+                if (!pageConfirmed.contains(gallery.gid) && baseline.isNew(gallery)) result.add(gallery.gid);
+            }
             return result;
         }
 
-        private Set<Long> unsavedGids() {
-            Set<Long> gids = new HashSet<>();
-            for (PageChanges page = pageChanges; page != commitVersion.savedPage && page != null;
-                    page = page.previous) {
-                gids.addAll(page.gids);
+        @VisibleForTesting int capturedRowCount() { return raw.size(); }
+
+        // A skipped or rolled-back write is included in the next successful save. Newest rows win.
+        private void includeUnsavedPages() {
+            for (Pass page = previousPage; page != null && page.pageNumber > commitVersion.savedPage;
+                    page = page.previousPage) {
+                page.raw.forEach(raw::putIfAbsent);
+                page.eligible.forEach(eligible::putIfAbsent);
+                pageConfirmed.addAll(page.pageConfirmed);
             }
-            return gids;
         }
 
         private boolean isInCheckpoint(GalleryInfo gallery) {
@@ -509,6 +496,7 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             for (GalleryInfo gallery : eligible.values()) {
                 if (baseline.isUnconfirmed(gallery)) result.add(gallery.gid);
             }
+            result.removeAll(pageConfirmed);
             return result;
         }
     }
@@ -528,20 +516,22 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         commitCapturedPage(page, false);
     }
 
-    synchronized void commitCapturedPage(Pass page, boolean continuation) {
-        page.continuation = continuation;
+    /** Returns true only if this write created a query, which can grow the history budget. */
+    synchronized boolean commitCapturedPage(Pass page, boolean continuation) {
         synchronized (page.commitVersion) {
-            commitPage(page, true);
+            if (page.pageNumber <= page.commitVersion.savedPage) return false;
+            page.continuation = continuation;
+            page.includeUnsavedPages();
+            return commitPage(page, true);
         }
     }
 
-    private void commitPage(Pass pass, boolean browsing) {
+    private boolean commitPage(Pass pass, boolean browsing) {
         Pass.CommitVersion progress = pass.commitVersion;
-        if (browsing && progress.savedPage != null && pass.pageChanges.number <= progress.savedPage.number) return;
         SQLiteDatabase db = getWritableDatabase();
         String key = id(pass.baseline.scope, pass.baseline.query);
         long version;
-        boolean stale;
+        boolean stale, replaceCheckpoint;
         db.beginTransaction();
         try {
             Snapshot current = readSnapshot(pass.baseline.scope, pass.baseline.scope, pass.baseline.query, null);
@@ -550,14 +540,19 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             // Later pages of a superseded pass can acknowledge what they show but cannot
             // replace the newer check's coverage or deactivate its results.
             stale = conflict || browsing && progress.superseded;
-            boolean replaceCheckpoint = (pass.complete() || !current.initialized) && !stale && !pass.continuation;
-            Set<Long> gidsToSave = !browsing || conflict ? pass.raw.keySet() : pass.unsavedGids();
-            if (browsing && replaceCheckpoint) {
-                // Reuse checkpoint membership when its meaning is unchanged, regardless of its revision.
-                for (GalleryInfo gallery : pass.raw.values()) {
-                    Entry old = current.entries.get(gallery.gid);
-                    if (pass.isInCheckpoint(gallery) != (old != null && old.snapshot != 0)) {
-                        gidsToSave.add(gallery.gid);
+            replaceCheckpoint = (pass.complete() || !current.initialized) && !stale && !pass.continuation;
+            Set<Long> gidsToSave = pass.raw.keySet();
+            if (browsing && (conflict || replaceCheckpoint && progress.savedFloor != pass.floor)) {
+                gidsToSave = new HashSet<>(gidsToSave);
+                if (conflict) {
+                    gidsToSave.addAll(progress.savedRaw.keySet());
+                } else {
+                    // Earlier pages can enter or leave the checkpoint when a partial scan completes.
+                    for (GalleryInfo gallery : progress.savedRaw.values()) {
+                        Entry old = current.entries.get(gallery.gid);
+                        if (pass.isInCheckpoint(gallery) != (old != null && old.snapshot != 0)) {
+                            gidsToSave.add(gallery.gid);
+                        }
                     }
                 }
             }
@@ -569,17 +564,17 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             if (browsing && replaceCheckpoint) {
                 reconcileMissingGalleries(db, key, pass, current);
             } else if (replaceCheckpoint && pass.complete()) {
-                // Only absence inside a fully scanned interval proves that an old match vanished.
+                // Unless exhausted, the next page can still contain other IDs in the tail minute.
                 // Keep qualified/discovery history so restoring a tag cannot trigger a new reminder.
                 if (pass.exhausted) db.execSQL("UPDATE galleries SET active=0 WHERE query_id=? AND active=1", new Object[]{key});
                 else if (pass.scannedFloor > 0) db.execSQL(
-                        "UPDATE galleries SET active=0 WHERE query_id=? AND active=1 AND posted>=?",
+                        "UPDATE galleries SET active=0 WHERE query_id=? AND active=1 AND posted>?",
                         new Object[]{key, pass.scannedFloor});
             }
             for (long gid : gidsToSave) {
-                GalleryInfo gallery = pass.raw.get(gid);
+                GalleryInfo gallery = pass.raw.getOrDefault(gid, progress.savedRaw.get(gid));
                 Entry old = current.entries.get(gid);
-                GalleryInfo eligible = pass.eligible.get(gid);
+                GalleryInfo eligible = pass.eligible.getOrDefault(gid, progress.savedEligible.get(gid));
                 boolean qualified = eligible != null;
                 long firstDetected = old == null ? 0 : old.detected;
                 if (qualified && firstDetected == 0 && (old == null || !old.qualified)
@@ -599,7 +594,10 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             }
             if (browsing && !pass.continuation) {
                 // Overall acknowledgement includes captured unread entries outside the display batch.
-                List<Long> captured = new ArrayList<>(pass.baseline.unread());
+                Set<Long> unread = pass.baseline.unread();
+                unread.removeAll(pass.pageConfirmed);
+                unread.removeAll(progress.savedConfirmed);
+                List<Long> captured = new ArrayList<>(unread);
                 for (int start = 0; start < captured.size(); start += 400) {
                     List<Object> args = new ArrayList<>(); args.add(key); args.add(pass.baseline.version);
                     args.addAll(captured.subList(start, Math.min(start + 400, captured.size())));
@@ -622,14 +620,14 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
             }
             state.clear();
             state.put("version", version);
-            if (browsing) state.put("viewed", version);
+            if (browsing && !pass.continuation) state.put("viewed", version);
             // Never replace a completed newer checkpoint with a stale browsing response.
             if (replaceCheckpoint) {
                 if (pass.complete()) state.put("checked", version);
                 state.put("initialized", 1); state.put("head", Math.max(current.head, pass.head));
                 // In a merged request, a child with no matches at EOF is an initialized empty
                 // query, even when other children supplied a nonzero raw tail timestamp.
-                state.put("floor", pass.exhausted && pass.raw.isEmpty() ? 0 : pass.floor);
+                state.put("floor", pass.exhausted && pass.raw.isEmpty() && progress.savedRaw.isEmpty() ? 0 : pass.floor);
                 state.put("complete", pass.complete() ? 1 : 0);
                 state.put("exhausted", pass.exhausted ? 1 : 0);
                 // The new checkpoint is interpreted under the conditions its results were fetched with.
@@ -650,16 +648,23 @@ public final class SearchUpdateStore extends SQLiteOpenHelper {
         progress.expected = version;
         if (browsing) {
             progress.superseded = stale;
-            progress.savedPage = pass.pageChanges;
+            // Partial pages may have added more IDs in the first page's boundary minute.
+            progress.savedFloor = replaceCheckpoint ? pass.floor : -1;
+            progress.savedPage = pass.pageNumber;
+            progress.savedRaw.putAll(pass.raw);
+            progress.savedEligible.putAll(pass.eligible);
+            progress.savedConfirmed.addAll(pass.pageConfirmed);
+            pass.previousPage = null;
         }
+        return version == 1;
     }
 
     private static void reconcileMissingGalleries(SQLiteDatabase db, String key, Pass pass, Snapshot current) {
         for (Map.Entry<Long, Entry> row : current.entries.entrySet()) {
             long gid = row.getKey();
-            if (pass.raw.containsKey(gid)) continue;
+            if (pass.raw.containsKey(gid) || pass.commitVersion.savedRaw.containsKey(gid)) continue;
             Entry old = row.getValue();
-            boolean covered = pass.exhausted || pass.scannedFloor > 0 && old.posted >= pass.scannedFloor;
+            boolean covered = pass.exhausted || pass.scannedFloor > 0 && old.posted > pass.scannedFloor;
             boolean deactivate = old.active && pass.complete() && covered;
             if (!deactivate && old.snapshot == 0) continue;
             ContentValues values = new ContentValues();

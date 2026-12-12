@@ -386,7 +386,6 @@ public class EhDB {
         try {
             Cursor cursor = oldDB.rawQuery("select * from " + OldDBHelper.TABLE_TAG, null);
             if (cursor != null) {
-                QuickSearchDao dao = sDaoSession.getQuickSearchDao();
                 if (cursor.moveToFirst()) {
                     while (!cursor.isAfterLast()) {
                         QuickSearch quickSearch = new QuickSearch();
@@ -407,7 +406,7 @@ public class EhDB {
                         quickSearch.setAdvanceSearch(cursor.getInt(5));
                         quickSearch.setMinRating(cursor.getInt(6));
 
-                        dao.insert(quickSearch);
+                        insertQuickSearch(quickSearch);
                         cursor.moveToNext();
                     }
                 }
@@ -911,6 +910,13 @@ public class EhDB {
         dao.delete(galleryTags);
     }
 
+    // Changes to bookmark membership or search definitions invalidate a running check's key set.
+    private static long quickSearchRevision;
+
+    public static synchronized long getQuickSearchRevision() {
+        return quickSearchRevision;
+    }
+
     public static synchronized List<QuickSearch> getAllQuickSearch() {
         QuickSearchDao dao = sDaoSession.getQuickSearchDao();
         return dao.queryBuilder().orderAsc(QuickSearchDao.Properties.Time).list();
@@ -931,6 +937,7 @@ public class EhDB {
             quickSearch.time = System.currentTimeMillis();
         }
         quickSearch.id = dao.insert(quickSearch);
+        quickSearchRevision++;
     }
 
     public static synchronized void insertQuickSearchList(List<QuickSearch> quickSearchList) {
@@ -940,6 +947,7 @@ public class EhDB {
             search.id = null;
             search.time = System.currentTimeMillis();
             search.id = dao.insert(search);
+            quickSearchRevision++;
         }
     }
 
@@ -963,22 +971,21 @@ public class EhDB {
                 newSearch.id = null;
                 newSearch.time = System.currentTimeMillis();
                 newSearch.id = dao.insert(newSearch);
+                quickSearchRevision++;
             }
         }
     }
 
     public static synchronized void updateQuickSearch(QuickSearch quickSearch) {
-        SeenGalleryHistory.onBookmarksChanged(getAllQuickSearch());
-        QuickSearchDao dao = sDaoSession.getQuickSearchDao();
-        dao.update(quickSearch);
-        SeenGalleryHistory.onBookmarksChanged(getAllQuickSearch());
+        sDaoSession.getQuickSearchDao().update(quickSearch);
+        quickSearchRevision++;
+        SeenGalleryHistory.scheduleBookmarkTrim();
     }
 
     public static synchronized void deleteQuickSearch(QuickSearch quickSearch) {
-        SeenGalleryHistory.onBookmarksChanged(getAllQuickSearch());
-        QuickSearchDao dao = sDaoSession.getQuickSearchDao();
-        dao.delete(quickSearch);
-        SeenGalleryHistory.onBookmarksChanged(getAllQuickSearch());
+        sDaoSession.getQuickSearchDao().delete(quickSearch);
+        quickSearchRevision++;
+        SeenGalleryHistory.scheduleBookmarkTrim();
     }
 
     /**

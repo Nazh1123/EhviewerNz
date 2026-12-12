@@ -81,7 +81,9 @@ public class SearchUpdateStoreTest {
                 rows.add(gallery(gid, gid));
             }
             browsing.observe(rows, rows, rows.get(rows.size() - 1).posted, page < 9);
-            store.commit(browsing, true);
+            var captured = browsing.snapshotForCommit();
+            assertEquals("Only the current page is captured", rows.size(), captured.capturedRowCount());
+            store.commitCapturedPage(captured);
             assertEquals("Rows written after page " + (page + 1), (page + 1) * 25, galleryWrites().size());
         }
         var written = galleryWrites();
@@ -144,6 +146,40 @@ public class SearchUpdateStoreTest {
             assertEquals(0, cursor.getInt(1));
             assertEquals(0, cursor.getLong(2));
         }
+    }
+
+    @Test public void finalPageAddsEarlierPartialRowsFromTheSameMinuteToCheckpoint() {
+        var browsing = pass("a");
+        browsing.observe(rows(100), rows(100), gallery(100,100).posted, true);
+        store.commit(browsing, true);
+        var overlap = List.of(gallery(99,100));
+        browsing.observe(overlap, overlap, gallery(99,100).posted, true);
+        store.commit(browsing, true);
+        browsing.observe(rows(90), rows(90), gallery(90,90).posted, false);
+        store.commit(browsing, true);
+        try (Cursor c = store.getReadableDatabase().rawQuery(
+                "SELECT count(*) FROM galleries WHERE snapshot<>0", null)) {
+            assertTrue(c.moveToFirst());
+            assertEquals(2, c.getInt(0));
+        }
+    }
+
+    @Test public void savingNewestPageFirstKeepsOverlapsAndDoesNotReapplyOlderCaptures() {
+        var browsing = pass("a");
+        browsing.observe(rows(120,110), rows(120), gallery(110,110).posted, true);
+        var first = browsing.snapshotForCommit();
+        browsing.observe(rows(110,100), rows(110,100), gallery(100,100).posted, true);
+        var second = browsing.snapshotForCommit();
+        browsing.observe(rows(90), rows(90), gallery(90,90).posted, false);
+        var last = browsing.snapshotForCommit();
+        assertEquals(1, last.capturedRowCount());
+        store.commitCapturedPage(last);
+        store.commitCapturedPage(second);
+        store.commitCapturedPage(first);
+        assertEquals(1, read("a").version);
+        assertEquals(4, read("a").displayWatermark().retainedCount());
+        assertTrue(read("a").exhausted);
+        assertFalse(read("a").isNew(gallery(110,110)));
     }
 
     @Test public void nextQueuedPageRetriesRowsFromARolledBackWrite() {
@@ -427,6 +463,40 @@ public class SearchUpdateStoreTest {
         assertEquals(1100,pass("b").queryDisplayNewGids().size());
     }
 
+    @Test public void partialTailMinuteDoesNotDeactivateUnreadOrBrowsedRowsUntilExhausted() {
+        for (boolean browsing : List.of(false, true)) {
+            String query = browsing ? "interactive" : "automatic";
+            seed(query);
+            var sameMinute = List.of(gallery(140,140), gallery(130,130), gallery(99,90), gallery(98,90));
+            var initial = pass(query);
+            initial.observe(sameMinute.subList(0,2), sameMinute.subList(0,2), gallery(130,130).posted, true);
+            initial.observe(sameMinute.subList(2,4), sameMinute.subList(2,4), gallery(98,90).posted, false);
+            store.commit(initial, false);
+            assertTrue(read(query).unread().contains(98L));
+
+            var next = pass(query);
+            next.observe(rows(160,150), rows(160,150), gallery(150,150).posted, true);
+            next.observe(sameMinute.subList(0,2), sameMinute.subList(0,2), gallery(130,130).posted, true);
+            next.observe(List.of(gallery(99,90)), List.of(gallery(99,90)), gallery(99,90).posted, true);
+            assertTrue(next.complete());
+            store.commit(next, browsing);
+            if (!browsing) assertTrue(read(query).unread().contains(98L));
+            assertTrue(active(query, 98));
+            next.observe(List.of(), List.of(), null, false);
+            store.commit(next, browsing);
+            assertFalse(active(query, 98));
+        }
+    }
+
+    private boolean active(String query, long gid) {
+        try (Cursor cursor = store.getReadableDatabase().rawQuery(
+                "SELECT active FROM galleries WHERE query_id=? AND gid=?",
+                new String[]{SubscriptionProgressStore.key("account/site", query), Long.toString(gid)})) {
+            assertTrue(cursor.moveToFirst());
+            return cursor.getInt(0) == 1;
+        }
+    }
+
     @Test public void absenceOutsideSuccessfullyScannedWindowDoesNotClearUnread() {
         seed("a");
         store.commit(page("a",List.of(gallery(110,110),gallery(95,95),gallery(90,90))),false);
@@ -550,12 +620,12 @@ public class SearchUpdateStoreTest {
         store.close();
     }
 
-    @Test public void upgradeMovesTheScopeInUseToTheDurableScopeAndDropsTheRest() {
+    @Test public void upgradeMovesOnlyTheVerifiedScopeEvenIfAnotherWasUsedLast() {
         store.commit(check("legacy-old", rows(100, 90), rows(100, 90)), false);
         store.commit(check("legacy-current", rows(100, 90), rows(100, 90)), false);
         store.commit(check("legacy-current", rows(110, 100, 90), rows(110, 100, 90)), false);
         android.database.sqlite.SQLiteDatabase db = store.getWritableDatabase();
-        db.execSQL("UPDATE galleries SET touched=1 WHERE query_id IN (SELECT id FROM queries WHERE scope='legacy-old')");
+        db.execSQL("UPDATE galleries SET touched=1 WHERE query_id IN (SELECT id FROM queries WHERE scope='legacy-current')");
         downgradeToVersion2();
         SearchUpdateStore.scopeMigration = () -> new SearchUpdateStore.ScopeMigration(
                 "s2-account", "filters-now", "legacy-current", Set.of("a"));
@@ -567,23 +637,20 @@ public class SearchUpdateStoreTest {
         assertFalse(moved.rebasing());
         assertEquals(Set.of(110L), moved.unread());
         assertFalse(store.read("legacy-current", "a").initialized);
-        assertFalse(store.read("legacy-old", "a").initialized);
-        try (Cursor c = store.getReadableDatabase().rawQuery(
-                "SELECT COUNT(*) FROM queries WHERE scope<>'s2-account'", null)) {
-            c.moveToFirst();
-            assertEquals(0, c.getInt(0));
-        }
+        assertTrue(store.read("legacy-old", "a").initialized);
     }
 
-    @Test public void upgradeRebasesRowsWrittenUnderOtherConditions() {
-        store.commit(check("legacy-before-filter-change", rows(100, 90), rows(100, 90)), false);
+    @Test public void upgradeCannotAssignAnUnverifiedLegacyAccountToCurrentAccount() {
+        store.commit(check("legacy-other", rows(100, 90), rows(100, 90)), false);
+        store.commit(check("legacy-other", rows(110,100,90), rows(110,100,90)), false);
         downgradeToVersion2();
         SearchUpdateStore.scopeMigration = () -> new SearchUpdateStore.ScopeMigration(
                 "s2-account", "filters-now", "legacy-current", Set.of("a"));
         store = new SearchUpdateStore(RuntimeEnvironment.getApplication());
         SearchUpdateStore.Snapshot moved = store.read("s2-account|filters-now", "a");
-        assertTrue(moved.initialized);
-        assertTrue(moved.rebasing());
+        assertFalse(moved.initialized);
+        assertTrue(moved.unread().isEmpty());
+        assertEquals(Set.of(110L), store.read("legacy-other", "a").unread());
     }
 
     @Test public void upgradeWithoutApplicationStateKeepsTheDatabaseUsable() {

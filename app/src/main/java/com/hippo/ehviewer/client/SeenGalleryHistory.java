@@ -9,6 +9,7 @@ import com.hippo.ehviewer.dao.QuickSearch;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Ordinary and subscribed searches share a logical-query identity, never a group watermark. */
 public final class SeenGalleryHistory {
@@ -75,14 +76,28 @@ public final class SeenGalleryHistory {
     }
 
     public static Runnable captureSave(Search search) {
-        Runnable commit = search.session.captureBrowsingCommit();
+        return captureSave(search, false);
+    }
+
+    public static Runnable captureSave(Search search, boolean continuation) {
+        // Additional pages only touch an existing query. A reinsert after eviction still trims.
         String scope = search.session.scope();
-        return () -> {
-            commit.run();
+        return search.session.captureBrowsingCommit(continuation, () -> {
             if (scope.equals(SubscriptionSearchContext.key())) {
                 trim(scope, EhDB.getAllQuickSearch(), Settings.getHistoryInfoSize());
             }
-        };
+        });
+    }
+
+    private static final AtomicBoolean trimQueued = new AtomicBoolean();
+
+    public static void scheduleBookmarkTrim() {
+        if (!trimQueued.compareAndSet(false, true)) return;
+        SearchUpdateStore.saveBrowsingInBackground(() -> {
+            // Edits after this point must queue another pass; read the final list after the write.
+            trimQueued.set(false);
+            onBookmarksChanged(EhDB.getAllQuickSearch());
+        });
     }
 
     public static void onBookmarksChanged(List<QuickSearch> bookmarks) {

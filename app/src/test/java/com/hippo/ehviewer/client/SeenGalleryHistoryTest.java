@@ -24,6 +24,7 @@ import static com.hippo.ehviewer.client.GallerySeenStateTest.*;
 public class SeenGalleryHistoryTest {
     private static final List<QuickSearch> bookmarks = new ArrayList<>();
     private ListUrlBuilder builder;
+    private static int allBookmarkReads;
 
     @Before public void setUp() {
         Settings.initialize(RuntimeEnvironment.getApplication());
@@ -33,6 +34,7 @@ public class SeenGalleryHistoryTest {
         Settings.putBoolean(Settings.KEY_SHOW_VIEWED_GALLERIES, true);
         Settings.putGallerySite(0);
         bookmarks.clear();
+        allBookmarkReads = 0;
         builder = new ListUrlBuilder();
         builder.setKeyword("test");
     }
@@ -65,7 +67,9 @@ public class SeenGalleryHistoryTest {
             assertFalse(first.complete);
             assertEquals(1, first.displayWatermark().retainedCount());
 
+            int readsAfterFirst = allBookmarkReads;
             saveLast.run();
+            assertEquals(readsAfterFirst, allBookmarkReads);
             var last = store.read(search.session().scope(), search.key());
             assertTrue(last.complete);
             assertTrue(last.exhausted);
@@ -182,7 +186,10 @@ public class SeenGalleryHistoryTest {
 
     @Implements(EhDB.class)
     public static class DbShadow {
-        @Implementation protected static List<QuickSearch> getAllQuickSearch() { return bookmarks; }
+        @Implementation protected static List<QuickSearch> getAllQuickSearch() {
+            allBookmarkReads++;
+            return bookmarks;
+        }
         @Implementation protected static List<QuickSearch> getSubscribedQuickSearch() { return bookmarks.stream().filter(q->q.subscribed).toList(); }
     }
 }
